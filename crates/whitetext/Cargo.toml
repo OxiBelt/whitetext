@@ -226,6 +226,8 @@ cookie = ["whitetext-core/cookie"]
 # MIME entities (RFC 2045): `whitetext::mime`, the header fields of body
 # parts and the content transfer encodings.
 mime = ["whitetext-core/mime"]
+# Multipart bodies (RFC 2046): `whitetext::multipart`.
+multipart = ["mime", "whitetext-core/multipart"]
 
 # HTTP security mechanisms (authentication schemes, message signatures,
 # digests, encrypted content coding): `whitetext::security`

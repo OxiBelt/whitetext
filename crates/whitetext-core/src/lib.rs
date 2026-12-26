@@ -93,6 +93,7 @@
 //! | `pre-denied` | [`pre_denied`] | The 419 (Purpose Declined) status code and `Sec-Purpose` (draft-ietf-httpbis-pre-denied-01); enables `sf` |
 //! | `cookie` | [`cookie`] | Cookies: `Set-Cookie`, `Cookie` and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109) |
 //! | `mime` | [`mime`] | MIME entities: header fields and content transfer encodings (RFC 2045) |
+//! | `multipart` | [`multipart`] | `multipart` bodies (RFC 2046); enables `mime` |
 //!
 //! Without a feature, since it needs no more than a status code and a
 //! link, [`legal`] builds 451 (Unavailable For Legal Reasons) answers
@@ -148,6 +149,8 @@ pub mod api_catalog;
 pub mod auth;
 #[cfg(feature = "bhttp")]
 pub mod bhttp;
+#[cfg(any(feature = "range", feature = "multipart"))]
+mod boundary;
 #[cfg(feature = "cache")]
 pub mod cache;
 #[cfg(feature = "cache-status")]
@@ -219,6 +222,8 @@ mod message;
 mod method;
 #[cfg(feature = "mime")]
 pub mod mime;
+#[cfg(feature = "multipart")]
+pub mod multipart;
 #[cfg(feature = "negotiation")]
 pub mod negotiation;
 #[cfg(feature = "no-vary-search")]
