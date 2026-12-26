@@ -22,6 +22,9 @@ pub struct Limits {
     /// The bytes before the first delimiter, which are ignored. 64 KiB by
     /// default.
     pub max_preamble_len: usize,
+    /// The bytes after the line of the closing delimiter, which are ignored
+    /// too. 64 KiB by default.
+    pub max_epilogue_len: usize,
 }
 
 impl Default for Limits {
@@ -31,6 +34,7 @@ impl Default for Limits {
             max_head_len: 16 << 10,
             max_fields: 64,
             max_preamble_len: 64 << 10,
+            max_epilogue_len: 64 << 10,
         }
     }
 }
@@ -44,7 +48,9 @@ pub enum Event {
     Data(Vec<u8>),
     /// The part ends.
     PartEnd,
-    /// The body ends with its closing delimiter. What follows is ignored.
+    /// The body ends with its closing delimiter. What follows is ignored,
+    /// but the line of that delimiter can still be invalid: the body is
+    /// complete once [`Parser::finish`] says so.
     End,
 }
 
@@ -58,8 +64,9 @@ pub enum Event {
 /// A delimiter is a line that starts with `--` and the boundary, and may end
 /// with white space. A line that starts so and goes on differently is an
 /// error: RFC 2046 forbids it in a part, and recipients disagree on whether
-/// it separates parts. Lines end with CRLF; a bare LF is data. A part whose
-/// body is missing altogether, as the grammar allows, is a part without
+/// it separates parts. For the same reason, a line break that is only a CR
+/// or only a LF is data, but an error before `--` and the boundary. A part
+/// whose body is missing altogether, as the grammar allows, is a part without
 /// data.
 ///
 /// The parser does not look into parts that are `multipart` themselves:
@@ -81,7 +88,7 @@ pub struct Parser {
     parts: usize,
     /// Whether a part started whose end was not given yet.
     in_part: bool,
-    /// The bytes of the preamble skipped so far.
+    /// The bytes of the preamble, or then of the epilogue, skipped so far.
     skipped: usize,
 }
 
@@ -117,6 +124,9 @@ enum Search {
     Found(usize),
     /// Not before this offset; the bytes from it on may start one.
     NotBefore(usize),
+    /// At this offset, `--` and the boundary follow a CR or LF that is not
+    /// a CRLF.
+    Bare(usize),
 }
 
 impl Parser {
@@ -139,8 +149,10 @@ impl Parser {
 
     /// Adds the next piece of the body.
     pub fn push(&mut self, data: &[u8]) {
-        if matches!(self.state, State::Epilogue | State::Failed(_)) {
-            return;
+        match self.state {
+            State::Epilogue => return self.skip_epilogue(data.len()),
+            State::Failed(_) => return,
+            _ => {}
         }
         if self.start > 0 {
             self.buffer.drain(..self.start);
@@ -185,16 +197,18 @@ impl Parser {
             match self.state {
                 State::Preamble => {
                     let search = self.find_delimiter();
-                    let (Search::Found(at) | Search::NotBefore(at)) = search;
+                    let (Search::Found(at) | Search::NotBefore(at) | Search::Bare(at)) = search;
                     self.start += at;
                     self.skipped = self.skipped.saturating_add(at);
                     // The CRLF that `new` put in place is not the peer's.
                     if self.skipped > self.limits.max_preamble_len.saturating_add(2) {
                         return Err(Error::PreambleTooLong);
                     }
-                    let Search::Found(_) = search else {
-                        return Ok(None);
-                    };
+                    match search {
+                        Search::Found(_) => {}
+                        Search::NotBefore(_) => return Ok(None),
+                        Search::Bare(_) => return Err(Error::InvalidDelimiter),
+                    }
                     self.start += self.delimiter.len();
                     self.state = State::Delimiter;
                 }
@@ -252,7 +266,7 @@ impl Parser {
                 }
                 State::Data => {
                     let search = self.find_delimiter();
-                    let (Search::Found(at) | Search::NotBefore(at)) = search;
+                    let (Search::Found(at) | Search::NotBefore(at) | Search::Bare(at)) = search;
                     let data = self.take(at);
                     if let Search::Found(_) = search {
                         self.start += self.delimiter.len();
@@ -261,8 +275,10 @@ impl Parser {
                     if !data.is_empty() {
                         return Ok(Some(Event::Data(data)));
                     }
-                    if self.state == State::Data {
-                        return Ok(None);
+                    match search {
+                        Search::Found(_) => {}
+                        Search::NotBefore(_) => return Ok(None),
+                        Search::Bare(_) => return Err(Error::InvalidDelimiter),
                     }
                 }
                 State::End => {
@@ -273,13 +289,14 @@ impl Parser {
                     if !self.end_line()? {
                         return Ok(None);
                     }
-                    self.state = State::Epilogue;
-                }
-                State::Epilogue => {
+                    let rest = self.rest().len();
                     self.buffer = Vec::new();
                     self.start = 0;
-                    return Ok(None);
+                    self.skipped = 0;
+                    self.state = State::Epilogue;
+                    self.skip_epilogue(rest);
                 }
+                State::Epilogue => return Ok(None),
                 State::Failed(error) => return Err(error),
             }
         }
@@ -290,18 +307,32 @@ impl Parser {
         core::mem::take(&mut self.in_part)
     }
 
-    /// Looks for a delimiter in the bytes not parsed yet. A CR occurs only
-    /// at its start, so each CR is one candidate, and the time is linear.
+    /// Ignores `len` more bytes after the closing delimiter.
+    fn skip_epilogue(&mut self, len: usize) {
+        self.skipped = self.skipped.saturating_add(len);
+        if self.skipped > self.limits.max_epilogue_len {
+            self.state = State::Failed(Error::EpilogueTooLong);
+        }
+    }
+
+    /// Looks for a delimiter in the bytes not parsed yet. A CR or LF occurs
+    /// only at its start, so each is one candidate, and the time is linear.
     fn find_delimiter(&self) -> Search {
         let rest = self.rest();
+        // `--` and the boundary.
+        let dashes = &self.delimiter[2..];
         let mut from = 0;
-        while let Some(at) = find_byte(b'\r', &rest[from..]) {
+        while let Some(at) = find_line_break(&rest[from..]) {
             let at = from + at;
             let candidate = &rest[at..];
             if candidate.starts_with(&self.delimiter) {
                 return Search::Found(at);
             }
-            if self.delimiter.starts_with(candidate) {
+            let after = &candidate[1..];
+            if after.starts_with(dashes) {
+                return Search::Bare(at);
+            }
+            if self.delimiter.starts_with(candidate) || dashes.starts_with(after) {
                 return Search::NotBefore(at);
             }
             from = at + 1;
@@ -370,15 +401,18 @@ impl Parser {
     }
 }
 
-/// The first position of `byte`. `contains` is optimized in the standard
-/// library where `position` is not, so whole blocks are passed over with
-/// it.
-fn find_byte(byte: u8, data: &[u8]) -> Option<usize> {
+/// The first position of a CR or LF. `contains` is optimized in the
+/// standard library where `position` is not, so whole blocks are passed
+/// over with it.
+fn find_line_break(data: &[u8]) -> Option<usize> {
     const BLOCK: usize = 256;
     let mut base = 0;
     for block in data.chunks(BLOCK) {
-        if block.contains(&byte) {
-            return block.iter().position(|&b| b == byte).map(|at| base + at);
+        if block.contains(&b'\n') || block.contains(&b'\r') {
+            return block
+                .iter()
+                .position(|b| matches!(b, b'\r' | b'\n'))
+                .map(|at| base + at);
         }
         base += block.len();
     }
@@ -390,7 +424,7 @@ fn find_byte(byte: u8, data: &[u8]) -> Option<usize> {
 #[non_exhaustive]
 pub enum Error {
     /// A line starts with a delimiter and does not end after it, or is in a
-    /// header section.
+    /// header section, or the line break before it is not a CRLF.
     InvalidDelimiter,
     /// The header section of a part does not parse.
     Head(HeadersError),
@@ -401,6 +435,9 @@ pub enum Error {
     /// More bytes before the first delimiter than
     /// [`Limits::max_preamble_len`].
     PreambleTooLong,
+    /// More bytes after the closing delimiter than
+    /// [`Limits::max_epilogue_len`].
+    EpilogueTooLong,
     /// The body ends without its closing delimiter.
     Truncated,
 }
@@ -413,6 +450,7 @@ impl fmt::Display for Error {
             Self::HeadTooLong => "header section of a part is too long",
             Self::TooManyParts => "too many parts in a multipart body",
             Self::PreambleTooLong => "too much data before the first part",
+            Self::EpilogueTooLong => "too much data after the last part",
             Self::Truncated => "multipart body without its closing delimiter",
         })
     }

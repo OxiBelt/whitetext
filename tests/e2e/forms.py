@@ -194,12 +194,33 @@ def run(
 
     def form(
         spec: Any, url: str, args: tuple[str, ...], lines: tuple[str, ...],
-        stdin: bytes = b"",
     ) -> str | None:
-        done = curl(spec, *args, url, stdin=stdin)
+        done = curl(spec, *args, url)
         if done.returncode != 0:
             return f"curl exited with {done.returncode}: {done.stderr.strip()}"
         return check_lines(done.stdout, lines)
+
+    def large_file(protocol: str, spec: Any, base: str) -> str | None:
+        """A large form is asked for with 100 (Continue) and, where it is
+        too large, refused before curl sends any of it. curl waits for
+        that over HTTP/1.1 only."""
+        sent = ("--form", "file=@-;filename=large.bin;type=image/png")
+        done = curl(spec, "--dump-header", "/dev/stderr", *sent, f"{base}{ECHO}",
+                    stdin=LARGE)
+        if done.returncode != 0:
+            return f"curl exited with {done.returncode}: {done.stderr.strip()}"
+        if protocol == "http1" and "HTTP/1.1 100 Continue" not in done.stderr:
+            return f"no 100 (Continue): {done.stderr!r}"
+        failure = check_lines(done.stdout, (LARGE_LINE,))
+        if failure is not None:
+            return failure
+        done = curl(spec, "--output", "/dev/null", "--write-out",
+                    "%{http_code} %{size_upload}", *sent, f"{base}{SMALL}", stdin=LARGE)
+        status, _, uploaded = done.stdout.partition(" ")
+        if status != "413" or (protocol == "http1" and uploaded != "0"):
+            return (f"too large: {done.stdout!r} (curl {done.returncode}: "
+                    f"{done.stderr.strip()}), expected 413 without an upload")
+        return None
 
     def refusals(spec: Any, url: str) -> str | None:
         for args, status in REFUSED:
@@ -246,9 +267,6 @@ def run(
         result(names[1], client(base, spec, "whitetext"))
         for name, sent in zip(names[2:], CURL_FORMS):
             result(name, form(spec, f"{base}{ECHO}", sent.args, sent.lines))
-        result(names[-2], form(
-            spec, f"{base}{ECHO}", ("--form", "file=@-;filename=large.bin;type=image/png"),
-            (LARGE_LINE,), stdin=LARGE,
-        ))
+        result(names[-2], large_file(protocol, spec, base))
         result(names[-1], refusals(spec, f"{base}{SMALL}"))
     return failures

@@ -130,6 +130,7 @@ fn transfer_encodings() {
     assert_eq!(field("binary", "=E2").unwrap().data, b"=E2");
     let unknown = field("x-uu", "=E2").unwrap();
     assert_eq!(unknown.data, b"=E2");
+    assert_eq!(unknown.to_text(), None);
     assert_eq!(
         unknown.head.media_type().essence(),
         MediaType::APPLICATION_OCTET_STREAM
@@ -242,6 +243,20 @@ fn mixed_files() {
         parse(&body.replace("; boundary=BbC04y", "")),
         Err(Error::InvalidBoundary)
     );
+    // Only files, and at least one, belong there.
+    for other in [
+        "attachment",
+        "file; name=\"admin\"; filename=x",
+        "form-data; filename=x",
+        "form-data; name=\"admin\"",
+    ] {
+        let body = body.replace("attachment; filename=\"file1.txt\"", other);
+        assert_eq!(parse(&body), Err(Error::InvalidDisposition), "{other}");
+    }
+    let (head, rest) = body.split_once("--BbC04y").unwrap();
+    let (_, rest) = rest.split_once("--BbC04y--").unwrap();
+    let empty = format!("{head}--BbC04y--{rest}");
+    assert_eq!(parse(&empty), Err(Error::NoFiles));
     // A file that is `multipart/mixed` itself is a file.
     let file = parse(&body.replace("name=\"pics\"", "name=\"pics\"; filename=mail")).unwrap();
     assert_eq!(file.fields.len(), 2);
@@ -305,6 +320,8 @@ fn dispositions() {
         "form-data; name=a; NAME=a",
         "form-data; name=a; filename=b; filename=c",
         "form-data; name=a; filename*=b",
+        "form-data; name=a; filename*0=b",
+        "form-data; name=a; filename=b; filename*1*=c",
         "form-data, name=a",
     ] {
         assert_eq!(disposition(bad), Err(Error::InvalidDisposition), "{bad}");
@@ -317,6 +334,10 @@ fn dispositions() {
         Err(Error::Entity(EntityError::Repeated(
             HeaderName::CONTENT_TYPE
         )))
+    );
+    assert_eq!(
+        head(&format!("{line}Content-Type: image/png junk\r\n")),
+        Err(Error::InvalidMediaType)
     );
     // Names that are not UTF-8 are kept as bytes.
     let mut headers = HeaderMap::new();
@@ -395,11 +416,13 @@ fn forms_round_trip() {
             "{}",
         );
     assert!(!form.contains(&boundary));
-    let body = form.encode(&boundary);
+    let body = form.encode(&boundary).unwrap();
     assert_eq!(parse_with("AaB03x", &body, Limits::default()), Ok(form));
     assert!(Form::new().text("a", "--AaB03x").contains(&boundary));
     // A form without fields, as browsers send it.
-    let empty = Form::new().encode(&boundary);
+    let inside = Form::new().text("a", "x\r\n--AaB03x--");
+    assert_eq!(inside.encode(&boundary), None);
+    let empty = Form::new().encode(&boundary).unwrap();
     assert_eq!(empty, b"--AaB03x--\r\n");
     assert_eq!(
         parse_with("AaB03x", &empty, Limits::default()),

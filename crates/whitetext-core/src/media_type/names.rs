@@ -88,6 +88,8 @@ pub enum Syntax {
     JsonSeq,
     /// `+jwt`: JSON Web Tokens (RFC 7519; suffix from RFC 8417).
     Jwt,
+    /// `+sd-jwt`: Selective Disclosure for JWTs (RFC 9901).
+    SdJwt,
     /// `+gzip`: gzip (RFC 1952; suffix from RFC 8460).
     Gzip,
     /// `+zstd`: Zstandard (RFC 8878).
@@ -97,7 +99,7 @@ pub enum Syntax {
 }
 
 impl Syntax {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Json,
         Self::Ber,
         Self::Der,
@@ -109,6 +111,7 @@ impl Syntax {
         Self::CborSeq,
         Self::JsonSeq,
         Self::Jwt,
+        Self::SdJwt,
         Self::Gzip,
         Self::Zstd,
         Self::Yaml,
@@ -135,6 +138,7 @@ impl Syntax {
             Self::CborSeq => "cbor-seq",
             Self::JsonSeq => "json-seq",
             Self::Jwt => "jwt",
+            Self::SdJwt => "sd-jwt",
             Self::Gzip => "gzip",
             Self::Zstd => "zstd",
             Self::Yaml => "yaml",
@@ -155,6 +159,7 @@ impl Syntax {
             Self::CborSeq => "application/cbor-seq",
             Self::JsonSeq => "application/json-seq",
             Self::Jwt => "application/jwt",
+            Self::SdJwt => "application/sd-jwt",
             Self::Gzip => "application/gzip",
             Self::Zstd => "application/zstd",
             Self::Yaml => "application/yaml",

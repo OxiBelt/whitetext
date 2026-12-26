@@ -17,7 +17,7 @@
 //!     .file("photo", "me.png", MediaType::new("image", "png")?, b"\x89PNG".to_vec());
 //! let boundary = Boundary::new("a-random-boundary")?;
 //! let content_type = boundary.multipart_type("form-data")?;
-//! let body = form.encode(&boundary);
+//! let body = form.encode(&boundary).expect("the form does not hold the boundary");
 //!
 //! let received = Form::parse(&MediaType::try_from(&content_type)?, &body, Limits::default())?;
 //! assert_eq!(received.get("user").unwrap().to_text().unwrap(), "Zo\u{eb}");

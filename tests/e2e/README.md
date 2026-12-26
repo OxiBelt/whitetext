@@ -84,7 +84,8 @@ by digest in `tests/e2e/peer/` and updated by Dependabot.
   content of each field: text and files, names with quotes in both of
   curl's spellings, several files in a `multipart/mixed` value,
   `quoted-printable` and `base64` content, a file of several megabytes
-  that waits for 100 (Continue), and forms that must be refused with 415,
+  that waits for 100 (Continue) and is not sent at all where it is too
+  large, and forms that must be refused with 415,
   413 and 400. `whitetext-e2e form-client` sends forms in memory and
   streamed to the same server and reads a `multipart/alternative` body
   from it. From the suites' servers it reads two ranges of `/e2e.txt` in a

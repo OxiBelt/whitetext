@@ -9,7 +9,7 @@ use crate::ext_value::ExtValue;
 use crate::field::{Cursor, InvalidField, is_qdtext};
 use crate::header::{HeaderMap, HeaderName, HeaderValue};
 use crate::media_type::MediaType;
-use crate::mime::{Entity, TransferEncoding};
+use crate::mime::{Entity, TransferEncoding, parse_content_type};
 use crate::uri::percent;
 
 /// What the header section of a part says about a form field (RFC 7578 §4):
@@ -54,14 +54,15 @@ impl FieldHead {
     ///
     /// `Content-Disposition` must be there once, of type `form-data`, with
     /// one `name` and at most one `filename` (§4.2). Of the other fields,
-    /// only `Content-Type` and `Content-Transfer-Encoding` count; the rest
-    /// is ignored (§4.8).
+    /// only `Content-Type`, which must be valid, and
+    /// `Content-Transfer-Encoding` count; the rest is ignored (§4.8).
     ///
     /// In quoted values, only `\"` and `\\` are escapes: browsers do not
     /// escape a backslash, and some old ones send whole Windows paths. A
     /// `filename*` parameter, which senders must not use (§4.2), counts only
     /// without a `filename`, so that the content of a file is not taken for
-    /// text.
+    /// text: some clients send both. The `filename*0` of RFC 2231, which
+    /// some recipients read as a file name and others ignore, is refused.
     pub fn from_headers(headers: &HeaderMap) -> Result<Self, Error> {
         let disposition = Disposition::from_headers(headers)?;
         if disposition.kind != "form-data" {
@@ -75,11 +76,25 @@ impl FieldHead {
     /// the field `name`, as RFC 2388 had it (RFC 7578 §4.3).
     pub(super) fn of_nested_file(name: &[u8], headers: &HeaderMap) -> Result<Self, Error> {
         let disposition = Disposition::from_headers(headers)?;
-        // `attachment` and `file` are both in use.
+        // `attachment` and `file` are both in use. A field with a name of
+        // its own, or without a file name, is not a file of this field.
+        if disposition.kind == "form-data"
+            || disposition.name.is_some()
+            || disposition.filename.is_none()
+        {
+            return Err(Error::InvalidDisposition);
+        }
         Self::new(name.to_vec(), disposition.filename, headers)
     }
 
     fn new(name: Vec<u8>, filename: Option<Vec<u8>>, headers: &HeaderMap) -> Result<Self, Error> {
+        // An entity would fall back to `text/plain` (RFC 2045 §5.2), which
+        // the sender did not say.
+        if let Some(value) = headers.get(HeaderName::CONTENT_TYPE)
+            && parse_content_type(value.as_bytes()).is_err()
+        {
+            return Err(Error::InvalidMediaType);
+        }
         let default = MediaType::known(MediaType::TEXT_PLAIN);
         let entity = Entity::from_headers(headers, &default).map_err(Error::Entity)?;
         let transfer_encoding = entity.transfer_encoding().clone();
@@ -95,6 +110,9 @@ impl FieldHead {
     }
 
     /// The name of the field, or `None` if it is not UTF-8.
+    ///
+    /// The name is as the sender wrote it: browsers and
+    /// [`to_headers`](Self::to_headers) write a quote as `%22`.
     pub fn name(&self) -> Option<&str> {
         core::str::from_utf8(&self.name).ok()
     }
@@ -128,6 +146,10 @@ impl FieldHead {
     /// The file name with its percent-encoding (RFC 7578 §2) decoded.
     /// `None` if there is no file name, or if it is not valid
     /// percent-encoding of UTF-8.
+    ///
+    /// The result can hold path separators and control characters that the
+    /// sender encoded: reduce it with [`sanitize_filename`] before it names
+    /// a file.
     pub fn decoded_filename(&self) -> Option<String> {
         String::from_utf8(percent::decode(self.filename.as_deref()?).ok()?).ok()
     }
@@ -169,7 +191,8 @@ impl FieldHead {
     ///
     /// Names are written as browsers do: in UTF-8, with `"` as `%22` and
     /// control characters percent-encoded too, so that no name can end the
-    /// value or the line. A backslash is escaped with another.
+    /// value or the line. Unlike in browsers, a backslash is escaped with
+    /// another, so that one at the end does not escape the quote.
     pub fn to_headers(&self) -> HeaderMap {
         let mut value = Vec::from(&b"form-data; name="[..]);
         write_quoted(&self.name, &mut value);
@@ -253,6 +276,7 @@ impl Disposition {
                 "name" => &mut name,
                 "filename" => &mut filename,
                 "filename*" => &mut extended,
+                other if other.starts_with("filename*") => return Err(InvalidField),
                 _ => continue,
             };
             if slot.replace(value).is_some() {

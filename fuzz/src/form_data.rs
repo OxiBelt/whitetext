@@ -139,13 +139,16 @@ fn check_field(form: &Form, field: &Field) {
 fn round_trip(form: &Form, limits: Limits) {
     let mut limits = limits;
     limits.multipart = multipart::Limits::default();
+    // Quotes in names grow when they are written.
+    limits.multipart.max_head_len = usize::MAX;
     let boundary = Boundary::new("another boundary").unwrap();
-    if form.contains(&boundary) {
+    let Some(body) = form.encode(&boundary) else {
+        assert!(form.contains(&boundary));
         return;
-    }
+    };
     let media = boundary.multipart_type("form-data").unwrap();
     let media = MediaType::parse(media.as_bytes()).unwrap();
-    let sent = Form::parse(&media, &form.encode(&boundary), limits);
+    let sent = Form::parse(&media, &body, limits);
     // A value that is `multipart/mixed` is only kept as it is by those who
     // do not look for files in it.
     let nested = form

@@ -781,7 +781,7 @@ said about forms.
 | `media_type` | none | RFC 9110 §8.3.1, RFC 6838, RFC 6839 | `MediaType` with its parameters; the structured syntax suffix (`suffix`, `syntax`: `+json`, `+xml`, `+cbor` and the others that RFCs registered), the registration tree, the names that can be registered, composite types | Done |
 | `mime` | `mime` | RFC 2045, RFC 2046 §5.2 | `Entity`: media type, transfer encoding, `Content-ID` and `Content-Description` of a body part, with the defaults; header sections; fields with RFC 822 comments; streaming `quoted-printable` and `base64`; `message`: `message/rfc822`, the reassembly of `message/partial`, the description in `message/external-body`, which nothing fetches | Done |
 | `multipart` | `multipart` | RFC 2046 §5.1 | `Parser`: a body in pieces of any size to header sections and data, without holding the data; `Writer`; `Boundary`, shared with `range`; `Subtype` with the default media types, `best_alternative`. Tokio (without `h1` too): `Reader`, the parts of a `Body` one after the other as they arrive, `multipart/byteranges` responses included; `channel`, a `Body` whose parts a `PartSender` sends; `random_boundary` from the random numbers of the system | Done |
-| `form_data` | `form-data` | RFC 7578 | `Parser`: a form in pieces of any size to `FieldHead`s and decoded content, files in `multipart/mixed` values included; `Form`: a form in memory with `_charset_`; enables `multipart` and `content-disposition`. Tokio (without `h1` too): `encode`, with a random boundary; `Reader`, the fields of a `Body` as they arrive or a whole `Form` within a limit. With `h1`: `client::Client::post_form`; `server::form_data`, which reads a form or answers 415 with `Accept`, 413, 408 or 400 | Done |
+| `form_data` | `form-data` | RFC 7578 | `Parser`: a form in pieces of any size to `FieldHead`s and decoded content, files in `multipart/mixed` values included; `Form`: a form in memory with `_charset_`; enables `multipart` and `content-disposition`. Tokio (without `h1` too): `encode`, with a random boundary; `Reader`, the fields of a `Body` as they arrive or a whole `Form` within a limit. With `h1`: `client::Client::post_form`; `server::form_data`, which reads a form or answers 415 with `Accept`, 413 or 400 | Done |
 
 A suffix says which syntax content claims to have and nothing about its
 meaning, so nothing in the library picks a security decision by suffix.
@@ -793,33 +793,39 @@ repeated `Content-Type` or `Content-Transfer-Encoding`, an encoded
 `multipart` or `message`, bare CR and LF, white space before the colon of a
 field, data after `base64` padding, and escapes that are not hexadecimal.
 Content in an unknown transfer encoding is `application/octet-stream`
-(§6.4). The extensions of RFC 2231 and RFC 2047 are not supported: RFC 7578
+(§6.4), and content with a `Content-Type` that does not parse is
+`text/plain`, as §5.2 recommends; a form refuses the latter. The extensions
+of RFC 2231 and RFC 2047 are not supported: RFC 7578
 rules out the former in forms, and RFC 8187 replaces both in HTTP fields.
 
 `multipart::Parser` looks for CRLF, `--` and the boundary, in time linear in
 the body. Such a line must end after the boundary or its closing `--`, up to
 white space: RFC 2046 forbids senders to write `--boundaryX` in a part, some
 recipients take it for a delimiter and others for data, so it is an error
-here, as is a delimiter inside a header section. A bare LF ends no line. A
-part's end is reported once the line of the delimiter after it is known to
-be valid. A body without its closing delimiter is an error at its end
-(`Parser::finish`). The preamble is ignored up to a limit; the epilogue is
-ignored. Bodies nest by giving a part's data to another parser, whose depth
-the caller bounds. A body without parts (only the closing delimiter), which
-the grammar excludes and browsers send for empty forms, is accepted and
-written.
+here, as is a delimiter inside a header section. A bare CR or LF ends no line,
+but some recipients take it for a line break, so one before `--` and the
+boundary is an error too. The end of a part and of the body is reported at the
+delimiter after it; the body is valid only once `Parser::finish` says so,
+which also refuses a body without its closing delimiter. The preamble and the
+epilogue are ignored, each up to a limit. Bodies nest by giving a part's data
+to another parser, whose depth the caller bounds. A body without parts (only
+the closing delimiter), which the grammar excludes and browsers send for empty
+forms, is accepted and written.
 
-`form_data` writes what RFC 7578 and browsers agree on: names in UTF-8
-without `filename*`, `"` and control characters percent-encoded so that no
-name can end its value or line, no transfer encoding, and one part for each
-file. It reads more: transfer encodings (§4.7), several files in a
-`multipart/mixed` value (§4.3, can be turned off), and `filename*` when there
-is no `filename`, so that the content of a file is not taken for text. A part
-without a `name`, or with a repeated `Content-Disposition`, `name` or
-`filename`, is an error. In quoted values only `\"` and `\\` are escapes,
-since browsers do not escape backslashes. File names are given as sent, with
-`safe_filename` for the reduced form and `decoded_filename` for the
-percent-encoding of §2, which cannot be told from a literal `%`.
+`form_data` writes what RFC 7578 and browsers agree on: names in UTF-8 without
+`filename*`, `"` and control characters percent-encoded so that no name can
+end its value or line, no transfer encoding, and one part for each file. It
+reads more: transfer encodings (§4.7), several files in a `multipart/mixed`
+value (§4.3, can be turned off), and `filename*` when there is no `filename`,
+so that the content of a file is not taken for text. A part without a `name`,
+or with a repeated `Content-Disposition`, `name` or `filename`, is an error.
+In quoted values only `\"` and `\\` are escapes, since browsers do not escape
+backslashes. Some clients send `filename` and `filename*` together: `filename`
+counts then. `filename*0` (RFC 2231), a `Content-Type` that does not parse, a
+`multipart/mixed` value without files and a part of it without a file name are
+errors. File names are given as sent, with `safe_filename` for the reduced
+form and `decoded_filename` for the percent-encoding of §2, which cannot be
+told from a literal `%`.
 
 ## Caching extensions
 

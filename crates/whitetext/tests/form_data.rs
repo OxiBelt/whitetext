@@ -76,6 +76,24 @@ async fn limits_hold_for_known_and_unknown_lengths() {
         let error = reader.collect_limited(content.len() - 1).await.unwrap_err();
         assert!(matches!(error.kind(), ErrorKind::BodyTooLarge));
     }
+    // What was read before counts, whether the length is known or not.
+    for body in [streamed(&content), Body::from(content.clone())] {
+        for (limit, fits) in [(content.len(), true), (content.len() - 1, false)] {
+            let body = if body.length().is_some() {
+                Body::from(content.clone())
+            } else {
+                streamed(&content)
+            };
+            let mut reader = Reader::new(&head, body, Limits::default()).unwrap();
+            reader.next_field().await.unwrap().unwrap();
+            match reader.collect_limited(limit).await {
+                Ok(rest) => assert!(fits && rest.fields == form().fields[1..]),
+                Err(error) => {
+                    assert!(!fits && matches!(error.kind(), ErrorKind::BodyTooLarge));
+                }
+            }
+        }
+    }
     let mut reader = Reader::new(&head, streamed(&content), Limits::default()).unwrap();
     let field = reader.next_field().await.unwrap().unwrap();
     let error = field.collect_limited(8).await.unwrap_err();
