@@ -311,10 +311,10 @@ pub fn channel(boundary: Boundary, capacity: usize) -> (PartSender, Body) {
 /// Call [`finish`](Self::finish) after the last part: a body whose sender is
 /// dropped before ends with [`ErrorKind::BodyIncomplete`].
 ///
-/// The methods are not cancel safe: when the future of one is dropped before
-/// it completed, what it was to send may be missing, so every call after it
-/// fails with [`ErrorKind::BodyIncomplete`] and the body does not end as a
-/// complete one.
+/// The methods are not cancel safe: when the future of one is dropped before it
+/// completed, polled or not, what it was to send may be missing, so every call
+/// after it fails with [`ErrorKind::BodyIncomplete`] and the body does not end
+/// as a complete one.
 #[derive(Debug)]
 pub struct PartSender {
     writer: Writer,
@@ -328,31 +328,44 @@ pub struct PartSender {
 impl PartSender {
     /// Ends the part before, if any, and starts one with `headers`. Fails
     /// with [`ErrorKind::BodyIncomplete`] when the body was dropped.
-    pub async fn part(&mut self, headers: &HeaderMap) -> Result<(), BodyError> {
+    pub fn part<'a>(
+        &'a mut self,
+        headers: &HeaderMap,
+    ) -> impl Future<Output = Result<(), BodyError>> + use<'a> {
         let mut head = Vec::new();
         self.writer.part(headers, &mut head);
         self.open = true;
-        self.send(head).await
+        self.send(head)
     }
 
-    /// Sends a piece, and none after one that was not sent.
-    async fn send(&mut self, data: Vec<u8>) -> Result<(), BodyError> {
-        if std::mem::replace(&mut self.sending, true) {
-            return Err(ErrorKind::BodyIncomplete.into());
+    /// Sends a piece, and none after one that was not sent, even if its
+    /// future was dropped before it was polled.
+    fn send(&mut self, data: Vec<u8>) -> impl Future<Output = Result<(), BodyError>> {
+        let broken = std::mem::replace(&mut self.sending, true);
+        async move {
+            if broken {
+                return Err(ErrorKind::BodyIncomplete.into());
+            }
+            self.sender.send_data(data).await?;
+            self.sending = false;
+            Ok(())
         }
-        self.sender.send_data(data).await?;
-        self.sending = false;
-        Ok(())
     }
 
     /// Sends data of the current part. Fails with
     /// [`ErrorKind::BodyIncomplete`] when the body was dropped, and, sending
     /// nothing, before the first part.
-    pub async fn send_data(&mut self, data: impl Into<Vec<u8>>) -> Result<(), BodyError> {
-        if !self.open {
-            return Err(ErrorKind::BodyIncomplete.into());
+    pub fn send_data(
+        &mut self,
+        data: impl Into<Vec<u8>>,
+    ) -> impl Future<Output = Result<(), BodyError>> {
+        let sending = self.open.then(|| self.send(data.into()));
+        async move {
+            match sending {
+                Some(sending) => sending.await,
+                None => Err(ErrorKind::BodyIncomplete.into()),
+            }
         }
-        self.send(data.into()).await
     }
 
     /// Ends the last part and the body.

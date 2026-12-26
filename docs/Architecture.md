@@ -821,11 +821,11 @@ so that the content of a file is not taken for text. A part without a `name`,
 or with a repeated `Content-Disposition`, `name` or `filename`, is an error.
 In quoted values only `\"` and `\\` are escapes, since browsers do not escape
 backslashes. Some clients send `filename` and `filename*` together: `filename`
-counts then. `filename*0` (RFC 2231), a `Content-Type` that does not parse, a
-`multipart/mixed` value without files and a part of it without a file name are
-errors. File names are given as sent, with `safe_filename` for the reduced
-form and `decoded_filename` for the percent-encoding of §2, which cannot be
-told from a literal `%`.
+counts then, and `extended_filename` gives the other. `filename*0` (RFC 2231),
+a `Content-Type` that does not parse, a `multipart/mixed` value without files
+and a part of it without a file name are errors. File names are given as sent,
+with `safe_filename` for the reduced form and `decoded_filename` for the
+percent-encoding of §2, which cannot be told from a literal `%`.
 
 ## Caching extensions
 

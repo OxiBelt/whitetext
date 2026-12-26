@@ -110,10 +110,10 @@ fn model(body: &[u8], boundary: &Boundary, limits: Limits) -> Option<Vec<Part>> 
         let found = text[from..].windows(needle.len()).position(|w| w == needle);
         found.map(|at| from + at)
     };
-    // The first `--` and boundary after a line break that is not a CRLF.
-    let bare = |from: usize| {
+    // Whether `--` and the boundary follow a line break that is no CRLF.
+    let bare = |from: usize, to: usize| {
         let dashes = &delimiter[2..];
-        (from.max(1)..text.len()).find(|&at| {
+        (from.max(1)..to).any(|at| {
             text[at..].starts_with(dashes)
                 && matches!(text[at - 1], b'\r' | b'\n')
                 && (at < 2 || &text[at - 2..at] != b"\r\n")
@@ -121,7 +121,7 @@ fn model(body: &[u8], boundary: &Boundary, limits: Limits) -> Option<Vec<Part>> 
     };
     let mut parts = Vec::new();
     let mut at = find(&delimiter, 0)?;
-    if at > limits.max_preamble_len + 2 || bare(0).is_some_and(|bare| bare < at) {
+    if at > limits.max_preamble_len + 2 || bare(0, at) {
         return None;
     }
     loop {
@@ -130,9 +130,12 @@ fn model(body: &[u8], boundary: &Boundary, limits: Limits) -> Option<Vec<Part>> 
         if closing {
             at += 2;
         }
-        while matches!(text.get(at), Some(b' ' | b'\t')) {
-            at += 1;
+        let padding = text[at..].iter().take_while(|b| matches!(b, b' ' | b'\t'));
+        let padding = padding.count();
+        if padding > 1024 {
+            return None;
         }
+        at += padding;
         if closing && at == text.len() {
             return Some(parts);
         }
@@ -155,7 +158,7 @@ fn model(body: &[u8], boundary: &Boundary, limits: Limits) -> Option<Vec<Part>> 
         let headers = parse_headers(&text[at + 2..end + 2], limits.max_fields).ok()?;
         // The empty line can be the start of the next delimiter.
         let next = next?;
-        if bare(end).is_some_and(|bare| bare < next) {
+        if bare(end, next) {
             return None;
         }
         let data = text.get(end + 4..next).unwrap_or_default();

@@ -194,6 +194,12 @@ async fn a_cancelled_send_breaks_the_body() {
     assert!(sender.finish().await.is_err());
     let error = part.collect_limited(100).await.unwrap_err();
     assert!(matches!(error.kind(), ErrorKind::BodyIncomplete));
+
+    // The same for a future that was never polled.
+    let (mut sender, _body) = multipart::channel(multipart::random_boundary().unwrap(), 4);
+    sender.part(&headers).await.unwrap();
+    drop(sender.part(&headers));
+    assert!(sender.send_data("x").await.is_err());
 }
 
 #[tokio::test]

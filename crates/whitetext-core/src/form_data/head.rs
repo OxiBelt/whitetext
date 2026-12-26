@@ -19,6 +19,8 @@ use crate::uri::percent;
 pub struct FieldHead {
     name: Vec<u8>,
     filename: Option<Vec<u8>>,
+    /// The value of a `filename*` next to the file name.
+    extended_filename: Option<String>,
     /// The media type of the content, if it is not the default.
     media_type: Option<MediaType>,
     transfer_encoding: TransferEncoding,
@@ -30,6 +32,7 @@ impl FieldHead {
         Self {
             name: name.into(),
             filename: None,
+            extended_filename: None,
             media_type: None,
             transfer_encoding: TransferEncoding::default(),
         }
@@ -57,19 +60,21 @@ impl FieldHead {
     /// only `Content-Type`, which must be valid, and
     /// `Content-Transfer-Encoding` count; the rest is ignored (§4.8).
     ///
-    /// In quoted values, only `\"` and `\\` are escapes: browsers do not
-    /// escape a backslash, and some old ones send whole Windows paths. A
-    /// `filename*` parameter, which senders must not use (§4.2), counts only
-    /// without a `filename`, so that the content of a file is not taken for
-    /// text: some clients send both. The `filename*0` of RFC 2231, which
-    /// some recipients read as a file name and others ignore, is refused.
+    /// In quoted values, only `\"` and `\\` are escapes: browsers do not escape
+    /// a backslash, and some old ones send whole Windows paths. A `filename*`
+    /// parameter, which senders must not use (§4.2), counts only without a
+    /// `filename`, so that the content of a file is not taken for text. Some
+    /// clients send both, and then the other is the
+    /// [`extended_filename`](Self::extended_filename). The `filename*0` of RFC
+    /// 2231, which some recipients read as a file name and others ignore, is
+    /// refused.
     pub fn from_headers(headers: &HeaderMap) -> Result<Self, Error> {
         let disposition = Disposition::from_headers(headers)?;
         if disposition.kind != "form-data" {
             return Err(Error::InvalidDisposition);
         }
         let name = disposition.name.ok_or(Error::InvalidDisposition)?;
-        Self::new(name, disposition.filename, headers)
+        Self::new(name, disposition.filename, disposition.extended, headers)
     }
 
     /// Reads the header section of a file in the `multipart/mixed` value of
@@ -84,10 +89,20 @@ impl FieldHead {
         {
             return Err(Error::InvalidDisposition);
         }
-        Self::new(name.to_vec(), disposition.filename, headers)
+        Self::new(
+            name.to_vec(),
+            disposition.filename,
+            disposition.extended,
+            headers,
+        )
     }
 
-    fn new(name: Vec<u8>, filename: Option<Vec<u8>>, headers: &HeaderMap) -> Result<Self, Error> {
+    fn new(
+        name: Vec<u8>,
+        filename: Option<Vec<u8>>,
+        extended_filename: Option<String>,
+        headers: &HeaderMap,
+    ) -> Result<Self, Error> {
         // An entity would fall back to `text/plain` (RFC 2045 §5.2), which
         // the sender did not say.
         if let Some(value) = headers.get(HeaderName::CONTENT_TYPE)
@@ -104,6 +119,7 @@ impl FieldHead {
         Ok(Self {
             name,
             filename,
+            extended_filename,
             media_type: has_type.then(|| entity.media_type()),
             transfer_encoding,
         })
@@ -141,6 +157,17 @@ impl FieldHead {
     /// The file name, as sent.
     pub fn filename_bytes(&self) -> Option<&[u8]> {
         self.filename.as_deref()
+    }
+
+    /// The value of a `filename*` parameter (RFC 8187) sent along with a
+    /// `filename`. Senders must not use it in forms (RFC 7578 §4.2), but
+    /// some do, with the real name here and a substitute in the other.
+    ///
+    /// Other recipients may take this one for the name, so a check of file
+    /// names has to cover both. [`to_headers`](Self::to_headers) does not
+    /// write it.
+    pub fn extended_filename(&self) -> Option<&str> {
+        self.extended_filename.as_deref()
     }
 
     /// The file name with its percent-encoding (RFC 7578 §2) decoded.
@@ -233,6 +260,8 @@ struct Disposition {
     kind: String,
     name: Option<Vec<u8>>,
     filename: Option<Vec<u8>>,
+    /// `filename*`, if there is a `filename` too.
+    extended: Option<String>,
 }
 
 impl Disposition {
@@ -283,14 +312,18 @@ impl Disposition {
                 return Err(InvalidField);
             }
         }
-        if let (None, Some(extended)) = (&filename, extended) {
-            let value = ExtValue::parse(&extended).map_err(|_| InvalidField)?;
-            filename = Some(value.into_value().into_bytes());
+        let mut extended = extended
+            .map(|value| ExtValue::parse(&value).map(ExtValue::into_value))
+            .transpose()
+            .map_err(|_| InvalidField)?;
+        if filename.is_none() {
+            filename = extended.take().map(String::into_bytes);
         }
         Ok(Self {
             kind,
             name,
             filename,
+            extended,
         })
     }
 }

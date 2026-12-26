@@ -7,6 +7,9 @@ use super::Boundary;
 use crate::header::HeaderMap;
 use crate::mime::{HeadersError, parse_headers};
 
+/// The white space that may follow a delimiter in its line.
+const MAX_PADDING: usize = 1024;
+
 /// What a [`Parser`] accepts at most, so that a peer cannot make it hold or
 /// skip data without bound. The data of the parts is not limited here: the
 /// parser gives it back as it arrives.
@@ -62,12 +65,12 @@ pub enum Event {
 /// holds more than the last piece and a header section.
 ///
 /// A delimiter is a line that starts with `--` and the boundary, and may end
-/// with white space. A line that starts so and goes on differently is an
-/// error: RFC 2046 forbids it in a part, and recipients disagree on whether
-/// it separates parts. For the same reason, a line break that is only a CR
-/// or only a LF is data, but an error before `--` and the boundary. A part
-/// whose body is missing altogether, as the grammar allows, is a part without
-/// data.
+/// with up to 1024 spaces and tabs. A line that starts so and goes on
+/// differently is an error: RFC 2046 forbids it in a part, and recipients
+/// disagree on whether it separates parts. For the same reason, a line break
+/// that is only a CR or only a LF is data, but an error before `--` and the
+/// boundary. A part whose body is missing altogether, as the grammar allows, is
+/// a part without data.
 ///
 /// The parser does not look into parts that are `multipart` themselves:
 /// give their data to a parser of their own. The outer parser finds its
@@ -90,6 +93,8 @@ pub struct Parser {
     in_part: bool,
     /// The bytes of the preamble, or then of the epilogue, skipped so far.
     skipped: usize,
+    /// The white space after the current delimiter skipped so far.
+    padding: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +149,7 @@ impl Parser {
             parts: 0,
             in_part: false,
             skipped: 0,
+            padding: 0,
         }
     }
 
@@ -216,12 +222,16 @@ impl Parser {
                     [] | [b'-'] => return Ok(None),
                     [b'-', b'-', ..] => {
                         self.start += 2;
+                        self.padding = 0;
                         self.state = State::End;
                         if self.end_part() {
                             return Ok(Some(Event::PartEnd));
                         }
                     }
-                    _ => self.state = State::Padding,
+                    _ => {
+                        self.padding = 0;
+                        self.state = State::Padding;
+                    }
                 },
                 State::Padding => {
                     if !self.end_line()? {
@@ -359,6 +369,10 @@ impl Parser {
             .take_while(|b| matches!(b, b' ' | b'\t'))
             .count();
         self.start += padding;
+        self.padding = self.padding.saturating_add(padding);
+        if self.padding > MAX_PADDING {
+            return Err(Error::InvalidDelimiter);
+        }
         match self.rest() {
             [] | [b'\r'] => Ok(false),
             [b'\r', b'\n', ..] => {
@@ -424,7 +438,8 @@ fn find_line_break(data: &[u8]) -> Option<usize> {
 #[non_exhaustive]
 pub enum Error {
     /// A line starts with a delimiter and does not end after it, or is in a
-    /// header section, or the line break before it is not a CRLF.
+    /// header section, or the line break before it is not a CRLF, or too
+    /// much white space follows it.
     InvalidDelimiter,
     /// The header section of a part does not parse.
     Head(HeadersError),

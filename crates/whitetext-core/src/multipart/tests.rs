@@ -1,3 +1,4 @@
+use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
@@ -137,6 +138,20 @@ fn delimiters() {
     ] {
         let parts = parse("b", body).unwrap();
         assert_eq!(data(&parts), expected, "{}", body.escape_ascii());
+    }
+}
+
+#[test]
+fn white_space_after_delimiters() {
+    for (spaces, result) in [(1024, Ok(())), (1025, Err(Error::InvalidDelimiter))] {
+        let spaces = " ".repeat(spaces);
+        for body in [
+            format!("--b{spaces}\r\n\r\nx\r\n--b--"),
+            format!("--b\r\n\r\nx\r\n--b--{spaces}\r\n"),
+            format!("--b\r\n\r\nx\r\n--b--{spaces}"),
+        ] {
+            assert_eq!(parse("b", body.as_bytes()).map(|_| ()), result);
+        }
     }
 }
 
@@ -368,6 +383,9 @@ fn boundaries() {
         "text/plain;boundary=a",
         "multipart/mixed;boundary=a;boundary=b",
         "multipart/mixed;boundary=a;Boundary=a",
+        "multipart/mixed;boundary*=UTF-8''a",
+        "multipart/mixed;boundary=a;boundary*=UTF-8''b",
+        "multipart/mixed;boundary*0=a;boundary=b",
         "multipart/mixed;boundary=\"\"",
         "multipart/mixed;boundary=\"a \"",
     ] {

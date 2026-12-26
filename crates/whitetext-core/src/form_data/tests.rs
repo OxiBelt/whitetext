@@ -306,6 +306,14 @@ fn dispositions() {
             "{value}"
         );
     }
+    let both = |extended: &str| {
+        let value = format!("form-data; name=f; filename=a; filename*={extended}");
+        disposition(&value).map(|head| head.extended_filename().map(String::from))
+    };
+    assert_eq!(both("UTF-8''%E2%82%AC"), Ok(Some("\u{20ac}".into())));
+    assert_eq!(both("b"), Err(Error::InvalidDisposition));
+    let alone = disposition("form-data; name=f; filename*=UTF-8''b").unwrap();
+    assert_eq!(alone.extended_filename(), None);
     for bad in [
         "",
         "form-data",
