@@ -32,6 +32,9 @@
 //! With the `query` feature, [`query`] checks QUERY requests (RFC 10008)
 //! and builds the responses that refuse them.
 //!
+//! With the `form-data` feature, [`form_data`] reads the forms in
+//! requests (RFC 7578) or builds the responses that refuse them.
+//!
 //! With the `basic`, `bearer`, `digest-auth`, `scram` and `mutual`
 //! features, [`RequireBasic`], [`RequireBearer`], [`RequireDigest`],
 //! [`RequireScram`] and [`RequireMutual`] wrap an
@@ -102,6 +105,8 @@ mod connect_udp;
 mod digest;
 #[cfg(feature = "early-data")]
 mod early_data;
+#[cfg(feature = "form-data")]
+pub mod form_data;
 #[cfg(feature = "forwarded")]
 mod forwarded;
 #[cfg(feature = "h2")]

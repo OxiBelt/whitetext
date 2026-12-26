@@ -144,7 +144,9 @@
 //! their content transfer encodings (RFC 2045); `multipart` adds
 //! `whitetext::multipart`, `multipart` bodies (RFC 2046) with a streaming
 //! reader and sender; `form-data` adds `whitetext::form_data`, forms in
-//! `multipart/form-data` (RFC 7578).
+//! `multipart/form-data` (RFC 7578), read whole or field by field, and with
+//! `h1` `client::Client::post_form` and `server::form_data`, which refuses
+//! what is not a form.
 //!
 //! Preferences and the WebDAV extensions are features too; so far each
 //! brings its sans-I/O module, re-exported from `whitetext-core`:
@@ -217,6 +219,8 @@ pub mod connect_tcp;
 #[cfg(feature = "connect-udp")]
 pub mod connect_udp;
 mod error;
+#[cfg(feature = "form-data")]
+pub mod form_data;
 #[cfg(all(feature = "h1", feature = "h2"))]
 mod http2;
 #[cfg(feature = "unencoded-digest")]

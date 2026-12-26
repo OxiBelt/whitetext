@@ -114,6 +114,10 @@ pub enum ErrorKind {
     /// section is invalid, it is over a limit, or it is cut short.
     #[cfg(feature = "multipart")]
     Multipart(whitetext_core::multipart::Error),
+    /// A form (RFC 7578) does not parse, is over a limit or cut short, or is
+    /// not `multipart/form-data`.
+    #[cfg(feature = "form-data")]
+    Form(whitetext_core::form_data::Error),
     /// A resumable upload (draft-ietf-httpbis-resumable-upload-16) could
     /// not be completed by [`Client::upload`].
     ///
@@ -265,6 +269,8 @@ impl fmt::Display for Error {
             ErrorKind::Integrity(error) => write!(f, "integrity check failed: {error}"),
             #[cfg(feature = "multipart")]
             ErrorKind::Multipart(error) => error.fmt(f),
+            #[cfg(feature = "form-data")]
+            ErrorKind::Form(error) => error.fmt(f),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
             ErrorKind::Upload(error) => error.fmt(f),
         }
@@ -301,6 +307,8 @@ impl std::error::Error for Error {
             ErrorKind::Integrity(error) => Some(error),
             #[cfg(feature = "multipart")]
             ErrorKind::Multipart(error) => Some(error),
+            #[cfg(feature = "form-data")]
+            ErrorKind::Form(error) => Some(error),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
             ErrorKind::Upload(error) => Some(error),
             _ => None,
