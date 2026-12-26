@@ -28,5 +28,5 @@ x86-64 builds, for example in the application's `.cargo/config.toml`:
 rustflags = ["-C", "target-cpu=x86-64-v3"]
 ```
 
-Rust 1.100.0 or newer is required. Licensed under
+Rust 1.101.0 or newer is required. Licensed under
 [Apache-2.0](https://github.com/OxiBelt/whitetext/blob/main/LICENSE).

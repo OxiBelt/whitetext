@@ -6,6 +6,8 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- The MSRV is Rust 1.101.0 (was 1.100.0), which the TLS library browntls
+  0.1 requires.
 - `whitetext`: with `h1` and the `cookie` feature, `client::CookieJar` and
   `client::Builder::cookie_jar`: the client stores the cookies of its
   responses (interim responses other than 101 and cache answers
