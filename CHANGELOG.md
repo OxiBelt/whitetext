@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the `mime` topic: `mime_entity`, `mime_encoding`,
+  `multipart_body` and `form_data`, which compare the parsers with models
+  of the formats and check that pieces of any size give the same result.
 - `whitetext`: forms with Tokio (feature `form-data`):
   `client::Client::post_form` submits a `Form`, `form_data::Reader` reads
   the fields of a `Body` as they arrive or a whole form within a limit, and

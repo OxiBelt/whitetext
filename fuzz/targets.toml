@@ -58,12 +58,14 @@ sources = [
   "crates/whitetext-core/src/negotiation.rs",
   "crates/whitetext-core/src/negotiation_tests.rs",
   "crates/whitetext-core/src/media_type.rs",
+  "crates/whitetext-core/src/media_type/**",
   "crates/whitetext-core/src/field.rs",
 ]
 
 [targets.core_range]
 topic = "core"
 sources = [
+  "crates/whitetext-core/src/boundary.rs",
   "crates/whitetext-core/src/range.rs",
   "crates/whitetext-core/src/range_tests.rs",
   "crates/whitetext-core/src/field.rs",
@@ -95,6 +97,7 @@ sources = [
   "crates/whitetext-core/src/date.rs",
   "crates/whitetext-core/src/date_tests.rs",
   "crates/whitetext-core/src/media_type.rs",
+  "crates/whitetext-core/src/media_type/**",
   "crates/whitetext-core/src/etag.rs",
   "crates/whitetext-core/src/field.rs",
   "crates/whitetext-core/src/token.rs",
@@ -394,3 +397,45 @@ sources = ["crates/whitetext-core/src/cookie/set_cookie.rs", "crates/whitetext-c
 [targets.cookie_jar]
 topic = "cookie"
 sources = ["crates/whitetext-core/src/cookie/**", "crates/whitetext-core/src/date.rs"]
+
+[targets.mime_entity]
+topic = "mime"
+sources = [
+  "crates/whitetext-core/src/mime/content_id.rs",
+  "crates/whitetext-core/src/mime/encoding.rs",
+  "crates/whitetext-core/src/mime/entity.rs",
+  "crates/whitetext-core/src/mime/headers.rs",
+  "crates/whitetext-core/src/mime/message.rs",
+  "crates/whitetext-core/src/mime/mod.rs",
+  "crates/whitetext-core/src/media_type.rs",
+  "crates/whitetext-core/src/media_type/**",
+  "crates/whitetext-core/src/field.rs",
+]
+
+[targets.mime_encoding]
+topic = "mime"
+sources = [
+  "crates/whitetext-core/src/mime/base64.rs",
+  "crates/whitetext-core/src/mime/encoding.rs",
+  "crates/whitetext-core/src/mime/quoted_printable.rs",
+  "crates/whitetext-core/src/encoding.rs",
+]
+
+[targets.multipart_body]
+topic = "mime"
+sources = [
+  "crates/whitetext-core/src/multipart/**",
+  "crates/whitetext-core/src/boundary.rs",
+  "crates/whitetext-core/src/mime/headers.rs",
+]
+
+[targets.form_data]
+topic = "mime"
+sources = [
+  "crates/whitetext-core/src/form_data/**",
+  "crates/whitetext-core/src/multipart/**",
+  "crates/whitetext-core/src/boundary.rs",
+  "crates/whitetext-core/src/mime/**",
+  "crates/whitetext-core/src/content_disposition.rs",
+]
+harness = ["fuzz/src/form_data.rs", "fuzz/src/multipart_body.rs"]
