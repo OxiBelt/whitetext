@@ -57,8 +57,8 @@
 //! | `client-hints` (default) | `whitetext::client_hints` | The `Accept-CH` field (RFC 8942) |
 //! | `deprecation` (default) | `whitetext::deprecation` | The `Deprecation` field (RFC 9745) |
 //! | `sunset` (default) | `whitetext::sunset` | The `Sunset` field (RFC 8594) |
-//! | `json` (default) | `whitetext::json` | JSON (RFC 8259) |
-//! | `cbor` | `whitetext::cbor` | CBOR (RFC 8949, obsoleting RFC 7049) |
+//! | `json` (default) | `whitetext::json` | JSON (RFC 8259), and reading and writing it as message content |
+//! | `cbor` | `whitetext::cbor` | CBOR (RFC 8949, obsoleting RFC 7049), and reading and writing it as message content |
 //! | `problem-details` (default) | `whitetext::problem_details` | Problem Details for HTTP APIs (RFC 9457) |
 //! | `linkset` (default) | `whitetext::linkset` | Link sets (RFC 9264) |
 //! | `query` (default) | `whitetext::query` | The QUERY method's fields and checks (RFC 10008) |
@@ -205,6 +205,8 @@ mod body;
 pub mod caldav;
 #[cfg(feature = "capsule")]
 pub mod capsule;
+#[cfg(feature = "cbor")]
+pub mod cbor;
 #[cfg(feature = "h1")]
 pub mod client;
 pub mod clock;
@@ -212,11 +214,15 @@ pub mod clock;
 pub mod connect_tcp;
 #[cfg(feature = "connect-udp")]
 pub mod connect_udp;
+#[cfg(any(feature = "json", feature = "cbor"))]
+pub mod content;
 mod error;
 #[cfg(all(feature = "h1", feature = "h2"))]
 mod http2;
 #[cfg(feature = "unencoded-digest")]
 pub mod integrity;
+#[cfg(feature = "json")]
+pub mod json;
 #[cfg(feature = "proxy-status")]
 pub mod proxy_status;
 #[cfg(all(feature = "forwarded", feature = "h1"))]

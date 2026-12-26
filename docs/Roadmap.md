@@ -226,7 +226,7 @@ Structured data as message content
 | CBOR tokens | RFC 8949 (`cbor`), which obsoletes RFC 7049: a pull decoder and an encoder | Done |
 | CBOR values | RFC 8949 (`cbor`): a tree of values, validity checks, deterministic encoding | Done |
 | CBOR and JSON | Diagnostic notation (RFC 8949 §8), conversion from and to JSON (§6) with `cbor` and `json` | Done |
-| JSON and CBOR content | Requests and responses of the client and server with JSON and CBOR content | Planned |
+| JSON and CBOR content | `whitetext::json` and `whitetext::cbor`: requests and responses with values as content, for the client and the server | Done |
 | Fuzzing and end-to-end tests | Fuzz targets and Docker scenarios for both formats | Planned |
 
 ## HTTP/3

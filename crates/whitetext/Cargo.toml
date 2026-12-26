@@ -101,9 +101,11 @@ client-hints = ["sf", "whitetext-core/client-hints"]
 deprecation = ["sf", "whitetext-core/deprecation"]
 # The `Sunset` field (RFC 8594): `whitetext::sunset`.
 sunset = ["whitetext-core/sunset"]
-# JSON (RFC 8259): `whitetext::json`.
+# JSON (RFC 8259): `whitetext::json`, with requests and responses whose
+# content is JSON.
 json = ["whitetext-core/json"]
-# CBOR (RFC 8949): `whitetext::cbor`.
+# CBOR (RFC 8949): `whitetext::cbor`, with requests and responses whose
+# content is CBOR.
 cbor = ["whitetext-core/cbor"]
 # Problem Details for HTTP APIs (RFC 9457): `whitetext::problem_details`.
 problem-details = ["json", "whitetext-core/problem-details"]
