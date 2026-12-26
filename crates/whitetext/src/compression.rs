@@ -8,7 +8,9 @@
 //!
 //! - [`decode_response`] and [`decode_body`]; the client does this on its
 //!   own with `client::Builder::decompress`;
-//! - [`encode_request`] and [`encode_body`].
+//! - [`encode_request`] and [`encode_body`]; on a server,
+//!   `server::Compress` encodes responses and `server::Decompress` decodes
+//!   requests.
 //!
 //! ```
 //! # #[cfg(feature = "gzip")]
@@ -65,11 +67,12 @@ pub fn decode_body<S: AsRef<str>>(
     codings: &[S],
     options: &DecodeOptions,
 ) -> Result<Body, UnsupportedCoding> {
-    let decoder = Decoder::for_codings(codings, options)?;
-    Ok(Body::coded(Coded::new(
-        body,
-        Codec::Decoder(decoder, vec![0; DECODED]),
-    )))
+    Ok(decode_with(body, Decoder::for_codings(codings, options)?))
+}
+
+/// `body`, decoded by `decoder`.
+pub(crate) fn decode_with(body: Body, decoder: Decoder) -> Body {
+    Body::coded(Coded::new(body, Codec::Decoder(decoder, vec![0; DECODED])))
 }
 
 /// Encodes `body` in `coding`. Fails if the build does not have it.
@@ -111,7 +114,7 @@ pub fn decode_response(
     if negotiate::is_decodable(method, &head)
         && let Ok(decoder) = Decoder::for_codings(&content_codings(&head.headers), options)
     {
-        body = Body::coded(Coded::new(body, Codec::Decoder(decoder, vec![0; DECODED])));
+        body = decode_with(body, decoder);
         negotiate::decoded(&mut head.headers);
     }
     Response::new(head, body)

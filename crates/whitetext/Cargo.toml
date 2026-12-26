@@ -226,8 +226,9 @@ cookie = ["whitetext-core/cookie"]
 
 # The content codings (RFC 9110 §8.4.1): `whitetext::compression`
 # (`whitetext-compression`), which decodes and encodes bodies, and with
-# `h1` `client::Builder::decompress`. The features below turn it on, each
-# with its coding; alone it has none.
+# `h1` `client::Builder::decompress`, `server::Compress` and
+# `server::Decompress`. The features below turn it on, each with its
+# coding; alone it has none.
 compression = ["dep:whitetext-compression"]
 # `gzip` (RFC 1952).
 gzip = ["compression", "whitetext-compression/gzip"]

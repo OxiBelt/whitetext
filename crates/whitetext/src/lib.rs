@@ -162,7 +162,9 @@
 //! decoders, the encoders and the choice of a response's coding of
 //! `whitetext-compression`, without I/O, and bodies that are decoded or
 //! encoded as they are read. With `h1`, `client::Builder::decompress`
-//! asks servers for encoded content and decodes it.
+//! asks servers for encoded content and decodes it, `server::Compress`
+//! encodes the responses of a service and `server::Decompress` decodes its
+//! requests.
 //!
 //! | Feature | Coding | Specification |
 //! |---|---|---|

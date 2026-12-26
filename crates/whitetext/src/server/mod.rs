@@ -32,6 +32,10 @@
 //! With the `query` feature, [`query`] checks QUERY requests (RFC 10008)
 //! and builds the responses that refuse them.
 //!
+//! With the `gzip`, `deflate`, `brotli` and `zstd` features, [`Compress`]
+//! encodes the responses of a service in the content coding that the
+//! client prefers, and [`Decompress`] decodes the content of requests.
+//!
 //! With the `basic`, `bearer`, `digest-auth`, `scram` and `mutual`
 //! features, [`RequireBasic`], [`RequireBearer`], [`RequireDigest`],
 //! [`RequireScram`] and [`RequireMutual`] wrap an
@@ -91,6 +95,8 @@ mod basic;
 mod bearer;
 #[cfg(feature = "cdn-loop")]
 mod cdn_loop;
+#[cfg(feature = "compression")]
+mod compression;
 #[cfg(feature = "conditional")]
 mod conditional;
 mod conn;
@@ -150,6 +156,8 @@ pub use basic::{BasicLogin, RequireBasic};
 pub use bearer::RequireBearer;
 #[cfg(feature = "cdn-loop")]
 pub use cdn_loop::DetectCdnLoop;
+#[cfg(feature = "compression")]
+pub use compression::{Compress, DEFAULT_MAX_DECODED, Decompress};
 #[cfg(feature = "conditional")]
 pub use conditional::check_preconditions;
 pub use conn::serve_connection;
