@@ -397,6 +397,31 @@ fn no_timers() {
     });
 }
 
+/// Writing many pieces at once uses up the budget that Tokio gives a task,
+/// which must not cost the closure alert. About fifty do, depending on the
+/// scheduling, so several counts are tried several times.
+#[tokio::test]
+async fn many_pieces_end_with_a_closure_alert() {
+    let service = |request: Request<Body>| async move {
+        let path = request.head.path.unwrap();
+        let count: usize = path.as_str()[1..].parse().unwrap();
+        let (mut tx, body) = Body::channel(count);
+        for _ in 0..count {
+            tx.send_data("x").await.unwrap();
+        }
+        tx.finish();
+        ok(body)
+    };
+    let addr = start(Server::builder().header_read_timeout(None), service).await;
+    for count in (46..54).cycle().take(80) {
+        let mut io = connect(&addr).await;
+        let request = format!("GET /{count} HTTP/1.0\r\n\r\n");
+        let (answer, end) = exchange(&mut io, &request).await;
+        assert!(answer.ends_with(&"x".repeat(count)));
+        assert!(end.is_ok(), "{count}: {end:?}");
+    }
+}
+
 /// Clients that close without a closure alert are still answered, unless
 /// their request is cut short.
 #[tokio::test]

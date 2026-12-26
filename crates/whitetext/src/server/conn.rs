@@ -706,11 +706,13 @@ pub(super) async fn shutdown<T: AsyncWrite + Unpin>(io: &mut T, config: &Config)
     if config.header_read_timeout.is_some() {
         let _ = tokio::time::timeout(CLOSE_TIMEOUT, io.shutdown()).await;
     } else {
-        std::future::poll_fn(|cx| {
+        // Outside Tokio's budget: once that is used up, the single poll
+        // would do nothing.
+        let once = std::future::poll_fn(|cx| {
             let _ = Pin::new(&mut *io).poll_shutdown(cx);
             std::task::Poll::Ready(())
-        })
-        .await;
+        });
+        tokio::task::unconstrained(once).await;
     }
 }
 
