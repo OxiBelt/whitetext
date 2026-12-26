@@ -127,6 +127,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::TcpStream;
+#[cfg(feature = "compression")]
+use whitetext_compression::DecodeOptions;
 use whitetext_core::{
     HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead, Scheme, Uri,
     Version,
@@ -244,6 +246,9 @@ struct Config {
     /// Stores the cookies of responses and adds them to requests.
     #[cfg(feature = "cookie")]
     cookie_jar: Option<CookieJar>,
+    /// Asks for encoded responses and decodes them.
+    #[cfg(feature = "compression")]
+    decompress: Option<DecodeOptions>,
 }
 
 impl Default for Config {
@@ -271,6 +276,8 @@ impl Default for Config {
             alt_svc_origins: 256,
             #[cfg(feature = "cookie")]
             cookie_jar: None,
+            #[cfg(feature = "compression")]
+            decompress: None,
         }
     }
 }
@@ -427,6 +434,31 @@ impl Builder {
         self
     }
 
+    /// Asks servers for encoded content and decodes it (feature
+    /// `compression`, with the codings of the features `gzip`, `deflate`,
+    /// `brotli` and `zstd`). Off by default.
+    ///
+    /// Requests get an `Accept-Encoding` with every coding of the build,
+    /// except those that have one already, those with a `Range`, since the
+    /// parts of encoded content cannot be decoded, and `CONNECT`. Their
+    /// responses are decoded as the body is read, after the cache, which
+    /// stores what the server sent. A decoded response has no
+    /// `Content-Encoding`, `Content-Length`, `Content-Digest` and
+    /// `Repr-Digest` ([`decode_response`]); one with a coding that the
+    /// build does not have is returned as it is.
+    ///
+    /// A small response can decode to a very large one: bound it with
+    /// [`DecodeOptions::max_output`] or where the body is read
+    /// ([`Body::collect_limited`]). Content that is not valid ends the body
+    /// with [`ErrorKind::ContentCoding`].
+    ///
+    /// [`decode_response`]: crate::compression::decode_response
+    #[cfg(feature = "compression")]
+    pub fn decompress(mut self, options: DecodeOptions) -> Self {
+        self.config.decompress = Some(options);
+        self
+    }
+
     /// How many origins the client keeps the alternative services of
     /// (RFC 7838, default 256; 0 keeps none). See [`Client::alternatives`].
     #[cfg(feature = "alt-svc")]
@@ -580,8 +612,28 @@ impl Client {
         self.route(request, Some(&on_informational)).await
     }
 
-    /// Sends `request`, following redirects if they are to be followed.
+    /// Sends `request`, asking for encoded content and decoding it if the
+    /// client does.
     async fn route(
+        &self,
+        #[cfg_attr(not(feature = "compression"), allow(unused_mut))] mut request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
+        #[cfg(feature = "compression")]
+        if let Some(options) = &self.inner.config.decompress
+            && crate::compression::ask(&mut request.head)
+        {
+            let method = request.head.method.clone();
+            let response = self.redirected(request, on_informational).await?;
+            return Ok(crate::compression::decode_response(
+                &method, response, options,
+            ));
+        }
+        self.redirected(request, on_informational).await
+    }
+
+    /// Sends `request`, following redirects if they are to be followed.
+    async fn redirected(
         &self,
         request: Request<Body>,
         on_informational: Option<&OnInformational>,

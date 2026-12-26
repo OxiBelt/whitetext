@@ -158,8 +158,11 @@
 //! | `webdav-versioning` | `whitetext::webdav_versioning` | Versioning (RFC 3253) |
 //!
 //! The content codings are features as well, off by default. Any of them
-//! adds `whitetext::compression` (`whitetext-compression`), with decoders,
-//! encoders and the choice of a response's coding, without I/O:
+//! turns on `compression`, which adds `whitetext::compression`: the
+//! decoders, the encoders and the choice of a response's coding of
+//! `whitetext-compression`, without I/O, and bodies that are decoded or
+//! encoded as they are read. With `h1`, `client::Builder::decompress`
+//! asks servers for encoded content and decodes it.
 //!
 //! | Feature | Coding | Specification |
 //! |---|---|---|
@@ -218,6 +221,8 @@ pub mod capsule;
 #[cfg(feature = "h1")]
 pub mod client;
 pub mod clock;
+#[cfg(feature = "compression")]
+pub mod compression;
 #[cfg(feature = "connect-tcp")]
 pub mod connect_tcp;
 #[cfg(feature = "connect-udp")]
@@ -244,15 +249,6 @@ pub use body::{Body, BodySender, Frame};
 pub use error::{Error, ErrorKind};
 #[doc(inline)]
 pub use whitetext_core::*;
-
-#[cfg(any(
-    feature = "gzip",
-    feature = "deflate",
-    feature = "brotli",
-    feature = "zstd"
-))]
-#[doc(inline)]
-pub use whitetext_compression as compression;
 
 #[cfg(feature = "h1")]
 #[doc(inline)]
