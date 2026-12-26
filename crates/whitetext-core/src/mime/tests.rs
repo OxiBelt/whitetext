@@ -202,6 +202,10 @@ fn entities() {
         entity("Content-Type: multipart/mixed\r\nContent-Transfer-Encoding: base64\r\n"),
         Err(EntityError::EncodedComposite)
     );
+    assert_eq!(
+        entity("Content-Type: message/partial\r\nContent-Transfer-Encoding: 8bit\r\n"),
+        Err(EntityError::EncodedComposite)
+    );
     assert!(entity("Content-Type: message/rfc822\r\nContent-Transfer-Encoding: 8bit\r\n").is_ok());
     assert_eq!(
         entity("Content-Type: text/html\r\nContent-Type: text/plain\r\n"),
