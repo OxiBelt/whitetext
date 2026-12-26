@@ -63,7 +63,8 @@ link-template = ["sf", "uri-template", "link"]
 # HTTP Client Hints, the `Accept-CH` field (RFC 8942):
 # `whitetext_core::client_hints`.
 client-hints = ["sf"]
-# JSON (RFC 8259) for problem details and link sets: `whitetext_core::json`.
+# JSON (RFC 8259), also for problem details and link sets:
+# `whitetext_core::json`.
 json = []
 # Problem Details for HTTP APIs (RFC 9457):
 # `whitetext_core::problem_details`.

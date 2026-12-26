@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: `json::Value::parse_with` and `json::ParseOptions`:
+  JSON texts that RFC 8259 allows and the I-JSON rules of `Value::parse`
+  (RFC 7493) refuse can be read, each rule by its own option
+  (noncharacters, unpaired surrogates as U+FFFD, repeated member names by
+  `DuplicateNames`) or all with `ParseOptions::rfc8259`, and the nesting
+  limit can be lowered. `json::Number` parses from a string, and
+  `json::MEDIA_TYPE` is `application/json`.
 - The MSRV is Rust 1.101.0 (was 1.100.0), which the TLS library browntls
   0.1 requires.
 - `whitetext`: with `h1` and the `cookie` feature, `client::CookieJar` and
