@@ -6,7 +6,8 @@
 //! hash of the dictionary with [`offer`], and the server may answer with
 //! content that was compressed with it. A [`Decoder`](crate::Decoder) made
 //! by [`Decoder::with_dictionary`](crate::Decoder::with_dictionary) decodes
-//! that.
+//! that. [`Store`] keeps the dictionaries of a client and chooses the one for
+//! a request.
 //!
 //! Of the two codings of the RFC, this crate decodes `dcz`
 //! (Dictionary-Compressed Zstandard) and encodes neither: the compression
@@ -25,6 +26,7 @@
 
 mod dcz;
 mod pattern;
+mod store;
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -40,6 +42,7 @@ use whitetext_core::{HeaderMap, HeaderName, HeaderValue};
 pub(crate) use dcz::Decoder;
 pub use dcz::{dcz_header, max_window};
 pub use pattern::{InvalidPattern, MatchPattern};
+pub use store::Store;
 
 /// `Use-As-Dictionary` (§2.1).
 pub const USE_AS_DICTIONARY: HeaderName = HeaderName::from_static("use-as-dictionary");
@@ -316,7 +319,18 @@ pub fn offer(headers: &mut HeaderMap, dictionary: DictionaryHash, id: &str) {
     if !id.is_empty() {
         headers.insert(DICTIONARY_ID, item_value(BareItem::String(id.into())));
     }
-    headers.append(HeaderName::ACCEPT_ENCODING, HeaderValue::from_static(DCZ));
+    // In one line, since not every server reads more than one.
+    let mut codings = Vec::new();
+    for value in headers.get_all(HeaderName::ACCEPT_ENCODING) {
+        if !value.as_bytes().is_empty() {
+            codings.extend_from_slice(value.as_bytes());
+            codings.extend_from_slice(b", ");
+        }
+    }
+    codings.extend_from_slice(DCZ.as_bytes());
+    if let Ok(value) = HeaderValue::from_vec(codings) {
+        headers.insert(HeaderName::ACCEPT_ENCODING, value);
+    }
 }
 
 /// Sets the fields of a response whose content is `dcz` in place of the

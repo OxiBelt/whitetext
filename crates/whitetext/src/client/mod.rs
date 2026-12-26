@@ -96,11 +96,15 @@ mod connect_tcp;
 mod connect_udp;
 #[cfg(feature = "cookie")]
 mod cookie;
+#[cfg(feature = "compression-dictionary")]
+mod dictionary;
 #[cfg(feature = "digest-auth")]
 mod digest;
 mod exchange;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(any(feature = "cookie", feature = "compression-dictionary"))]
+mod loopback;
 #[cfg(feature = "mutual")]
 mod mutual;
 mod pool;
@@ -150,6 +154,10 @@ pub use bearer::BearerAuthenticator;
 pub use cache::MemoryCache;
 #[cfg(feature = "cookie")]
 pub use cookie::CookieJar;
+#[cfg(feature = "compression-dictionary")]
+pub(crate) use dictionary::Keeper;
+#[cfg(feature = "compression-dictionary")]
+pub use dictionary::{DEFAULT_MAX_DICTIONARIES, DEFAULT_MAX_DICTIONARY, Dictionaries};
 #[cfg(feature = "digest-auth")]
 pub use digest::DigestAuthenticator;
 #[cfg(feature = "mutual")]
@@ -249,6 +257,9 @@ struct Config {
     /// Asks for encoded responses and decodes them.
     #[cfg(feature = "compression")]
     decompress: Option<DecodeOptions>,
+    /// Keeps compression dictionaries and offers them.
+    #[cfg(feature = "compression-dictionary")]
+    dictionaries: Option<Dictionaries>,
 }
 
 impl Default for Config {
@@ -278,6 +289,8 @@ impl Default for Config {
             cookie_jar: None,
             #[cfg(feature = "compression")]
             decompress: None,
+            #[cfg(feature = "compression-dictionary")]
+            dictionaries: None,
         }
     }
 }
@@ -456,6 +469,22 @@ impl Builder {
     #[cfg(feature = "compression")]
     pub fn decompress(mut self, options: DecodeOptions) -> Self {
         self.config.decompress = Some(options);
+        self
+    }
+
+    /// Keeps the compression dictionaries that servers name in
+    /// `dictionaries`, offers them for later requests, and decodes the
+    /// `dcz` responses to those (RFC 9842, [`Dictionaries`]). Off by
+    /// default.
+    ///
+    /// Requests with an `Accept-Encoding` or a `Range` of their own offer
+    /// none. `dcz` responses are decoded before the cache stores them,
+    /// whether or not [`decompress`](Self::decompress) is on, whose limit
+    /// applies to them too. One for another dictionary than the offered one
+    /// ends the body with `ErrorKind::ContentCoding`.
+    #[cfg(feature = "compression-dictionary")]
+    pub fn dictionaries(mut self, dictionaries: Dictionaries) -> Self {
+        self.config.dictionaries = Some(dictionaries);
         self
     }
 
@@ -677,6 +706,21 @@ impl Client {
             self.add_cookies(&mut head);
             Request::new(head, body)
         };
+        #[cfg(feature = "compression-dictionary")]
+        let kept = self.dictionary_request(&request.head);
+        let result = self.through_cache(request, on_informational).await;
+        #[cfg(feature = "compression-dictionary")]
+        let result =
+            result.map(|(response, source)| (self.keep_dictionary(kept, response), source));
+        result
+    }
+
+    /// Answers `request` from the cache, if there is one, or sends it.
+    async fn through_cache(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<(Response<Body>, Source), Error> {
         #[cfg(feature = "cache")]
         if let Some(cache) = &self.inner.config.cache {
             return cache::send(self, cache, request, on_informational).await;
@@ -695,8 +739,15 @@ impl Client {
         let (mut head, body) = request.into_parts();
         #[cfg(feature = "cookie")]
         let cookie_target = self.cookie_target(&head);
+        #[cfg(feature = "compression-dictionary")]
+        let (offered, method) = (self.offer_dictionary(&mut head), head.method.clone());
         let key = self.prepare(&mut head, &body)?;
         let response = self.dispatch(&key, head, body, on_informational).await;
+        #[cfg(feature = "compression-dictionary")]
+        let response = match offered {
+            Some(offered) => response.map(|r| self.decode_dictionary(&method, r, &offered)),
+            None => response,
+        };
         #[cfg(feature = "cookie")]
         if let Ok(response) = &response {
             self.store_cookies(cookie_target.as_ref(), &response.head);

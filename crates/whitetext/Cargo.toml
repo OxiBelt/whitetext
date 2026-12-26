@@ -240,8 +240,9 @@ brotli = ["compression", "whitetext-compression/brotli"]
 zstd = ["compression", "whitetext-compression/zstd"]
 # Compression Dictionary Transport (RFC 9842):
 # `whitetext::compression::dictionary`, the fields that negotiate a
-# dictionary and the decoder of `dcz`; enables `zstd` and `sf`.
-compression-dictionary = ["zstd", "sf", "whitetext-compression/dictionary"]
+# dictionary and the decoder of `dcz`, and with `h1` `client::Dictionaries`;
+# enables `zstd`, `sf` and `cache`, which tells how long one is fresh.
+compression-dictionary = ["zstd", "sf", "cache", "whitetext-compression/dictionary"]
 
 # HTTP security mechanisms (authentication schemes, message signatures,
 # digests, encrypted content coding): `whitetext::security`

@@ -81,6 +81,8 @@ fn offers() {
     let mut request = headers(&[("accept-encoding", "gzip, zstd")]);
     assert_eq!(Offer::from_headers(&request), None);
     offer(&mut request, hash, "one");
+    let value = request.get(HeaderName::ACCEPT_ENCODING).unwrap();
+    assert_eq!(value.as_bytes(), b"gzip, zstd, dcz");
     let value = request.get(AVAILABLE_DICTIONARY).unwrap();
     assert_eq!(value, ":ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:");
     let id = "one".to_string();

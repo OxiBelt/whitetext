@@ -164,7 +164,8 @@
 //! encoded as they are read. With `h1`, `client::Builder::decompress`
 //! asks servers for encoded content and decodes it, `server::Compress`
 //! encodes the responses of a service and `server::Decompress` decodes its
-//! requests.
+//! requests. `client::Dictionaries` keeps the compression dictionaries of a
+//! client.
 //!
 //! | Feature | Coding | Specification |
 //! |---|---|---|

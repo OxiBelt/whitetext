@@ -161,6 +161,13 @@ impl Body {
         }
     }
 
+    /// This body with the length of the one that it passes on.
+    #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+    pub(crate) fn with_known_length(mut self, length: Option<u64>) -> Self {
+        self.length = length;
+        self
+    }
+
     /// Lets the service of this request send interim responses through
     /// `sender`.
     #[cfg(feature = "h1")]

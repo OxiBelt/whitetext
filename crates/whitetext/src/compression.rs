@@ -34,7 +34,7 @@ use std::fmt;
 use std::future::poll_fn;
 use std::task::Poll;
 
-use whitetext_core::{HeaderMap, HeaderName, Method, Request, RequestHead, Response};
+use whitetext_core::{HeaderMap, HeaderName, HeaderValue, Method, Request, RequestHead, Response};
 
 use crate::body::{Body, Frame};
 use crate::error::Error;
@@ -156,15 +156,26 @@ pub(crate) fn ask(head: &mut RequestHead) -> bool {
     {
         return false;
     }
-    let codings: Vec<_> = ContentCoding::supported().collect();
-    if codings.is_empty() {
+    let Some(value) = supported_codings() else {
         return false;
-    }
-    head.headers.insert(
-        HeaderName::ACCEPT_ENCODING,
-        negotiate::accept_encoding(&codings),
-    );
+    };
+    head.headers.insert(HeaderName::ACCEPT_ENCODING, value);
     true
+}
+
+/// The `Accept-Encoding` with every coding of the build, if it has any.
+#[cfg_attr(not(feature = "h1"), allow(dead_code))]
+pub(crate) fn supported_codings() -> Option<HeaderValue> {
+    let codings: Vec<_> = ContentCoding::supported().collect();
+    (!codings.is_empty()).then(|| negotiate::accept_encoding(&codings))
+}
+
+/// `body` as it is, whose content `keeper` keeps too.
+#[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+pub(crate) fn keep(body: Body, keeper: crate::client::Keeper) -> Body {
+    let length = body.length();
+    let coded = Coded::new(body, Codec::Keeper(Some(Box::new(keeper))));
+    Body::coded(coded).with_known_length(length)
 }
 
 fn remove_digests(headers: &mut HeaderMap) {
@@ -178,6 +189,9 @@ enum Codec {
     /// Decodes it, into the buffer.
     Decoder(Decoder, Vec<u8>),
     Encoder(Encoder),
+    /// Passes it on, and to the keeper until that has no use for it.
+    #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+    Keeper(Option<Box<crate::client::Keeper>>),
     /// Nothing: the content ended.
     Ended,
 }
@@ -233,6 +247,8 @@ impl Coded {
                 Codec::Ended => return self.trailers.take().map(|t| Ok(Frame::Trailers(t))),
                 Codec::Decoder(..) => self.decode().await,
                 Codec::Encoder(_) => self.encode().await,
+                #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+                Codec::Keeper(_) => self.keep().await,
             };
             match coded {
                 Ok(data) if data.is_empty() => {}
@@ -265,13 +281,23 @@ impl Coded {
                 Ok(true)
             }
             Some(Ok(Frame::Trailers(mut trailers))) => {
-                remove_digests(&mut trailers);
+                if !self.keeps_content() {
+                    remove_digests(&mut trailers);
+                }
                 self.trailers = Some(trailers);
                 Ok(false)
             }
             Some(Err(error)) => Err(error),
             None => Ok(false),
         }
+    }
+
+    /// Whether the content stays as it is.
+    fn keeps_content(&self) -> bool {
+        #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+        return matches!(self.codec, Codec::Keeper(_));
+        #[cfg(not(all(feature = "h1", feature = "compression-dictionary")))]
+        false
     }
 
     /// Decodes some of the content, perhaps none of it.
@@ -290,6 +316,23 @@ impl Coded {
         self.taken += progress.consumed;
         self.more = progress.status == Status::Continue;
         Ok(buffer[..progress.produced].to_vec())
+    }
+
+    /// Passes on the next data.
+    #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+    async fn keep(&mut self) -> Result<Vec<u8>, Error> {
+        let more = self.fill().await?;
+        if let Codec::Keeper(keeper) = &mut self.codec {
+            if !more {
+                if let Some(keeper) = keeper.take() {
+                    keeper.finish();
+                }
+                self.codec = Codec::Ended;
+            } else if keeper.as_mut().is_some_and(|k| !k.push(&self.input)) {
+                *keeper = None;
+            }
+        }
+        Ok(std::mem::take(&mut self.input))
     }
 
     /// Encodes some of the content, perhaps without any output yet.

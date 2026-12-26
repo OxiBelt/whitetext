@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `client::Dictionaries` with `client::Builder::dictionaries`
+  (features `h1` and `compression-dictionary`) keeps the responses that
+  servers offer as compression dictionaries (RFC 9842), offers the best one
+  for a request and decodes `dcz` responses. The sans-I/O part is
+  `dictionary::Store` in `whitetext-compression`.
 - `whitetext-compression`: the `dictionary` feature
   (`compression-dictionary` in `whitetext`), `dictionary`: Compression
   Dictionary Transport (RFC 9842) without I/O. `UseAsDictionary` and

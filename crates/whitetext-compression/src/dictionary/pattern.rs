@@ -98,7 +98,7 @@ impl core::error::Error for InvalidPattern {}
 /// The origin of a URL (RFC 9110 §4.3.1), and the parts of the URL that
 /// follow it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Origin {
+pub(super) struct Origin {
     scheme: String,
     host: String,
     /// Empty for the default port of the scheme.
@@ -106,7 +106,7 @@ struct Origin {
 }
 
 impl Origin {
-    fn of(uri: &Uri) -> Option<Self> {
+    pub(super) fn of(uri: &Uri) -> Option<Self> {
         let scheme = uri.scheme()?.as_str().to_string();
         let authority = uri.authority()?;
         let port = authority.port().map(|port| port.to_string());
@@ -175,6 +175,11 @@ impl MatchPattern {
             && self.port.matches(origin.port.as_bytes())
             && self.pathname.matches(path.path().as_bytes())
             && self.search.matches(path.query().unwrap_or("").as_bytes())
+    }
+
+    /// The origin of the dictionary.
+    pub(super) fn origin(&self) -> &Origin {
+        &self.origin
     }
 }
 
