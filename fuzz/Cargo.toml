@@ -27,6 +27,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "caldav-scheduling",
   "capsule",
   "carddav",
+  "cbor",
   "cdn-loop",
   "client-hints",
   "conditional",
@@ -500,6 +501,20 @@ bench = false
 [[bin]]
 name = "cookie_jar"
 path = "fuzz_targets/cookie_jar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cbor"
+path = "fuzz_targets/cbor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cbor_encoder"
+path = "fuzz_targets/cbor_encoder.rs"
 test = false
 doc = false
 bench = false
