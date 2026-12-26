@@ -20,7 +20,7 @@ The scenarios of HTTP semantics and caching (conditional requests, ranges,
 redirects, negotiation, HTTP/1.0 and the client cache) run after them;
 `semantics.py` defines their checks, and the cookie scenarios
 (`cookies.py`) and those of content codings and compression dictionaries
-(`compression.py`) follow them. The authentication scenarios
+(`codings.py`) follow them. The authentication scenarios
 (`security.py`) run next. Scenarios of HTTP extensions (WebDAV
 and Early Hints) run the same way as the plain ones, for the HTTP protocols
 whitetext has; `extensions.py` defines their requests and checks. The
@@ -57,7 +57,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import compression
+import codings
 import cookies
 import drafts
 import extensions
@@ -972,7 +972,7 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
-            failures += compression.run(
+            failures += codings.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )

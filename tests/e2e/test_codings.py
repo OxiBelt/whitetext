@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import compression  # noqa: E402
+import codings  # noqa: E402
 import e2e  # noqa: E402
 
 PEER = e2e.ROOT / "tests" / "e2e" / "peer"
@@ -23,19 +23,19 @@ CONFIGURATIONS = {
 }
 
 
-def answer(content: bytes, size: int, **fields: str) -> compression.Answer:
+def answer(content: bytes, size: int, **fields: str) -> codings.Answer:
     named = {name.replace("_", "-"): [value] for name, value in fields.items()}
-    return compression.Answer(content, f"200\n{size}\n{json.dumps(named)}\n")
+    return codings.Answer(content, f"200\n{size}\n{json.dumps(named)}\n")
 
 
 class OutputTest(unittest.TestCase):
     def test_codings(self) -> None:
-        text = compression.FIRST_TEXT
+        text = codings.FIRST_TEXT
         fields = {
             "content_encoding": "br", "vary": "Accept-Encoding",
-            "use_as_dictionary": compression.MATCH,
+            "use_as_dictionary": codings.MATCH,
         }
-        check = compression.check_coding
+        check = codings.check_coding
         self.assertIsNone(check(answer(text, 200, **fields), "br"))
         self.assertIn("content-encoding", check(answer(text, 200, **fields), "gzip") or "")
         self.assertIn("received", check(answer(text, len(text), **fields), "br") or "")
@@ -46,17 +46,17 @@ class OutputTest(unittest.TestCase):
 
     def test_dictionaries(self) -> None:
         vary = "accept-encoding, available-dictionary"
-        dcz = compression.DCZ
-        check = compression.check_dictionary
+        dcz = codings.DCZ
+        check = codings.check_dictionary
         good = answer(dcz, len(dcz), content_encoding="dcz", vary=vary)
         self.assertIsNone(check(good, True))
         self.assertIsNotNone(check(good, False))
-        text = compression.SECOND_TEXT
+        text = codings.SECOND_TEXT
         self.assertIsNone(check(answer(text, len(text), vary=vary), False))
         self.assertIn("vary", check(answer(text, len(text), vary="accept-encoding"), False) or "")
 
     def test_scenario_names(self) -> None:
-        names = compression.scenario_names("nginx", ["http1", "h2", "h2c", "ws"])
+        names = codings.scenario_names("nginx", ["http1", "h2", "h2c", "ws"])
         self.assertEqual(len(names), 14)
         self.assertEqual(len(set(names)), 14)
 
@@ -66,30 +66,30 @@ class PeerTest(unittest.TestCase):
 
     def test_the_dictionary_is_the_first_text(self) -> None:
         self.assertTrue(
-            compression.DCZ.startswith(compression.DCZ_MAGIC + compression.HASH)
+            codings.DCZ.startswith(codings.DCZ_MAGIC + codings.HASH)
         )
-        available = compression.available(compression.HASH)
+        available = codings.available(codings.HASH)
         nginx = (PEER / "nginx.conf").read_text(encoding="utf-8").replace("\\+", "+")
         self.assertIn(available, nginx)
         self.assertIn(available, CONFIGURATIONS["httpd"].read_text(encoding="utf-8"))
 
     def test_the_peers_use_the_same_paths_and_fields(self) -> None:
         source = PEER_SOURCE.read_text(encoding="utf-8")
-        for constant in (compression.FIRST, compression.SECOND, compression.ECHO,
-                         compression.CODING_FIELD, "/compression/v*"):
+        for constant in (codings.FIRST, codings.SECOND, codings.ECHO,
+                         codings.CODING_FIELD, "/compression/v*"):
             self.assertIn(f'"{constant}"', source)
         for path in CONFIGURATIONS.values():
             text = path.read_text(encoding="utf-8")
-            for constant in (compression.FIRST, compression.SECOND):
+            for constant in (codings.FIRST, codings.SECOND):
                 self.assertIn(constant, text)
-            self.assertIn(compression.MATCH, text.replace("\\", ""))
-            self.assertIn(compression.CODING_FIELD, text.lower())
+            self.assertIn(codings.MATCH, text.replace("\\", ""))
+            self.assertIn(codings.CODING_FIELD, text.lower())
 
     def test_every_suite_has_codings(self) -> None:
-        self.assertEqual(set(compression.CODINGS), {*e2e.SUITES, "whitetext"})
+        self.assertEqual(set(codings.CODINGS), {*e2e.SUITES, "whitetext"})
 
     def test_run_is_wired_into_the_harness(self) -> None:
-        self.assertIn("compression.run(", (e2e.ROOT / "tests" / "e2e" / "e2e.py").read_text())
+        self.assertIn("codings.run(", (e2e.ROOT / "tests" / "e2e" / "e2e.py").read_text())
 
 
 if __name__ == "__main__":

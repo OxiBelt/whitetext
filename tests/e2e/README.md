@@ -77,7 +77,7 @@ by digest in `tests/e2e/peer/` and updated by Dependabot.
   and checks the removal. curl's own `Cookie` field with a `$Version`
   item, a quoted value and a nameless cookie must come back parsed by the
   whitetext server (`x-cookie-names`).
-- **Content codings and dictionaries** (`compression.py`): for the
+- **Content codings and dictionaries** (`codings.py`): for the
   cleartext protocols whitetext has. The suites' servers
   (`peer/nginx-compression.conf`, `peer/httpd.conf`) and the whitetext
   compression server (`compression-server`, reachable as
