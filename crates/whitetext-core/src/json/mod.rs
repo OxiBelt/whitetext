@@ -281,6 +281,12 @@ impl From<u64> for Number {
     }
 }
 
+impl From<i128> for Number {
+    fn from(n: i128) -> Self {
+        Self(alloc::format!("{n}").into())
+    }
+}
+
 impl From<u32> for Number {
     fn from(n: u32) -> Self {
         Self(alloc::format!("{n}").into())
