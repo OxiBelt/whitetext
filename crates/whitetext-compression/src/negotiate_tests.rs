@@ -1,4 +1,4 @@
-use whitetext_core::Uri;
+use whitetext_core::{RequestHead, Uri};
 
 use super::*;
 
@@ -9,6 +9,10 @@ fn request(method: Method, accept: Option<&'static str>) -> RequestHead {
         head.headers.insert(HeaderName::ACCEPT_ENCODING, value);
     }
     head
+}
+
+fn fields(accept: Option<&'static str>) -> HeaderMap {
+    request(Method::GET, accept).headers
 }
 
 fn response(status: u16, fields: &[(&'static str, &'static str)]) -> ResponseHead {
@@ -74,7 +78,7 @@ fn fields_of_an_encoded_response() {
         ],
     );
     let coding =
-        ResponsePolicy::new().apply(&request(Method::GET, Some("gzip")), &mut head, Some(5000));
+        ResponsePolicy::new().apply(&Method::GET, &fields(Some("gzip")), &mut head, Some(5000));
     assert_eq!(coding, Some(ContentCoding::Gzip));
     let expected = response(
         200,
@@ -92,7 +96,7 @@ fn fields_of_an_encoded_response() {
 #[test]
 fn responses_that_depend_on_the_request_without_a_coding() {
     let mut head = response(200, &[TEXT, ("etag", "\"abc\"")]);
-    let coding = ResponsePolicy::new().apply(&request(Method::GET, None), &mut head, None);
+    let coding = ResponsePolicy::new().apply(&Method::GET, &fields(None), &mut head, None);
     assert_eq!(coding, None);
     let vary = ("vary", "accept-encoding");
     assert_eq!(head, response(200, &[TEXT, ("etag", "\"abc\""), vary]));
@@ -132,7 +136,8 @@ fn responses_that_stay_as_they_are() {
         (head(), 200, &[TEXT, ("content-length", "1023")], Some(5000)),
     ] {
         let mut changed = response(status, fields);
-        let coding = ResponsePolicy::new().apply(&request, &mut changed, length);
+        let coding =
+            ResponsePolicy::new().apply(&request.method, &request.headers, &mut changed, length);
         assert_eq!(coding, None, "{status} {fields:?}");
         assert_eq!(changed, response(status, fields));
     }
@@ -142,13 +147,20 @@ fn responses_that_stay_as_they_are() {
 #[test]
 fn head_gets_the_fields_of_get() {
     let policy = ResponsePolicy::new();
-    let fields = [TEXT, ("content-length", "5000"), ("etag", "\"a\"")];
-    let mut get = response(200, &fields);
-    policy.apply(&request(Method::GET, Some("gzip")), &mut get, Some(5000));
-    let mut head = response(200, &fields);
+    let sent = [TEXT, ("content-length", "5000"), ("etag", "\"a\"")];
+    let mut get = response(200, &sent);
+    policy.apply(&Method::GET, &fields(Some("gzip")), &mut get, Some(5000));
+    let mut head = response(200, &sent);
     // The body of the response itself is empty.
-    policy.apply(&request(Method::HEAD, Some("gzip")), &mut head, Some(0));
+    policy.apply(&Method::HEAD, &fields(Some("gzip")), &mut head, Some(0));
     assert_eq!(get, head);
+    // Without a length of its own, that of the body counts if it has one.
+    for (length, coded) in [(None, true), (Some(0), true), (Some(10), false)] {
+        let mut head = response(200, &[TEXT]);
+        policy.apply(&Method::HEAD, &fields(Some("gzip")), &mut head, length);
+        let has = head.headers.contains(HeaderName::CONTENT_ENCODING);
+        assert_eq!(has, coded, "{length:?}");
+    }
     assert!(head.headers.contains(HeaderName::CONTENT_ENCODING));
 }
 
@@ -166,8 +178,12 @@ fn a_304_confirms_the_tag_that_the_client_knows() {
         let value = HeaderValue::from_static(known);
         request.headers.insert(HeaderName::IF_NONE_MATCH, value);
         let mut head = response(304, &[("etag", tag)]);
-        assert_eq!(ResponsePolicy::new().apply(&request, &mut head, None), None);
-        assert_eq!(head, response(304, &[("etag", expected)]), "{known}");
+        assert_eq!(
+            ResponsePolicy::new().apply(&request.method, &request.headers, &mut head, None),
+            None
+        );
+        let expected = [("etag", expected), ("vary", "accept-encoding")];
+        assert_eq!(head, response(304, &expected), "{known}");
     }
 }
 
@@ -192,7 +208,7 @@ fn media_types() {
     }
     let mut head = response(200, &[("content-type", "image/png")]);
     let policy = ResponsePolicy::new().media_types(|_| true);
-    policy.apply(&request(Method::GET, None), &mut head, None);
+    policy.apply(&Method::GET, &fields(None), &mut head, None);
     assert!(head.headers.contains(HeaderName::VARY));
 }
 

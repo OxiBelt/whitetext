@@ -11,9 +11,7 @@ use alloc::vec::Vec;
 use whitetext_core::etag::EntityTag;
 use whitetext_core::media_type::MediaType;
 use whitetext_core::negotiation::{AcceptEncoding, add_vary};
-use whitetext_core::{
-    HeaderMap, HeaderName, HeaderValue, Method, RequestHead, ResponseHead, StatusCode, field,
-};
+use whitetext_core::{HeaderMap, HeaderName, HeaderValue, Method, ResponseHead, StatusCode, field};
 
 use crate::{ContentCoding, content_codings};
 
@@ -35,14 +33,14 @@ pub const DEFAULT_MIN_LENGTH: u64 = 1024;
 /// # #[cfg(feature = "gzip")] {
 /// use whitetext_compression::ContentCoding;
 /// use whitetext_compression::negotiate::ResponsePolicy;
-/// use whitetext_core::{HeaderName, HeaderValue, Method, RequestHead, ResponseHead, StatusCode, Uri};
+/// use whitetext_core::{HeaderMap, HeaderName, HeaderValue, Method, ResponseHead, StatusCode};
 ///
-/// let mut request = RequestHead::from_uri(Method::GET, Uri::from_bytes(b"/").unwrap());
-/// request.headers.insert(HeaderName::ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
+/// let mut request = HeaderMap::new();
+/// request.insert(HeaderName::ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
 /// let mut response = ResponseHead::new(StatusCode::OK);
 /// response.headers.insert(HeaderName::CONTENT_TYPE, HeaderValue::from_static("text/html"));
 ///
-/// let coding = ResponsePolicy::new().apply(&request, &mut response, Some(50_000));
+/// let coding = ResponsePolicy::new().apply(&Method::GET, &request, &mut response, Some(50_000));
 /// assert_eq!(coding, Some(ContentCoding::Gzip));
 /// assert_eq!(response.headers.get("content-encoding").unwrap(), "gzip");
 /// assert_eq!(response.headers.get("vary").unwrap(), "accept-encoding");
@@ -90,7 +88,8 @@ impl ResponsePolicy {
         self
     }
 
-    /// Chooses the coding of `response`, whose content has `length` bytes if
+    /// Chooses the coding of `response` to a `method` request with the
+    /// fields `request`, whose content has `length` bytes if
     /// that is known, and changes its fields to match. The caller has to
     /// encode the content if a coding is returned.
     ///
@@ -112,28 +111,32 @@ impl ResponsePolicy {
     /// not those that it stands for (§8.8.1).
     ///
     /// The response to `HEAD` gets the fields that `GET` would, as far as it
-    /// has the same ones; its length is that of `Content-Length`. A 304
-    /// (Not Modified) whose `ETag` the request only knows as a weak one gets
-    /// that, so that caches find what they stored (RFC 9111 §4.3.4).
+    /// has the same ones; its length is that of `Content-Length`, or
+    /// `length` unless that is 0. A 304 (Not Modified) gets the `Vary` that
+    /// the 200 may have had (RFC 9110 §15.4.5), and if the request only
+    /// knows its `ETag` as a weak one, that, so that caches find what they
+    /// stored (RFC 9111 §4.3.4).
     pub fn apply(
         &self,
-        request: &RequestHead,
+        method: &Method,
+        request: &HeaderMap,
         response: &mut ResponseHead,
         length: Option<u64>,
     ) -> Option<ContentCoding> {
-        if request.method == Method::CONNECT {
+        if *method == Method::CONNECT {
             return None;
         }
         if response.status == StatusCode::NOT_MODIFIED {
-            confirm_weak(&request.headers, &mut response.headers);
+            add_vary(&mut response.headers, &HeaderName::ACCEPT_ENCODING);
+            confirm_weak(request, &mut response.headers);
             return None;
         }
-        if !self.applies(request, response, length) {
+        if !self.applies(method, response, length) {
             return None;
         }
         let headers = &mut response.headers;
         add_vary(headers, &HeaderName::ACCEPT_ENCODING);
-        let coding = self.choose(&request.headers)?;
+        let coding = self.choose(request)?;
         headers.insert(HeaderName::CONTENT_ENCODING, coding.to_header_value());
         headers.remove(HeaderName::CONTENT_LENGTH);
         headers.remove(HeaderName::ACCEPT_RANGES);
@@ -142,7 +145,7 @@ impl ResponsePolicy {
     }
 
     /// Whether the coding of the response is up to the request.
-    fn applies(&self, request: &RequestHead, response: &ResponseHead, length: Option<u64>) -> bool {
+    fn applies(&self, method: &Method, response: &ResponseHead, length: Option<u64>) -> bool {
         let headers = &response.headers;
         if response.status.is_informational()
             || matches!(response.status.as_u16(), 204..=206)
@@ -153,8 +156,8 @@ impl ResponsePolicy {
         {
             return false;
         }
-        let length = if request.method == Method::HEAD {
-            content_length(headers)
+        let length = if *method == Method::HEAD {
+            content_length(headers).or(length.filter(|&length| length > 0))
         } else {
             length.or_else(|| content_length(headers))
         };
