@@ -42,10 +42,19 @@ fn new() -> String {
 /// `-`, and `Accept-Encoding` or `-`.
 type Log = Arc<Mutex<Vec<String>>>;
 
-/// Serves `/v1`, a dictionary for `/v*` (with a coding if the query is
-/// `gzip`), and `/v2`, encoded with the dictionary for who has it. With the
-/// query `wrong`, that is content for another dictionary, and with
-/// `compress`, content in a coding that there is no decoder for.
+/// A dictionary that takes many steps to decode.
+fn large() -> String {
+    (0..100_000).map(|i| format!("line {i}\n")).collect()
+}
+
+/// Serves these paths:
+///
+/// - `/v1`: a dictionary for `/v*`, with a coding if the query is `gzip` or
+///   `large`, which is [`large`].
+/// - `/v2`: content that is encoded with the dictionary for who has it. With
+///   the query `wrong`, that is for another dictionary, and with `compress`,
+///   in a coding that there is no decoder for, next to a cookie.
+/// - `/v3`: the same, but only `POST` gets it encoded.
 async fn spawn() -> (SocketAddr, Log) {
     let server = Server::bind("127.0.0.1:0").await.unwrap();
     let addr = server.local_addr().unwrap();
@@ -78,13 +87,19 @@ fn serve(request: &RequestHead, log: &Log) -> Response<Body> {
     if path.path() == "/v1" {
         let field = UseAsDictionary::new("/v*").id("first").to_header_value();
         head.headers.insert(USE_AS_DICTIONARY, field.unwrap());
-        let mut body = Body::from(old().into_bytes());
-        if path.query() == Some("gzip") {
+        let mut body = match path.query() {
+            Some("large") => Body::from(large().into_bytes()),
+            _ => Body::from(old().into_bytes()),
+        };
+        if matches!(path.query(), Some("gzip" | "large")) {
             let gzip = HeaderValue::from_static("gzip");
             head.headers.insert(HeaderName::CONTENT_ENCODING, gzip);
             body = encode_body(body, ContentCoding::Gzip, &EncodeOptions::new()).unwrap();
         }
         return Response::new(head, body);
+    }
+    if path.path() == "/v3" && request.method == Method::GET {
+        return Response::new(head, Body::from(new().into_bytes()));
     }
     let dictionary = Dictionary::new(old().into_bytes());
     vary(&mut head.headers);
@@ -95,6 +110,8 @@ fn serve(request: &RequestHead, log: &Log) -> Response<Body> {
             if path.query() == Some("compress") {
                 let codings = HeaderValue::from_static("compress, dcz");
                 head.headers.insert(HeaderName::CONTENT_ENCODING, codings);
+                let cookie = HeaderValue::from_static("a=b");
+                head.headers.insert(HeaderName::SET_COOKIE, cookie);
             }
             let hash = match path.query() {
                 Some("wrong") => Dictionary::new(*b"other").hash(),
@@ -220,12 +237,41 @@ async fn content_in_an_unknown_coding() {
     }
 }
 
+/// The rest of such a response counts: its cookies, and that an unsafe method
+/// invalidates what the cache has for the target.
+#[cfg(feature = "cookie")]
+#[tokio::test]
+async fn the_head_of_content_in_an_unknown_coding() {
+    let (addr, log) = spawn().await;
+    let jars = Mutex::new(Vec::new());
+    let clients = clients(|builder| {
+        let jar = whitetext::client::CookieJar::new();
+        jars.lock().unwrap().push(jar.clone());
+        builder.cache(MemoryCache::new(1 << 20)).cookie_jar(jar)
+    });
+    for (client, jar) in clients.iter().zip(jars.into_inner().unwrap()) {
+        text(client, addr, "/v1").await;
+        for _ in 0..2 {
+            assert_eq!(text(client, addr, "/v3?compress").await, new());
+        }
+        assert_eq!(taken(&log).len(), 2);
+        let uri = Uri::from_bytes(format!("http://{addr}/v3?compress").as_bytes()).unwrap();
+        let head = RequestHead::from_uri(Method::POST, uri.clone());
+        let request = Request::new(head, Body::empty());
+        let response = client.request(request).await.unwrap();
+        assert!(response.body.collect().await.is_err());
+        assert_eq!(text(client, addr, "/v3?compress").await, new());
+        assert_eq!(taken(&log).len(), 2);
+        assert_eq!(jar.lock().len(), 1);
+    }
+}
+
 /// A read that is cancelled while the dictionary is decoded loses nothing.
 #[tokio::test]
 async fn cancelled_reads() {
     let (addr, log) = spawn().await;
     for client in clients(|builder| builder) {
-        let mut body = get(&client, addr, "/v1?gzip", HeaderMap::new()).await.body;
+        let mut body = get(&client, addr, "/v1?large", HeaderMap::new()).await.body;
         loop {
             let frame = tokio::select! {
                 biased;
@@ -238,7 +284,9 @@ async fn cancelled_reads() {
             }
         }
         assert_eq!(text(&client, addr, "/v2").await, new());
-        assert!(taken(&log)[1].contains(&hash()));
+        let hash = Dictionary::new(large().into_bytes()).hash();
+        let hash = hash.to_header_value();
+        assert!(taken(&log)[1].contains(hash.to_str().unwrap()));
     }
 }
 
