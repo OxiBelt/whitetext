@@ -502,6 +502,28 @@ A request with content is not upgraded: RFC 7540 would have its content
 read in HTTP/1.1 before the switch while stream 1 is reported without
 content, an inconsistency that a proxy could forward.
 
+## TLS
+
+The sans-I/O part of `https` is the decisions around a TLS library. They
+depend on none:
+
+- `whitetext_core::tls` (feature `tls`): `ApplicationProtocol` maps the
+  ALPN identifiers `h2` and `http/1.1` to the protocol of a connection. A
+  handshake without a selected protocol means HTTP/1.1, since HTTP/2 over
+  TLS needs ALPN (RFC 9113 §3.2), and any other selection is an error,
+  `h2c` included (§3.1). `ServerIdentity::of` gives the identity that a
+  client checks the certificate against (RFC 9110 §4.3.4): the domain name
+  or IP address of the URI's authority, without its port. A host that no
+  certificate can name is refused before a connection is made, and so is a
+  name that ends in a number, which a resolver could take for an IPv4
+  address;
+- `whitetext_h2::tls` (feature `tls`): `check` applies RFC 9113 §9.2 to the
+  negotiated TLS version and cipher suite. HTTP/2 needs TLS 1.2 or newer,
+  and in TLS 1.2 none of the 276 suites of Appendix A; the caller ends the
+  connection with `INADEQUATE_SECURITY` otherwise.
+
+The Tokio client and server do not use them yet.
+
 ## WebSocket (`whitetext-ws`)
 
 `whitetext-ws` holds the WebSocket Protocol (RFC 6455) without I/O, on the
