@@ -40,7 +40,7 @@
 use std::fmt;
 use std::io;
 
-use whitetext_core::Request;
+use whitetext_core::{Authority, Request};
 
 use crate::body::Body;
 
@@ -56,6 +56,11 @@ use browntls::{CipherSuite, ProtocolVersion};
 /// A service gets it from its request with [`for_request`]; a request
 /// without one came in cleartext. The scheme of the request does not tell:
 /// a client may write any scheme in its request.
+///
+/// It is kept with the request's body: a wrapper that gives the service a
+/// request with another body has to look it up first and pass it on in a
+/// way of its own. `server::ResumableUploads` and `integrity::Integrity`
+/// keep it; for an upload over several connections it is the last one.
 ///
 /// [`for_request`]: Self::for_request
 #[derive(Clone, Debug)]
@@ -89,14 +94,30 @@ impl TlsInfo {
         self.cipher_suite
     }
 
-    /// The server name the client asked for (SNI, RFC 6066 §3), if any.
-    ///
-    /// Nothing makes it match the authority of the request: a server with
-    /// more than one host, above all one that asks some of them for client
-    /// certificates, compares the two and answers 421 (Misdirected
-    /// Request) when they differ (RFC 9110 §7.4).
+    /// The server name the client asked for (SNI, RFC 6066 §3), if any, in
+    /// lowercase. See [`is_for`](Self::is_for).
     pub fn server_name(&self) -> Option<&str> {
         self.server_name.as_deref()
+    }
+
+    /// Whether the client asked for the host of `authority` in the
+    /// handshake: the server name is that host, whatever its case and final
+    /// dot. The port does not count. `false` without a server name, which
+    /// clients leave out for IP addresses.
+    ///
+    /// The server does not check it: a client can send a request for any
+    /// host on a connection. An origin server must refuse an `https`
+    /// request on a connection whose certificate is not valid for the
+    /// request's host (RFC 9110 §7.4), so a service with more than one
+    /// certificate, above all one that asks for client certificates on some
+    /// hosts, checks that each request is for a host of the certificate
+    /// that the server name selected, and answers 421 (Misdirected Request)
+    /// otherwise.
+    pub fn is_for(&self, authority: &Authority) -> bool {
+        match (&self.server_name, ServerIdentity::of(authority)) {
+            (Some(name), Ok(ServerIdentity::Dns(host))) => *name == host,
+            _ => false,
+        }
     }
 
     /// The certificates the peer authenticated with, its own first; empty
@@ -124,7 +145,7 @@ impl TlsInfo {
             protocol,
             version,
             cipher_suite: suite.suite(),
-            server_name: connection.server_name().map(str::to_owned),
+            server_name: connection.server_name().map(str::to_ascii_lowercase),
             peer_certificates: connection.peer_certificates().unwrap_or_default().to_vec(),
         })
     }

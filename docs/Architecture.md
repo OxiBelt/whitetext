@@ -545,14 +545,20 @@ their configurations with the same version, and `TlsError`.
 - An HTTP/1.1 request over TLS gets the scheme `https` (RFC 9112 §3.3), and
   `TlsInfo::for_request` tells the service about the connection: protocol,
   version, cipher suite, server name and client certificates. It is the only
-  proof of TLS, since a client can write any scheme in a request. The server
-  does not compare the server name with the authority (RFC 9110 §7.4); a
-  service that depends on it answers 421 itself.
+  proof of TLS, since a client can write any scheme in a request. An origin
+  server must refuse requests for hosts that the connection's certificate is
+  not valid for (RFC 9110 §7.4). The server does not know which hosts those
+  are, so a service with several certificates checks it, with
+  `TlsInfo::is_for`, and answers 421 itself.
 - `Forwarded` elements say `proto=https`, and connections that switched
   protocols go to `on_tls_upgrade`.
 
 A TLS stream may hold records back until it is flushed, so the connection
-drivers flush after they write.
+drivers flush after they write. Closing one writes a closure alert, which a
+peer that does not read would hold up, so closing has a time limit too. A
+response whose body failed ends without the alert, so that the client can
+tell that it is cut short, and a client that closes without one is still
+answered (RFC 9112 §9.8).
 
 ## WebSocket (`whitetext-ws`)
 

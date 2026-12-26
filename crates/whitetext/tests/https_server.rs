@@ -13,7 +13,7 @@ use std::time::Duration;
 use tls_support::Pki;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use whitetext::server::{Builder, Server, Service};
+use whitetext::server::{Builder, Server, Service, serve_tls_connection};
 use whitetext::tls::browntls::pki_types::ServerName;
 use whitetext::tls::browntls::tokio::client::TlsStream;
 use whitetext::tls::browntls::tokio::{TlsAcceptor, TlsConnector};
@@ -256,7 +256,7 @@ async fn own_handshake(alpn: &str, config: whitetext::server::Config) -> whitete
         .accept(far)
         .await
         .unwrap();
-    let error = whitetext::server::serve_tls_connection(stream, &describe, &config)
+    let error = serve_tls_connection(stream, &describe, &config)
         .await
         .unwrap_err();
     client.await.unwrap();
@@ -294,6 +294,15 @@ async fn forwarded_proto() {
     let mut io = connect(&addr, pki.client_config(&[])).await.unwrap();
     let answer = exchange(&mut io, GET).await;
     assert!(answer.ends_with(";proto=https"), "{answer}");
+
+    // Cleartext connections are never secure.
+    let forwarding = whitetext::server::Forwarding::new().secure(true);
+    let addr = start(Server::builder().forwarded(Some(forwarding)), field).await;
+    let mut tcp = TcpStream::connect(&addr).await.unwrap();
+    tcp.write_all(GET.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    tcp.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.ends_with(";proto=http"), "{answer}");
 }
 
 #[cfg(feature = "h2")]
@@ -431,7 +440,17 @@ mod http2 {
             .with_single_cert(vec![pki.server.der.clone()], pki.server.private_key())
             .unwrap();
             server.allow_mac_then_encrypt = true;
-            let addr = start(Server::builder().tls(server), describe).await;
+            server.alpn_protocols = vec![b"h2".to_vec()];
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let served = tokio::spawn(async move {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let stream = TlsAcceptor::from(Arc::new(server)).accept(tcp).await;
+                let config = Server::builder().config();
+                serve_tls_connection(stream.unwrap(), &describe, &config)
+                    .await
+                    .map(drop)
+            });
             let mut client = ClientConfig::builder_with_details(
                 provider(prohibited),
                 pki.server_config().time_provider,
@@ -457,6 +476,15 @@ mod http2 {
                 }
             }
             assert_eq!(goaway, Some(ErrorCode::INADEQUATE_SECURITY));
+            drop(io);
+            let error = served.await.unwrap().unwrap_err();
+            assert!(
+                matches!(
+                    error.kind(),
+                    ErrorKind::Tls(TlsError::InadequateSecurity(_))
+                ),
+                "{error}"
+            );
         }
     }
 }

@@ -18,6 +18,9 @@ use crate::tls::{ApplicationProtocol, TlsError, TlsInfo};
 /// How long a TLS handshake may take unless configured.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a connection that is not served may take to close.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
 type TlsUpgradeHook = Arc<dyn Fn(Upgraded<TlsStream<TcpStream>>) + Send + Sync>;
 
 /// The TLS settings of a server.
@@ -87,7 +90,11 @@ impl TlsSettings {
 /// when [`Builder::tls`] is set, and this function ignores the TLS settings
 /// of `config`. The connection speaks what ALPN selected: HTTP/2 for `h2`,
 /// HTTP/1.1 for `http/1.1` or no selection. So the TLS configuration should
-/// offer `h2` only if `config` has HTTP/2 on.
+/// offer `h2` only if `config` has HTTP/2 on. It should also ask for client
+/// certificates during the handshake: with
+/// `request_client_auth_after_handshake`, even a client that must
+/// authenticate is served without a certificate, which only an empty
+/// [`TlsInfo::peer_certificates`] tells.
 ///
 /// Fails with [`ErrorKind::Tls`] when ALPN selected another protocol, when
 /// the connection carries early data or is still in its handshake, and when
@@ -119,7 +126,7 @@ where
         // The stream is dropped rather than shut down: a shutdown would
         // wait for the rest of the handshake.
         Err(TlsError::HandshakeIncomplete) => return Err(TlsError::HandshakeIncomplete.into()),
-        Err(error) => return refuse(stream, config, error).await,
+        Err(error) => return refuse(stream, error).await,
     };
     match info.protocol() {
         ApplicationProtocol::Http11 => {
@@ -129,7 +136,7 @@ where
         #[cfg(feature = "h2")]
         ApplicationProtocol::Http2 => {
             let Some(http2) = &config.http2 else {
-                return refuse(stream, config, TlsError::UnsupportedProtocol).await;
+                return refuse(stream, TlsError::UnsupportedProtocol).await;
             };
             let mut conn = whitetext_h2::Connection::server(http2.clone());
             let adequate = info.check_http2();
@@ -143,21 +150,16 @@ where
             served.map(|()| None)
         }
         #[cfg(not(feature = "h2"))]
-        ApplicationProtocol::Http2 => refuse(stream, config, TlsError::UnsupportedProtocol).await,
+        ApplicationProtocol::Http2 => refuse(stream, TlsError::UnsupportedProtocol).await,
     }
 }
 
 /// Closes a connection that cannot be served.
-async fn refuse<T, U>(
-    mut stream: TlsStream<T>,
-    config: &Config,
-    error: TlsError,
-) -> Result<U, Error>
+async fn refuse<T, U>(mut stream: TlsStream<T>, error: TlsError) -> Result<U, Error>
 where
     T: AsyncRead + AsyncWrite + Unpin,
 {
-    let shutdown = stream.shutdown();
-    let _ = within(config.tls.handshake_timeout, shutdown).await;
+    let _ = within(Some(CLOSE_TIMEOUT), stream.shutdown()).await;
     Err(error.into())
 }
 
@@ -204,11 +206,22 @@ pub(super) async fn serve_accepted<S: Service>(
         return Ok(());
     };
     #[cfg(any(feature = "ws", feature = "capsule"))]
-    let Some(upgraded) = upgraded.deliver() else {
-        return Ok(());
+    let upgraded = match upgraded.hand_over() {
+        super::Delivery::Taken => return Ok(()),
+        super::Delivery::Refused(mut io) => {
+            let _ = within(Some(CLOSE_TIMEOUT), io.shutdown()).await;
+            return Ok(());
+        }
+        super::Delivery::Unclaimed(upgraded) => upgraded,
     };
-    if let Some(hook) = &config.tls.on_upgrade {
-        hook(upgraded);
+    match &config.tls.on_upgrade {
+        Some(hook) => hook(upgraded),
+        // Closed with a closure alert, which a server must try to send (RFC
+        // 9112 §9.8).
+        None => {
+            let mut io = upgraded.io;
+            let _ = within(Some(CLOSE_TIMEOUT), io.shutdown()).await;
+        }
     }
     Ok(())
 }

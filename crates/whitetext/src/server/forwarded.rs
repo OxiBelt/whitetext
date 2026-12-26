@@ -124,8 +124,9 @@ impl Forwarding {
     }
 
     /// Whether the requests come over TLS (default no), which `proto`
-    /// tells. [`Server`](super::Server) sets it for its connections; a
-    /// caller of [`apply`](Self::apply) sets it for theirs.
+    /// tells. [`Server`](super::Server) sets it for each of its
+    /// connections, whatever the value here; it is for callers of
+    /// [`apply`](Self::apply).
     pub fn secure(mut self, secure: bool) -> Self {
         self.secure = secure;
         self

@@ -247,17 +247,36 @@ where
     /// `Accept` (feature `ws`) or a Capsule Protocol `Accept` (feature
     /// `capsule`). Gives the connection back when the response came from
     /// neither; if its `Upgrade` was dropped, the connection is closed.
-    pub fn deliver(mut self) -> Option<Self> {
-        match self.claim.take() {
-            Some(claim) => {
-                // A connection whose `Upgrade` is gone is dropped: it
-                // switched to that protocol, so no other can take over.
-                let _ = claim.send((Box::new(self.io), self.read_buf));
-                None
-            }
-            None => Some(self),
+    pub fn deliver(self) -> Option<Self> {
+        match self.hand_over() {
+            // A connection whose `Upgrade` is gone is dropped: it switched
+            // to that protocol, so no other can take over.
+            Delivery::Taken | Delivery::Refused(_) => None,
+            Delivery::Unclaimed(upgraded) => Some(upgraded),
         }
     }
+
+    fn hand_over(mut self) -> Delivery<T> {
+        match self.claim.take() {
+            Some(claim) => match claim.send((Box::new(self.io), self.read_buf)) {
+                Ok(()) => Delivery::Taken,
+                Err((io, _)) => Delivery::Refused(io),
+            },
+            None => Delivery::Unclaimed(self),
+        }
+    }
+}
+
+/// Where a connection that switched protocols went.
+#[cfg(any(feature = "ws", feature = "capsule"))]
+enum Delivery<T> {
+    /// To the `Upgrade` of the response that switched.
+    Taken,
+    /// Nowhere: that `Upgrade` was dropped.
+    #[cfg_attr(not(feature = "tls"), allow(dead_code))]
+    Refused(Box<dyn crate::tunnel::Io>),
+    /// The response has no `Upgrade`.
+    Unclaimed(Upgraded<T>),
 }
 
 type UpgradeHook = Arc<dyn Fn(Upgraded<TcpStream>) + Send + Sync>;
@@ -444,7 +463,8 @@ impl Builder {
     }
 
     /// Takes over connections that switched protocols. Without a hook,
-    /// they are closed.
+    /// they are closed. Connections over TLS go to the hook of
+    /// `on_tls_upgrade` instead.
     pub fn on_upgrade(
         mut self,
         hook: impl Fn(Upgraded<TcpStream>) + Send + Sync + 'static,
@@ -586,7 +606,7 @@ impl Server {
                 let served = match &config.forwarded {
                     Some(forwarding) => {
                         let service = forwarded::Forwarder {
-                            forwarding: forwarding.clone(),
+                            forwarding: forwarding.clone().secure(false),
                             peer: Some(peer),
                             local: stream.local_addr().ok(),
                             inner: service,

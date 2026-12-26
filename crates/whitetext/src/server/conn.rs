@@ -57,7 +57,7 @@ where
             }
             Sniffed::Http1(input, deadline) => (input, deadline),
             Sniffed::Closed => {
-                let _ = io.shutdown().await;
+                shutdown(&mut io, config).await;
                 return Ok(None);
             }
         },
@@ -99,6 +99,7 @@ where
         awaiting_demand: false,
         error: None,
         linger: false,
+        truncated: false,
         #[cfg(feature = "h2")]
         h2_upgrade: None,
     };
@@ -186,6 +187,8 @@ struct Driver<'a, T> {
     /// request bytes: read them for a while after the close, so that the
     /// error response is not lost to a reset (RFC 9112 §9.6).
     linger: bool,
+    /// The response body failed, so the response is cut short.
+    truncated: bool,
     /// The HTTP/2 connection that takes over once the 101 response to an
     /// `Upgrade: h2c` request is sent.
     #[cfg(feature = "h2")]
@@ -230,7 +233,16 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
             }
             if self.conn.is_closed() {
                 self.io.flush().await?;
-                let _ = self.io.shutdown().await;
+                if self.truncated && self.security.is_tls() {
+                    // A closure alert would vouch for a response that is
+                    // cut short: dropped without one, the client sees that
+                    // it is incomplete (RFC 9112 §9.8).
+                    return match self.error.take() {
+                        Some(error) => Err(error),
+                        None => Ok(None),
+                    };
+                }
+                shutdown(&mut self.io, self.config).await;
                 if self.linger {
                     self.drain().await;
                 }
@@ -520,7 +532,18 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
             }
             Woke::Frame(frame) => self.send_frame(frame)?,
             Woke::Read(read) => {
-                let n = read?;
+                let n = match read {
+                    // Clients may close without a closure alert (RFC 9112
+                    // §9.8). Requests are never delimited by the close, so
+                    // a truncated one is still an error.
+                    Err(error)
+                        if self.security.is_tls()
+                            && error.kind() == std::io::ErrorKind::UnexpectedEof =>
+                    {
+                        0
+                    }
+                    read => read?,
+                };
                 if n == 0 {
                     self.conn.receive_eof();
                 } else {
@@ -644,6 +667,7 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                 // The body failed: the response cannot be completed, so
                 // the connection closes and the peer sees it truncated.
                 self.response_body = None;
+                self.truncated = true;
                 self.conn.close();
                 self.error = Some(error);
             }
@@ -667,6 +691,25 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
             self.config.header_read_timeout
         };
         self.deadline = timeout.map(|t| Instant::now() + t);
+    }
+}
+
+/// Shuts `io` down for writing. A TLS stream has to write its closure alert
+/// first, which a peer that does not read could hold up for ever: the wait
+/// is limited, and without a head timeout, when the server uses no timer,
+/// there is none.
+async fn shutdown<T: AsyncWrite + Unpin>(io: &mut T, config: &Config) {
+    match config.header_read_timeout {
+        Some(head_timeout) => {
+            let _ = tokio::time::timeout(LINGER.min(head_timeout), io.shutdown()).await;
+        }
+        None => {
+            std::future::poll_fn(|cx| {
+                let _ = Pin::new(&mut *io).poll_shutdown(cx);
+                std::task::Poll::Ready(())
+            })
+            .await;
+        }
     }
 }
 

@@ -162,6 +162,20 @@ impl Body {
         self.informational.as_ref()
     }
 
+    /// Takes over what the server noted on `from`, the body of the same
+    /// request that this one replaces: where interim responses go, and the
+    /// TLS connection.
+    #[cfg(any(feature = "unencoded-digest", feature = "resumable-upload"))]
+    #[cfg_attr(
+        not(any(feature = "h1", feature = "unencoded-digest")),
+        allow(dead_code)
+    )]
+    pub(crate) fn inherit(&mut self, from: &Self) {
+        self.informational.clone_from(&from.informational);
+        #[cfg(feature = "tls")]
+        self.tls.clone_from(&from.tls);
+    }
+
     /// Notes the TLS connection that this request came on.
     #[cfg(all(feature = "h1", feature = "tls"))]
     pub(crate) fn set_tls(&mut self, tls: Arc<crate::tls::TlsInfo>) {
