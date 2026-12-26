@@ -48,6 +48,9 @@
 //!   ([`auth`]);
 //! - `cookie-client <protocol> <base>` and
 //!   `cookie-server <protocol> <port>`: cookies ([`cookies`]);
+//! - `compression-client <protocol> <base> <codings>` and
+//!   `compression-server <protocol> <port>`: content codings and
+//!   compression dictionaries ([`compression`]);
 //! - `drafts-client <protocol> <base> <all | upload>` and
 //!   `drafts-server <protocol> <port>`: resumable uploads,
 //!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
@@ -61,6 +64,7 @@
 //! other requests like the `http/1.1` or `h2c` server.
 
 mod auth;
+mod compression;
 mod cookies;
 mod drafts;
 mod fields;
@@ -121,6 +125,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      auth-server <protocol> <port> <host> | \
                      cookie-client <protocol> <base> | \
                      cookie-server <protocol> <port> | \
+                     compression-client <protocol> <base> <codings> | \
+                     compression-server <protocol> <port> | \
                      drafts-client <protocol> <base> <all | upload> | \
                      drafts-server <protocol> <port>>";
 
@@ -245,6 +251,16 @@ fn main() -> ExitCode {
         ["cookie-server", protocol, port] => {
             match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
                 Ok(port) => runtime(report(cookies::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["compression-client", protocol, base, codings] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(compression::client(protocol, base, codings))),
+            Err(code) => code,
+        },
+        ["compression-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(compression::server(protocol, port))),
                 Err(code) => code,
             }
         }

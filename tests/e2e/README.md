@@ -77,6 +77,23 @@ by digest in `tests/e2e/peer/` and updated by Dependabot.
   and checks the removal. curl's own `Cookie` field with a `$Version`
   item, a quoted value and a nameless cookie must come back parsed by the
   whitetext server (`x-cookie-names`).
+- **Content codings and dictionaries** (`compression.py`): for the
+  cleartext protocols whitetext has. The suites' servers
+  (`peer/nginx-compression.conf`, `peer/httpd.conf`) and the whitetext
+  compression server (`compression-server`, reachable as
+  `compression-<protocol>` on port 8094) serve two versions of a text,
+  `/compression/v1` and `/compression/v2`: nginx in `gzip` (RFC 1952),
+  httpd also in `br` (RFC 7932), whitetext in `deflate` (RFC 1950,
+  RFC 1951) and `zstd` (RFC 8878, RFC 9659) too. curl asks for each coding,
+  decodes it, and checks `Content-Encoding`, `Vary` and the size. The first
+  version says that it is a dictionary for the second (RFC 9842), which all
+  servers then send as `dcz`, compressed by the reference implementation of
+  Zstandard. curl has no `dcz`, so it sends the fields and compares the
+  bytes; `whitetext-e2e compression-client` keeps the dictionary and
+  decodes the content. curl also posts content that Python encoded in
+  `gzip`, `deflate` and both to the whitetext server, and `compress`, which
+  gets 415 (Unsupported Media Type); the whitetext client posts every
+  coding. `dcz` is not encoded by whitetext, and `dcb` is not supported.
 - **WebSocket**: neither nginx nor httpd is a WebSocket server, so the
   suite's server is a proxy on port 8082 to the `whitetext-e2e` server of
   `ws`, reachable as `whitetext-ws`: nginx and httpd over HTTP/1.1, and
