@@ -179,6 +179,26 @@ pub const TARGETS: &[Target] = &[
         crate::cookie_jar,
         crate::seeds_cookie::cookie_jar,
     ),
+    (
+        "compression_decode",
+        crate::compression_decode,
+        crate::seeds_compression::compression_decode,
+    ),
+    (
+        "compression_dictionary",
+        crate::compression_dictionary,
+        crate::seeds_compression::compression_dictionary,
+    ),
+    (
+        "compression_encode",
+        crate::compression_encode,
+        crate::seeds_compression::compression_encode,
+    ),
+    (
+        "compression_negotiation",
+        crate::compression_negotiation,
+        crate::seeds_compression::compression_negotiation,
+    ),
 ];
 
 /// Programs for `ws_conn`: a server and a client receiving fragments,

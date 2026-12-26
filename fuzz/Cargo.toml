@@ -17,6 +17,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+whitetext-compression = { path = "../crates/whitetext-compression", features = ["dictionary"] }
 whitetext-core = { path = "../crates/whitetext-core", features = [
   "alt-svc",
   "api-catalog",
@@ -500,6 +501,34 @@ bench = false
 [[bin]]
 name = "cookie_jar"
 path = "fuzz_targets/cookie_jar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_decode"
+path = "fuzz_targets/compression_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_dictionary"
+path = "fuzz_targets/compression_dictionary.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_encode"
+path = "fuzz_targets/compression_encode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_negotiation"
+path = "fuzz_targets/compression_negotiation.rs"
 test = false
 doc = false
 bench = false
