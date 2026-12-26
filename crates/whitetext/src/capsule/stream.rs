@@ -184,9 +184,7 @@ impl Sender {
             return Ok(());
         }
         self.finished = true;
-        let flushed = self.writer.flush().await;
-        self.writer.shutdown().await;
-        flushed
+        self.writer.finish().await
     }
 }
 

@@ -193,6 +193,27 @@ impl Writer {
         }
     }
 
+    /// Flushes what was written and closes this end's direction, as
+    /// [`shutdown`](Self::shutdown) does and within the same limit: a
+    /// closure alert that a cancelled call left behind makes the flush
+    /// wait for the peer too.
+    #[cfg_attr(not(feature = "capsule"), allow(dead_code))]
+    pub(crate) async fn finish(&mut self) -> Result<(), Error> {
+        if let Self::Io(io) = self {
+            let close = async {
+                let flushed = io.flush().await;
+                let _ = io.shutdown().await;
+                Ok(flushed?)
+            };
+            return tokio::time::timeout(CLOSE_TIMEOUT, close)
+                .await
+                .unwrap_or(Ok(()));
+        }
+        let flushed = self.flush().await;
+        self.shutdown().await;
+        flushed
+    }
+
     /// Closes this end's direction: the TCP write side, with a closure
     /// alert before it over TLS, or the stream's with `END_STREAM`. Never
     /// waits for longer than [`CLOSE_TIMEOUT`].
@@ -288,5 +309,6 @@ mod tests {
         let (_reader, mut writer, _) = Transport::Io(Box::new(Stuck), Vec::new()).split();
         let limit = CLOSE_TIMEOUT * 2;
         assert!(tokio::time::timeout(limit, writer.shutdown()).await.is_ok());
+        assert!(tokio::time::timeout(limit, writer.finish()).await.is_ok());
     }
 }

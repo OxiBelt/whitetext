@@ -104,8 +104,7 @@ impl Out {
             Closed::Cleanly => return Ok(()),
             Closed::Abruptly => return Err(ErrorKind::ConnectionClosed.into()),
         }
-        let flushed = self.writer.flush().await;
-        self.writer.shutdown().await;
+        let flushed = self.writer.finish().await;
         self.closed = Closed::Cleanly;
         flushed
     }
