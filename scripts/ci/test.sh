@@ -42,6 +42,8 @@ run -p whitetext --no-default-features --features h1,pre-denied --locked
 run -p whitetext --no-default-features --features h1,no-vary-search --locked
 run -p whitetext --no-default-features --features h1,resumable-upload --locked
 run -p whitetext --no-default-features --features h1,cookie --locked
+run -p whitetext --no-default-features --features h1,multipart --locked
+run -p whitetext --no-default-features --features multipart --locked
 run -p whitetext --no-default-features --features h1,basic --locked
 run -p whitetext --no-default-features --features h1,bearer --locked
 run -p whitetext --no-default-features --features h1,digest-auth,rustcrypto --locked

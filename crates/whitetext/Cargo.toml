@@ -226,8 +226,9 @@ cookie = ["whitetext-core/cookie"]
 # MIME entities (RFC 2045): `whitetext::mime`, the header fields of body
 # parts and the content transfer encodings.
 mime = ["whitetext-core/mime"]
-# Multipart bodies (RFC 2046): `whitetext::multipart`.
-multipart = ["mime", "whitetext-core/multipart"]
+# Multipart bodies (RFC 2046): `whitetext::multipart`, with a reader and a
+# sender for message bodies. Boundaries are drawn from `getrandom`.
+multipart = ["mime", "dep:getrandom", "whitetext-core/multipart"]
 # Forms in `multipart/form-data` (RFC 7578): `whitetext::form_data`.
 form-data = ["multipart", "content-disposition", "whitetext-core/form-data"]
 
@@ -271,8 +272,9 @@ whitetext-ws = { workspace = true, optional = true }
 # `digest-auth`, `mutual`, `scram`).
 zeroize = { version = "1.8", default-features = false, features = ["alloc"], optional = true }
 # Operating-system randomness for the `Sec-WebSocket-Key` nonces and the
-# masking keys of WebSocket clients (RFC 6455 §10.3; `ws`), and for the
-# upload resource URIs of `server::ResumableUploads` (`resumable-upload`).
+# masking keys of WebSocket clients (RFC 6455 §10.3; `ws`), for the
+# upload resource URIs of `server::ResumableUploads` (`resumable-upload`),
+# and for the boundaries of `multipart` bodies (`multipart`).
 getrandom = { version = "0.4", default-features = false, optional = true }
 # The asynchronous runtime of the high-level API: TCP sockets, I/O traits,
 # tasks, channels and timers. The application starts the runtime.

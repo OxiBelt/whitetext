@@ -226,7 +226,7 @@ MIME entities, multipart bodies and forms
 | Media type names | RFC 6838 and RFC 6839: structured syntax suffixes, registration trees, restricted names (`media_type`) | Done |
 | MIME entities | RFC 2045: header fields of body parts, `quoted-printable` and `base64` (`mime`, sans-I/O) | Done |
 | Message types | RFC 2046 §5.2: messages, fragments, external bodies (`mime::message`, sans-I/O) | Done |
-| Multipart bodies | RFC 2046 §5.1: streaming parser, writer, boundaries, subtypes (`multipart`, sans-I/O) | Done |
+| Multipart bodies | RFC 2046 §5.1: streaming parser, writer, boundaries, subtypes (`multipart`, sans-I/O); reader and sender for message bodies (`whitetext::multipart`) | Done |
 | Forms | RFC 7578 (obsoletes RFC 2388): `multipart/form-data` fields, files and default charset (`form_data`, sans-I/O) | Done |
 
 ## HTTP/3
