@@ -224,7 +224,8 @@ Structured data as message content
 |---|---|---|
 | JSON | RFC 8259 (`json`), strict with the I-JSON rules of RFC 7493 or, by option, the whole grammar; also the base of problem details and link sets | Done |
 | CBOR tokens | RFC 8949 (`cbor`), which obsoletes RFC 7049: a pull decoder and an encoder | Done |
-| CBOR values | A tree of values, validity checks, deterministic encoding, diagnostic notation, conversion from and to JSON | Planned |
+| CBOR values | RFC 8949 (`cbor`): a tree of values, validity checks, deterministic encoding | Done |
+| CBOR and JSON | Diagnostic notation, conversion from and to JSON (RFC 8949 §6, §8) | Planned |
 | JSON and CBOR content | Requests and responses of the client and server with JSON and CBOR content | Planned |
 | Fuzzing and end-to-end tests | Fuzz targets and Docker scenarios for both formats | Planned |
 

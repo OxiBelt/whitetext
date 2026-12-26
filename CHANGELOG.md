@@ -10,7 +10,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
   module and the `cbor` feature (passed on by `whitetext`): `Decoder` reads
   data items token by token without allocating, `Decoder::skip` checks
   that an item is well-formed, and `Encoder` writes one in preferred
-  serialization.
+  serialization. `Value` holds a data item: `Value::decode` refuses
+  invalid data (repeated map keys, wrong content of the tags of RFC 8949),
+  `DecodeOptions` changes what is checked, and `Value::to_deterministic`
+  encodes with sorted keys.
 - `whitetext-core`: `json::Value::parse_with` and `json::ParseOptions`:
   JSON texts that RFC 8259 allows and the I-JSON rules of `Value::parse`
   (RFC 7493) refuse can be read, each rule by its own option
