@@ -28,7 +28,7 @@ def check(root: Path) -> tuple[str | None, list[str]]:
     if not isinstance(msrv, str) or msrv.count(".") != 2:
         errors.append(
             "Cargo.toml: [workspace.package] rust-version must be a full "
-            f"version such as 1.100.0, found {msrv!r}"
+            f"version such as 1.101.0, found {msrv!r}"
         )
         msrv = None
 
