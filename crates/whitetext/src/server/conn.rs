@@ -24,6 +24,10 @@ const READ_BUF: usize = 16 * 1024;
 /// How long, and for how many bytes, a connection closed after a peer
 /// error still reads what the peer sends.
 const LINGER: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long closing may take. A client that is only slow should get the
+/// closure alert of a TLS stream, or a response that the close delimits
+/// looks cut short to it.
+const CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 const LINGER_BYTES: usize = 1 << 20;
 
 type Handler<'a> = Pin<Box<dyn Future<Output = Response<Body>> + Send + 'a>>;
@@ -232,7 +236,6 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                 }));
             }
             if self.conn.is_closed() {
-                self.io.flush().await?;
                 if self.truncated && self.security.is_tls() {
                     // A closure alert would vouch for a response that is
                     // cut short: dropped without one, the client sees that
@@ -694,22 +697,20 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
     }
 }
 
-/// Shuts `io` down for writing. A TLS stream has to write its closure alert
-/// first, which a peer that does not read could hold up for ever: the wait
-/// is limited, and without a head timeout, when the server uses no timer,
-/// there is none.
-async fn shutdown<T: AsyncWrite + Unpin>(io: &mut T, config: &Config) {
-    match config.header_read_timeout {
-        Some(head_timeout) => {
-            let _ = tokio::time::timeout(LINGER.min(head_timeout), io.shutdown()).await;
-        }
-        None => {
-            std::future::poll_fn(|cx| {
-                let _ = Pin::new(&mut *io).poll_shutdown(cx);
-                std::task::Poll::Ready(())
-            })
-            .await;
-        }
+/// Shuts `io` down for writing, for at most `CLOSE_TIMEOUT`. A TLS stream
+/// first writes the records it still holds and its closure alert, which a
+/// peer that does not read could hold up for ever. Without a head timeout
+/// the server uses no timer, which the runtime may lack: then only what can
+/// be written at once is.
+pub(super) async fn shutdown<T: AsyncWrite + Unpin>(io: &mut T, config: &Config) {
+    if config.header_read_timeout.is_some() {
+        let _ = tokio::time::timeout(CLOSE_TIMEOUT, io.shutdown()).await;
+    } else {
+        std::future::poll_fn(|cx| {
+            let _ = Pin::new(&mut *io).poll_shutdown(cx);
+            std::task::Poll::Ready(())
+        })
+        .await;
     }
 }
 

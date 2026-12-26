@@ -185,8 +185,10 @@ async fn closing_idle_connections_does_not_wait_for_a_stalled_peer() {
         let client = tokio::spawn(connector.connect(localhost(), near));
         let acceptor = TlsAcceptor::from(Arc::new(pki.server_config()));
         let server = acceptor.accept(far).await.unwrap();
-        let _client = client.await.unwrap().unwrap();
+        let mut client = client.await.unwrap().unwrap();
         full.store(true, std::sync::atomic::Ordering::SeqCst);
+        // The answer to it is queued in the server's TLS stream.
+        client.refresh_traffic_keys().await.unwrap();
         let config = Server::builder()
             .keep_alive_timeout(Some(Duration::from_secs(1)))
             .header_read_timeout(head_timeout)
@@ -349,6 +351,50 @@ async fn untaken_upgrades_close_in_order() {
                    Connection: upgrade\r\nUpgrade: echo\r\n\r\n";
     let (answer, end) = exchange(&mut io, request).await;
     assert!(answer.starts_with("HTTP/1.1 101 ") && end.is_ok());
+}
+
+/// So does one whose `Upgrade` is gone.
+#[cfg(feature = "ws")]
+#[tokio::test]
+async fn dropped_upgrades_close_in_order() {
+    let service = |request: Request<Body>| async {
+        let accept = whitetext::websocket::Accept::read(request).unwrap();
+        accept.accept(None).unwrap().0
+    };
+    let addr = start(Server::builder(), service).await;
+    let request = "GET / HTTP/1.1\r\nHost: localhost\r\n\
+                   Connection: upgrade\r\nUpgrade: websocket\r\n\
+                   Sec-WebSocket-Version: 13\r\n\
+                   Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+    let (answer, end) = exchange(&mut connect(&addr).await, request).await;
+    assert!(answer.starts_with("HTTP/1.1 101 ") && end.is_ok());
+}
+
+/// Without time limits the server needs no timer, as the runtime of this
+/// test has none.
+#[test]
+fn no_timers() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let config = Server::builder()
+            .keep_alive_timeout(None)
+            .header_read_timeout(None)
+            .config();
+        let service = |_: Request<Body>| async { ok("answer") };
+        for (alpn, served) in [("http/1.1", true), ("other", false)] {
+            let (mut client, server) = pair(alpn, 1 << 16).await;
+            client.write_all(GET.as_bytes()).await.unwrap();
+            client.flush().await.unwrap();
+            let result = serve_tls_connection(server, &service, &config).await;
+            assert_eq!(result.is_ok(), served);
+            let mut answer = Vec::new();
+            client.read_to_end(&mut answer).await.unwrap();
+            assert_eq!(answer.ends_with(b"answer"), served);
+        }
+    });
 }
 
 /// Clients that close without a closure alert are still answered, unless

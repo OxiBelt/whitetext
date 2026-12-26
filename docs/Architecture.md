@@ -548,8 +548,9 @@ their configurations with the same version, and `TlsError`.
   proof of TLS, since a client can write any scheme in a request. An origin
   server must refuse requests for hosts that the connection's certificate is
   not valid for (RFC 9110 §7.4). The server does not know which hosts those
-  are, so a service with several certificates checks it, with
-  `TlsInfo::is_for`, and answers 421 itself.
+  are, so a service whose TLS configuration depends on the server name
+  checks it itself: answering 421 unless `TlsInfo::is_for` tells that the
+  connection was made for the request's host is the strict way.
 - `Forwarded` elements say `proto=https`, and connections that switched
   protocols go to `on_tls_upgrade`.
 

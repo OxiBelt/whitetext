@@ -246,7 +246,8 @@ where
     /// [`on_upgrade`](Builder::on_upgrade) hook: that of a WebSocket
     /// `Accept` (feature `ws`) or a Capsule Protocol `Accept` (feature
     /// `capsule`). Gives the connection back when the response came from
-    /// neither; if its `Upgrade` was dropped, the connection is closed.
+    /// neither; if its `Upgrade` was dropped, the connection is dropped, a
+    /// TLS stream without a closure alert.
     pub fn deliver(self) -> Option<Self> {
         match self.hand_over() {
             // A connection whose `Upgrade` is gone is dropped: it switched

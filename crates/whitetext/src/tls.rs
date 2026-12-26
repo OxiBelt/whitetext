@@ -105,14 +105,20 @@ impl TlsInfo {
     /// dot. The port does not count. `false` without a server name, which
     /// clients leave out for IP addresses.
     ///
-    /// The server does not check it: a client can send a request for any
-    /// host on a connection. An origin server must refuse an `https`
-    /// request on a connection whose certificate is not valid for the
-    /// request's host (RFC 9110 §7.4), so a service with more than one
-    /// certificate, above all one that asks for client certificates on some
-    /// hosts, checks that each request is for a host of the certificate
-    /// that the server name selected, and answers 421 (Misdirected Request)
-    /// otherwise.
+    /// Both come from the client, so `true` tells nothing about the
+    /// certificate or the hosts that the server has: a service still looks
+    /// the host up among its own. And `false` need not be wrong: a client
+    /// may use an HTTP/2 connection for every host its certificate is valid
+    /// for (RFC 9113 §9.1.1).
+    ///
+    /// It is for servers whose TLS configuration depends on the server
+    /// name. An origin server must refuse an `https` request on a
+    /// connection whose certificate is not valid for the request's host
+    /// (RFC 9110 §7.4), and a client could otherwise ask for a host that
+    /// needs a client certificate on a connection made for one that does
+    /// not. A service that answers 421 (Misdirected Request) unless this is
+    /// `true` is safe from both, and clients send such a request again on a
+    /// connection of its own.
     pub fn is_for(&self, authority: &Authority) -> bool {
         match (&self.server_name, ServerIdentity::of(authority)) {
             (Some(name), Ok(ServerIdentity::Dns(host))) => *name == host,

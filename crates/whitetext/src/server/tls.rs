@@ -7,7 +7,7 @@ use std::time::Duration;
 use browntls::ServerConfig;
 use browntls::tokio::TlsAcceptor;
 use browntls::tokio::server::TlsStream;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 
 use super::security::Security;
@@ -17,9 +17,6 @@ use crate::tls::{ApplicationProtocol, TlsError, TlsInfo};
 
 /// How long a TLS handshake may take unless configured.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// How long a connection that is not served may take to close.
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 type TlsUpgradeHook = Arc<dyn Fn(Upgraded<TlsStream<TcpStream>>) + Send + Sync>;
 
@@ -56,30 +53,35 @@ impl std::fmt::Debug for TlsSettings {
 }
 
 impl TlsSettings {
-    /// Makes the acceptor of the configuration given, with what HTTP needs:
-    /// the ALPN protocols, no early data, and client authentication during
-    /// the handshake only.
+    /// Makes the acceptor of the configuration given, for HTTP.
     pub(super) fn prepare(&mut self, http2: bool) {
-        self.acceptor = self.given.as_ref().map(|given| {
-            let mut config = ServerConfig::clone(given);
-            config.alpn_protocols = ApplicationProtocol::PREFERENCE
-                .into_iter()
-                .filter(|p| http2 || *p != ApplicationProtocol::Http2)
-                .map(|p| p.id().to_vec())
-                .collect();
-            config.max_early_data_size = 0;
-            config.external_psk_replay_policy = None;
-            // Deferred, it would leave a client that must authenticate
-            // unauthenticated: HTTP/2 forbids to ask later (RFC 9113
-            // §9.2.3), and nothing here would.
-            config.request_client_auth_after_handshake = false;
-            TlsAcceptor::from(Arc::new(config))
-        });
+        self.acceptor = self
+            .given
+            .as_ref()
+            .map(|given| TlsAcceptor::from(Arc::new(for_http(given, http2))));
     }
 
     pub(super) fn acceptor(&self) -> Option<&TlsAcceptor> {
         self.acceptor.as_ref()
     }
+}
+
+/// `given` with what HTTP needs: the ALPN protocols, no early data, and
+/// client authentication during the handshake only.
+fn for_http(given: &ServerConfig, http2: bool) -> ServerConfig {
+    let mut config = given.clone();
+    config.alpn_protocols = ApplicationProtocol::PREFERENCE
+        .into_iter()
+        .filter(|p| http2 || *p != ApplicationProtocol::Http2)
+        .map(|p| p.id().to_vec())
+        .collect();
+    config.max_early_data_size = 0;
+    config.external_psk_replay_policy = None;
+    // Deferred, it would leave a client that must authenticate
+    // unauthenticated: HTTP/2 forbids to ask later (RFC 9113 §9.2.3), and
+    // nothing here would.
+    config.request_client_auth_after_handshake = false;
+    config
 }
 
 /// Serves one TLS connection with `service` until it closes, and returns
@@ -126,7 +128,7 @@ where
         // The stream is dropped rather than shut down: a shutdown would
         // wait for the rest of the handshake.
         Err(TlsError::HandshakeIncomplete) => return Err(TlsError::HandshakeIncomplete.into()),
-        Err(error) => return refuse(stream, error).await,
+        Err(error) => return refuse(stream, config, error).await,
     };
     match info.protocol() {
         ApplicationProtocol::Http11 => {
@@ -136,7 +138,7 @@ where
         #[cfg(feature = "h2")]
         ApplicationProtocol::Http2 => {
             let Some(http2) = &config.http2 else {
-                return refuse(stream, TlsError::UnsupportedProtocol).await;
+                return refuse(stream, config, TlsError::UnsupportedProtocol).await;
             };
             let mut conn = whitetext_h2::Connection::server(http2.clone());
             let adequate = info.check_http2();
@@ -150,16 +152,20 @@ where
             served.map(|()| None)
         }
         #[cfg(not(feature = "h2"))]
-        ApplicationProtocol::Http2 => refuse(stream, TlsError::UnsupportedProtocol).await,
+        ApplicationProtocol::Http2 => refuse(stream, config, TlsError::UnsupportedProtocol).await,
     }
 }
 
 /// Closes a connection that cannot be served.
-async fn refuse<T, U>(mut stream: TlsStream<T>, error: TlsError) -> Result<U, Error>
+async fn refuse<T, U>(
+    mut stream: TlsStream<T>,
+    config: &Config,
+    error: TlsError,
+) -> Result<U, Error>
 where
     T: AsyncRead + AsyncWrite + Unpin,
 {
-    let _ = within(Some(CLOSE_TIMEOUT), stream.shutdown()).await;
+    super::conn::shutdown(&mut stream, config).await;
     Err(error.into())
 }
 
@@ -209,7 +215,7 @@ pub(super) async fn serve_accepted<S: Service>(
     let upgraded = match upgraded.hand_over() {
         super::Delivery::Taken => return Ok(()),
         super::Delivery::Refused(mut io) => {
-            let _ = within(Some(CLOSE_TIMEOUT), io.shutdown()).await;
+            super::conn::shutdown(&mut io, config).await;
             return Ok(());
         }
         super::Delivery::Unclaimed(upgraded) => upgraded,
@@ -220,8 +226,54 @@ pub(super) async fn serve_accepted<S: Service>(
         // 9112 §9.8).
         None => {
             let mut io = upgraded.io;
-            let _ = within(Some(CLOSE_TIMEOUT), io.shutdown()).await;
+            super::conn::shutdown(&mut io, config).await;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use browntls::pki_types::UnixTime;
+    use browntls::psk::{ExternalPskReplayDecision, ExternalPskReplayKey, ExternalPskReplayPolicy};
+    use browntls::server::{ClientHello, ResolvesServerCert};
+    use browntls::sign::CertifiedKey;
+
+    use super::*;
+
+    #[derive(Debug)]
+    struct Everything;
+
+    impl ResolvesServerCert for Everything {
+        fn resolve(&self, _: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+            None
+        }
+    }
+
+    impl ExternalPskReplayPolicy for Everything {
+        fn check_and_mark(
+            &self,
+            _: &ExternalPskReplayKey,
+            _: UnixTime,
+        ) -> ExternalPskReplayDecision {
+            ExternalPskReplayDecision::FirstUse
+        }
+    }
+
+    #[test]
+    fn unsafe_settings_are_turned_off() {
+        let mut given = ServerConfig::builder()
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(Everything));
+        given.max_early_data_size = 1024;
+        given.external_psk_replay_policy = Some(Arc::new(Everything));
+        given.request_client_auth_after_handshake = true;
+        for http2 in [false, true] {
+            let config = for_http(&given, http2);
+            assert_eq!(config.max_early_data_size, 0);
+            assert!(config.external_psk_replay_policy.is_none());
+            assert!(!config.request_client_auth_after_handshake);
+            assert_eq!(config.alpn_protocols.len(), 1 + usize::from(http2));
+        }
+    }
 }
