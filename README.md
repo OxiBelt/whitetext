@@ -4,10 +4,12 @@ An HTTP library written in Rust with high-level and low-level APIs for
 HTTP/1.1, HTTP/2 (`h2` over TLS and `h2c` over cleartext TCP) and, later,
 HTTP/3.
 
-whitetext is in initial development. HTTP/1.1 is implemented, without TLS:
+whitetext is in initial development. HTTP/1.1 is implemented:
 the shared types, the low-level layer and the high-level client and server
-on Tokio. HTTP/2 over cleartext (`h2c`) is implemented in the same layers,
-and HTTPS and `h2` wait for the TLS integration.
+on Tokio. HTTP/2 over cleartext (`h2c`) is implemented in the same layers.
+The server also serves both over TLS (feature `tls`, with
+[browntls](https://github.com/OxiBelt/browntls)); the client's HTTPS is in
+progress.
 
 - `crates/whitetext`: the crate applications depend on. It holds the
   high-level client and server API and re-exports the low-level protocol

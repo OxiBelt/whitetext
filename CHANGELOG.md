@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: the `tls` feature: HTTPS in the server with browntls.
+  `server::Builder::tls` serves HTTP/1.1 and HTTP/2 (`h2`), as ALPN
+  selects, `tls_handshake_timeout` and `on_tls_upgrade` go with it, and
+  `server::serve_tls_connection` serves a stream whose handshake the
+  application ran. `tls::TlsInfo::for_request` tells a service about the
+  connection, `server::Forwarding::secure` makes `proto` say `https`, and
+  `ErrorKind::Tls` reports failures. The `tls12` feature adds TLS 1.2.
 - `whitetext-core`: the `tls` feature, `tls`: the ALPN identifiers of HTTP
   over TLS (`ApplicationProtocol`) and the identity that a client checks a
   server's certificate against (`ServerIdentity`, RFC 9110 §4.3.4).

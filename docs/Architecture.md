@@ -45,8 +45,8 @@ unused ones).
 
 | Protocol | Transport | How it is selected | Crate | Status |
 |---|---|---|---|---|
-| HTTP/1.1 | TCP or TLS | Default; ALPN `http/1.1` over TLS | `whitetext-h1` | Implemented over TCP; TLS planned |
-| HTTP/2 (`h2`) | TLS | ALPN `h2` | `whitetext-h2` | Planned |
+| HTTP/1.1 | TCP or TLS | Default; ALPN `http/1.1` over TLS | `whitetext-h1` | Implemented; over TLS in the server only |
+| HTTP/2 (`h2`) | TLS | ALPN `h2` | `whitetext-h2` | Implemented in the server only |
 | HTTP/2 (`h2c`) | TCP | Prior knowledge of HTTP/2 support; HTTP/1.1 `Upgrade: h2c` | `whitetext-h2` | Implemented; the client uses prior knowledge only |
 | HTTP/3 | QUIC | ALPN `h3`, `Alt-Svc` / HTTPS records | `whitetext-h3` | Waits for the QUIC library |
 
@@ -100,8 +100,8 @@ does for `browntls-core`:
   to the callback of `Client::request_with_informational`.
 
 HTTP/1.1 is the first protocol of the high-level API; the server and the
-client also speak `h2c`, and HTTPS and `h2` come with the TLS
-integration.
+client also speak `h2c`. The server serves both over TLS too (see
+[TLS](#tls)); in the client, HTTPS is in progress.
 
 ## HTTP/2 (`whitetext-h2`)
 
@@ -522,7 +522,37 @@ depend on none:
   and in TLS 1.2 none of the 276 suites of Appendix A; the caller ends the
   connection with `INADEQUATE_SECURITY` otherwise.
 
-The Tokio client and server do not use them yet.
+The Tokio part is in `whitetext`, with
+[browntls](https://github.com/OxiBelt/browntls) (feature `tls`; `tls12` adds
+TLS 1.2, which a configuration must still enable). `whitetext::tls` holds the
+types above, the `browntls` that whitetext uses, so that applications build
+their configurations with the same version, and `TlsError`.
+
+- `server::Builder::tls` takes a browntls `ServerConfig`: the application
+  owns certificates, client authentication, versions and cipher suites. The
+  server works on a copy in which it sets what HTTP depends on: the ALPN list
+  (`h2` with HTTP/2 on, then `http/1.1`), no early data, since requests in it
+  can be replayed (RFC 8470), and client authentication during the handshake,
+  not after it (RFC 9113 §9.2.3).
+- The handshake runs in the connection's task under a time limit of its own
+  (`tls_handshake_timeout`, 10 seconds). ALPN alone then selects the
+  protocol: the HTTP/2 preface is not looked for, and `Upgrade: h2c` is
+  ignored. An `h2` connection with prohibited TLS parameters gets `GOAWAY`
+  with `INADEQUATE_SECURITY`.
+- `server::serve_tls_connection` serves a browntls stream whose handshake the
+  application ran, such as one that chose the certificate configuration by
+  server name, and refuses one with early data or an unfinished handshake.
+- An HTTP/1.1 request over TLS gets the scheme `https` (RFC 9112 §3.3), and
+  `TlsInfo::for_request` tells the service about the connection: protocol,
+  version, cipher suite, server name and client certificates. It is the only
+  proof of TLS, since a client can write any scheme in a request. The server
+  does not compare the server name with the authority (RFC 9110 §7.4); a
+  service that depends on it answers 421 itself.
+- `Forwarded` elements say `proto=https`, and connections that switched
+  protocols go to `on_tls_upgrade`.
+
+A TLS stream may hold records back until it is flushed, so the connection
+drivers flush after they write.
 
 ## WebSocket (`whitetext-ws`)
 
