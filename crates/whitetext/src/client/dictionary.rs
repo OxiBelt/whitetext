@@ -5,17 +5,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use whitetext_compression::dictionary::{self, Dictionary, Store, UseAsDictionary};
 use whitetext_compression::negotiate;
-use whitetext_compression::{DecodeError, DecodeOptions, Decoder, Status, content_codings};
+use whitetext_compression::{DecodeOptions, Decoder, Status, content_codings};
 use whitetext_core::cache::{CacheOptions, CachePolicy};
 use whitetext_core::date::HttpDate;
 use whitetext_core::{HeaderName, Method, RequestHead, Response, StatusCode, Uri};
 
 use super::Client;
 use super::loopback::is_loopback;
-use crate::Error;
 use crate::body::Body;
 use crate::clock;
-use crate::compression::{decode_with, keep, supported_codings};
+use crate::compression::{decode_with, failed, keep, supported_codings};
 
 /// The most bytes of all dictionaries unless
 /// [`Dictionaries::with_limits`] says otherwise: 64 MiB.
@@ -219,19 +218,24 @@ impl Client {
         method: &Method,
         mut response: Response<Body>,
         dictionary: &Dictionary,
-    ) -> Result<Response<Body>, Error> {
+    ) -> Response<Body> {
         let codings = content_codings(response.headers());
         if !codings.iter().any(|name| name == dictionary::DCZ)
             || !negotiate::is_decodable(method, &response.head)
         {
-            return Ok(response);
+            return response;
         }
         let options = self.inner.config.decompress.unwrap_or_default();
-        let decoder =
-            Decoder::with_dictionary(&codings, &options, dictionary).map_err(DecodeError::from)?;
-        response.body = decode_with(response.body, decoder);
-        negotiate::decoded(&mut response.head.headers);
-        Ok(response)
+        // The rest of the response still counts, such as its cookies, but the
+        // content must not reach the cache.
+        response.body = match Decoder::with_dictionary(&codings, &options, dictionary) {
+            Ok(decoder) => {
+                negotiate::decoded(&mut response.head.headers);
+                decode_with(response.body, decoder)
+            }
+            Err(coding) => failed(response.body, coding.into()),
+        };
+        response
     }
 
     /// What is needed to keep the response to `head` as a dictionary, if

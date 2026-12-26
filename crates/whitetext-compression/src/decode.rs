@@ -311,10 +311,13 @@ impl Layer {
 
 /// Decodes content in one coding, or in several on top of each other.
 ///
-/// Any split of the input and output gives the same data and the same result;
-/// only if several codings are invalid at once, which of them the error names
-/// can differ. Once a call fails, every later one returns the same error.
-/// Content is complete only once [`finish`](Self::finish) says so.
+/// Any split of the input and output gives the same data and the same
+/// result, with two exceptions for several codings: if more than one is
+/// invalid, which of them the error names can differ, and so can the point
+/// from which data between them is out of proportion to the output
+/// ([`DecodeOptions::max_output`]). Once a call fails, every later one returns
+/// the same error. Content is complete only once [`finish`](Self::finish) says
+/// so.
 pub struct Decoder {
     /// In the order in which they are decoded.
     layers: Vec<Layer>,

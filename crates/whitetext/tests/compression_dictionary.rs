@@ -44,7 +44,8 @@ type Log = Arc<Mutex<Vec<String>>>;
 
 /// Serves `/v1`, a dictionary for `/v*` (with a coding if the query is
 /// `gzip`), and `/v2`, encoded with the dictionary for who has it. With the
-/// query `wrong`, that is content for another dictionary.
+/// query `wrong`, that is content for another dictionary, and with
+/// `compress`, content in a coding that there is no decoder for.
 async fn spawn() -> (SocketAddr, Log) {
     let server = Server::bind("127.0.0.1:0").await.unwrap();
     let addr = server.local_addr().unwrap();
@@ -91,6 +92,10 @@ fn serve(request: &RequestHead, log: &Log) -> Response<Body> {
         Some(offer) if offer.hash == dictionary.hash() => {
             assert_eq!(offer.id, "first");
             encoded_with(&mut head.headers);
+            if path.query() == Some("compress") {
+                let codings = HeaderValue::from_static("compress, dcz");
+                head.headers.insert(HeaderName::CONTENT_ENCODING, codings);
+            }
             let hash = match path.query() {
                 Some("wrong") => Dictionary::new(*b"other").hash(),
                 _ => dictionary.hash(),
@@ -193,6 +198,47 @@ async fn content_for_another_dictionary() {
             error.kind(),
             ErrorKind::ContentCoding(DecodeError::OtherDictionary)
         ));
+    }
+}
+
+/// Such content does not reach the cache, encoded as it is.
+#[tokio::test]
+async fn content_in_an_unknown_coding() {
+    let (addr, log) = spawn().await;
+    for client in clients(|builder| builder.cache(MemoryCache::new(1 << 20))) {
+        text(&client, addr, "/v1").await;
+        for _ in 0..2 {
+            let response = get(&client, addr, "/v2?compress", HeaderMap::new()).await;
+            let error = response.body.collect().await.unwrap_err();
+            assert!(matches!(
+                error.kind(),
+                ErrorKind::ContentCoding(DecodeError::Unsupported(coding))
+                    if coding.name() == "compress"
+            ));
+        }
+        assert_eq!(taken(&log).len(), 3);
+    }
+}
+
+/// A read that is cancelled while the dictionary is decoded loses nothing.
+#[tokio::test]
+async fn cancelled_reads() {
+    let (addr, log) = spawn().await;
+    for client in clients(|builder| builder) {
+        let mut body = get(&client, addr, "/v1?gzip", HeaderMap::new()).await.body;
+        loop {
+            let frame = tokio::select! {
+                biased;
+                frame = body.frame() => frame,
+                () = tokio::task::yield_now() => continue,
+            };
+            match frame {
+                Some(frame) => drop(frame.unwrap()),
+                None => break,
+            }
+        }
+        assert_eq!(text(&client, addr, "/v2").await, new());
+        assert!(taken(&log)[1].contains(&hash()));
     }
 }
 

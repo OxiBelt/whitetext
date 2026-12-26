@@ -843,8 +843,9 @@ project's compression library; the crate wraps them, so that no type of
   content claims. A few bytes can still stand for gigabytes:
   `DecodeOptions::max_output` ends such content with an error. Data between
   codings that decodes to next to nothing has a limit of its own. Every split
-  of the input gives the same result, and content that stops early, has
-  data after its end or fails a checksum is an error.
+  of the input gives the same result, but for where exactly that limit lies,
+  and content that stops early, has data after its end or fails a checksum is
+  an error.
 - **Encoding.** An `Encoder` takes content in pieces; `flush` makes what it
   was given decodable at once, for content that is produced over time.
   Without a level, the codings use one that suits content compressed for

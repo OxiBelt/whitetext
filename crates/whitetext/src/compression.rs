@@ -171,6 +171,12 @@ pub(crate) fn supported_codings() -> Option<HeaderValue> {
     (!codings.is_empty()).then(|| negotiate::accept_encoding(&codings))
 }
 
+/// A body that fails with `error`, since `body` cannot be decoded.
+#[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+pub(crate) fn failed(body: Body, error: DecodeError) -> Body {
+    Body::coded(Coded::new(body, Codec::Failed(error)))
+}
+
 /// `body` as it is, whose content `keeper` keeps too.
 #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
 pub(crate) fn keep(body: Body, keeper: crate::client::Keeper) -> Body {
@@ -190,6 +196,9 @@ enum Codec {
     /// Decodes it, into the buffer.
     Decoder(Decoder, Vec<u8>),
     Encoder(Encoder),
+    /// Cannot be decoded, which the reader is told.
+    #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+    Failed(DecodeError),
     /// Passes it on, and to the keeper until that has no use for it.
     #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
     Keeper(Option<Box<crate::client::Keeper>>),
@@ -248,6 +257,8 @@ impl Coded {
                 Codec::Ended => return self.trailers.take().map(|t| Ok(Frame::Trailers(t))),
                 Codec::Decoder(..) => self.decode().await,
                 Codec::Encoder(_) => self.encode().await,
+                #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+                Codec::Failed(error) => Err(error.clone().into()),
                 #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
                 Codec::Keeper(_) => self.keep().await,
             };
