@@ -581,7 +581,17 @@ In the client:
 - `TlsInfo::for_response` tells about the connection of a response.
 - With `redirect`, redirects between `http` and `https` are followed as any
   change of origin; a `RedirectPolicy` can refuse the ones to `http`.
-- Tunnels and WebSocket connections over TLS are not supported yet.
+- WebSocket connections (`wss`) and tunnels (`open_tunnel`, `connect_udp` and
+  `connect_tcp` for `https` URIs) open an HTTP/1.1 connection of their own,
+  which offers only `http/1.1` by ALPN. `https_extended_connect` makes them
+  extended `CONNECT` streams of the host's `h2` connection instead (RFC
+  8441); since a server tells whether it accepts them only after the
+  handshake, that is a setting, and nothing falls back to HTTP/1.1.
+  `http2_prior_knowledge` has no say over `https`.
+- A connection handed to such a protocol sends its closure alert only when
+  the protocol closes it cleanly. An aborted CONNECT-TCP tunnel, or one
+  dropped early, ends without the alert, as
+  draft-ietf-httpbis-connect-tcp-18 §3.5 asks, and the peer reads an error.
 
 A TLS stream may hold records back until it is flushed, so the connection
 drivers flush after they write. Closing one writes a closure alert, which a
@@ -603,7 +613,7 @@ IANA after RFC 6455 are accepted, and RFC 9110 replaces RFC 2616 for the
 HTTP semantics (a 426 response carries `Upgrade`, and `Upgrade` in an
 HTTP/1.0 request is ignored), RFC 8307 allows well-known URIs (RFC 8615)
 in `ws` and `wss`, and RFC 7936 only changes the IANA procedure of the
-subprotocol registry. `wss` needs TLS and waits for browntls. No extension
+subprotocol registry. `wss` runs over [TLS](#tls). No extension
 (§9) is negotiated: `permessage-deflate` (RFC 7692) is compression, which
 whitetext leaves out for now, and a server declines an offer of it by
 answering without `Sec-WebSocket-Extensions` (RFC 7692 §5).
@@ -703,15 +713,15 @@ Dropping every handle closes with 1000 once the queued commands are
 written, and gives the connection `CLOSE_TIMEOUT` to do so even if the
 peer stops reading.
 
-The transport is either the TCP connection after an HTTP/1.1 101
+The transport is either the TCP or TLS connection after an HTTP/1.1 101
 response, split into halves, or the request and response bodies of an
-`h2c` extended `CONNECT` stream (RFC 8441), where finishing the outgoing
+HTTP/2 extended `CONNECT` stream (RFC 8441), where finishing the outgoing
 body (`END_STREAM`) takes the place of closing TCP. The output goes into
 that body in pieces of at most 16 KiB, copied only once the body has
 room.
 
 - The client (`Client::websocket`, `Client::websocket_with`) maps `ws` to
-  `http` and refuses `wss` until TLS. `Client::websocket` parses `ws` and
+  `http` and `wss` to `https`. `Client::websocket` parses `ws` and
   `wss` URIs with `whitetext_ws::uri` and fails on an invalid one, such as
   one with a fragment (§4.1 step 1). Over HTTP/1.1 the handshake opens a
   connection of its own, never pooled, and checks the 101 response

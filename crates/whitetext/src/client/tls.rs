@@ -26,7 +26,7 @@ use super::stream::Stream;
 use super::{Builder, Client, Config, Inner, OnInformational};
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
-use crate::tls::{ApplicationProtocol, ServerIdentity, TlsInfo};
+use crate::tls::{ApplicationProtocol, ServerIdentity, TlsError, TlsInfo};
 
 #[cfg(feature = "h2")]
 mod attempts;
@@ -59,6 +59,19 @@ impl Builder {
         let current = self.config.https_http2.take();
         self.config.https_http2 =
             enabled.then(|| current.unwrap_or_else(|| http2_config(Default::default())));
+        self
+    }
+
+    /// Whether WebSocket connections and tunnels to `https` (and `wss`)
+    /// targets are streams of the origin's HTTP/2 connection, opened with
+    /// an extended `CONNECT` (RFC 8441), rather than HTTP/1.1 connections
+    /// of their own (default off). The server must then select HTTP/2 and
+    /// enable the extended `CONNECT`: with one that does not, they fail,
+    /// and nothing falls back to HTTP/1.1. A server that selects HTTP/1.1
+    /// fails them with [`TlsError::UnsupportedProtocol`].
+    #[cfg(feature = "extended-connect")]
+    pub fn https_extended_connect(mut self, enabled: bool) -> Self {
+        self.config.https_extended_connect = enabled;
         self
     }
 
@@ -124,6 +137,8 @@ impl Tls {
 pub(super) struct TlsIo {
     stream: TlsStream<TcpStream>,
     info: Arc<TlsInfo>,
+    /// Whether dropping it sends the closure alert.
+    alert: bool,
 }
 
 impl TlsIo {
@@ -134,6 +149,14 @@ impl TlsIo {
     pub(super) fn stream(&mut self) -> &mut TlsStream<TcpStream> {
         &mut self.stream
     }
+
+    /// Leaves the closure alert to a protocol that takes over the
+    /// connection: one that ends without shutting it down closes it
+    /// without the alert, which tells the peer that it was cut short.
+    #[cfg(any(feature = "ws", feature = "capsule"))]
+    pub(super) fn hand_over(&mut self) {
+        self.alert = false;
+    }
 }
 
 impl Drop for TlsIo {
@@ -141,6 +164,9 @@ impl Drop for TlsIo {
     /// 9112 §9.8), as far as the transport takes it at once: connections
     /// are dropped where nothing can wait.
     fn drop(&mut self) {
+        if !self.alert {
+            return;
+        }
         let mut cx = Context::from_waker(Waker::noop());
         let _ = Pin::new(&mut self.stream).poll_shutdown(&mut cx);
     }
@@ -162,12 +188,38 @@ fn server_name(key: &Key) -> Result<ServerName<'static>, Error> {
 }
 
 impl Inner {
-    /// Opens a TLS connection to `key`, within the connect timeout.
+    /// Opens a TLS connection to `key` that offers every protocol of the
+    /// client, within the connect timeout.
+    #[cfg(feature = "h2")]
     async fn connect_tls(&self, key: &Key) -> Result<Box<TlsIo>, Error> {
+        let connect = async {
+            // Before anything goes to the network.
+            server_name(key)?;
+            let tcp = TcpStream::connect((key.host.as_str(), key.port)).await?;
+            self.handshake(key, tcp, false).await
+        };
+        self.within_connect_timeout(connect).await
+    }
+
+    /// Runs `connect` within the connect timeout.
+    async fn within_connect_timeout<T>(
+        &self,
+        connect: impl Future<Output = Result<T, Error>>,
+    ) -> Result<T, Error> {
+        match self.config.connect_timeout {
+            Some(timeout) => tokio::time::timeout(timeout, connect)
+                .await
+                .map_err(|_| ErrorKind::Timeout)?,
+            None => connect.await,
+        }
+    }
+
+    /// Runs the TLS handshake for `key` over `tcp`. With `http1`, only
+    /// HTTP/1.1 is on offer.
+    async fn handshake(&self, key: &Key, tcp: TcpStream, http1: bool) -> Result<Box<TlsIo>, Error> {
         let Some(tls) = &self.tls else {
             return Err(ErrorKind::UnsupportedScheme.into());
         };
-        // Before anything goes to the network.
         let name = server_name(key)?;
         let asked = match &name {
             ServerName::DnsName(name) if tls.connector.config().enable_sni => {
@@ -175,19 +227,22 @@ impl Inner {
             }
             _ => None,
         };
-        let connect = async {
-            let tcp = TcpStream::connect((key.host.as_str(), key.port)).await?;
-            let _ = tcp.set_nodelay(true);
-            tls.connector.connect(name, tcp).await
-        };
-        let stream = match self.config.connect_timeout {
-            Some(timeout) => tokio::time::timeout(timeout, connect)
-                .await
-                .map_err(|_| ErrorKind::Timeout)??,
-            None => connect.await?,
+        let _ = tcp.set_nodelay(true);
+        let stream = if http1 {
+            let alpn = vec![ApplicationProtocol::Http11.id().to_vec()];
+            tls.connector.with_alpn(alpn).connect(name, tcp).await?
+        } else {
+            tls.connector.connect(name, tcp).await?
         };
         let info = Arc::new(TlsInfo::of_client(stream.get_ref().1, asked)?);
-        Ok(Box::new(TlsIo { stream, info }))
+        if http1 && info.protocol() != ApplicationProtocol::Http11 {
+            return Err(TlsError::UnsupportedProtocol.into());
+        }
+        Ok(Box::new(TlsIo {
+            stream,
+            info,
+            alert: true,
+        }))
     }
 }
 
@@ -206,15 +261,27 @@ impl Client {
                 .dispatch_negotiated(key, head, body, on_informational)
                 .await;
         }
+        // An extended CONNECT needs HTTP/2.
+        if head.protocol.is_some() {
+            return Err(TlsError::UnsupportedProtocol.into());
+        }
         self.dispatch_http1(key, head, body, on_informational).await
     }
 
-    /// Opens a TLS connection for HTTP/1.1 where HTTP/2 is not offered.
+    /// Opens a TLS connection for HTTP/1.1 only.
     pub(super) async fn connect_tls(&self, key: &Key) -> Result<Pooled, Error> {
-        let io = self.inner.connect_tls(key).await?;
-        if io.info.protocol() != ApplicationProtocol::Http11 {
-            return Err(crate::tls::TlsError::UnsupportedProtocol.into());
-        }
+        let connect = async {
+            // Before anything goes to the network.
+            server_name(key)?;
+            let tcp = TcpStream::connect((key.host.as_str(), key.port)).await?;
+            self.secure(key, tcp).await
+        };
+        self.inner.within_connect_timeout(connect).await
+    }
+
+    /// Makes `tcp`, a connection to `key`, one for HTTP/1.1 over TLS.
+    pub(super) async fn secure(&self, key: &Key, tcp: TcpStream) -> Result<Pooled, Error> {
+        let io = self.inner.handshake(key, tcp, true).await?;
         Ok(self.inner.pooled(Stream::Tls(io)))
     }
 }

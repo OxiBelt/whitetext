@@ -53,8 +53,9 @@ const MAX_DATA: usize = 16 * 1024;
 /// write side over HTTP/1.1, `END_STREAM` over HTTP/2. A tunnel dropped
 /// before that, or [`abort`](Self::abort)ed, closes abruptly instead,
 /// which tells the peer that TCP payload may be missing: over HTTP/1.1
-/// the TCP connection to the proxy is reset (an RST), over HTTP/2 the
-/// stream is reset with `CONNECT_ERROR`.
+/// the TCP connection to the proxy is reset (an RST), or with TLS closed
+/// without a closure alert, over HTTP/2 the stream is reset with
+/// `CONNECT_ERROR`.
 ///
 /// Capsules of other types, which extensions may define, are skipped
 /// without being buffered.
@@ -274,8 +275,9 @@ impl TcpSender {
     }
 
     /// Closes the data stream abruptly, as a TCP RST does (§3.5): over
-    /// HTTP/1.1 the TCP connection to the peer is reset once the
-    /// receiving half is dropped too, over HTTP/2 the stream is reset with
+    /// HTTP/1.1 the TCP connection to the peer is reset, or with TLS closed
+    /// without a closure alert, once the receiving half is dropped too, over
+    /// HTTP/2 the stream is reset with
     /// `CONNECT_ERROR` at once. Does nothing once the stream closed
     /// cleanly.
     pub fn abort(self) {

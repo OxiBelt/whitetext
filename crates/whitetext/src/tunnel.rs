@@ -212,7 +212,9 @@ impl Writer {
     /// Ends this end's direction abruptly, without waiting: resets a TCP
     /// connection (once the reading half is dropped too, the socket closes
     /// with a TCP RST), or resets an HTTP/2 stream with `CONNECT_ERROR`
-    /// (RFC 9113 §8.5). Another transport is left to close when dropped.
+    /// (RFC 9113 §8.5). Another transport is left to close when dropped:
+    /// a TLS stream does so without a closure alert, which tells the peer
+    /// that it was cut short (RFC 9846 §6.1).
     #[cfg_attr(not(feature = "connect-tcp"), allow(dead_code))]
     pub(crate) fn abort(&mut self) {
         match self {

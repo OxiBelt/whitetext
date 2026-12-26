@@ -532,25 +532,6 @@ async fn stale_connections_are_replaced() {
     assert_eq!(requests.load(Ordering::SeqCst), 5);
 }
 
-/// Only the high-level requests use TLS so far; nothing else may send an
-/// `https` target in cleartext.
-#[cfg(all(feature = "ws", feature = "capsule"))]
-#[tokio::test]
-async fn tunnels_refuse_https() {
-    let client = builder().build();
-    for uri in ["https://localhost:1/", "wss://localhost:1/"] {
-        let error = client.websocket(uri).await.unwrap_err();
-        assert!(matches!(error.kind(), ErrorKind::UnsupportedScheme));
-    }
-    let head = post(1, "").head;
-    let config = whitetext::capsule::Config::default();
-    let error = client.open_tunnel(head, "connect-udp", config).await;
-    assert!(matches!(
-        error.unwrap_err().kind(),
-        ErrorKind::UnsupportedScheme
-    ));
-}
-
 /// A server that answers and closes while the request is still being sent
 /// is heard. Other systems drop what arrived before a reset.
 #[cfg(target_os = "linux")]

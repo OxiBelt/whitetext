@@ -12,11 +12,12 @@ impl Client {
     /// Opens a UDP tunnel to `target` through the UDP proxy of `template`
     /// (RFC 9298): the template expanded for the target is the URI of a
     /// `connect-udp` request that
-    /// [`open_tunnel`](Self::open_tunnel) sends, over HTTP/1.1 or, with
-    /// HTTP/2 prior knowledge, `h2c` extended `CONNECT`. No datagram is
-    /// sent before the proxy accepted the request. A template whose
-    /// scheme is not `http` fails with [`ErrorKind::UnsupportedScheme`]
-    /// until TLS support arrives; a refusal fails with
+    /// [`open_tunnel`](Self::open_tunnel) sends, over HTTP/1.1 or an
+    /// extended `CONNECT` over HTTP/2, in cleartext or over TLS as the
+    /// scheme of the template says. No datagram is sent before the proxy
+    /// accepted the request. An `https` template without a TLS
+    /// configuration, or a template of another scheme than `http`, fails
+    /// with [`ErrorKind::UnsupportedScheme`]; a refusal fails with
     /// [`ErrorKind::TunnelRefused`], whose response may carry
     /// `Proxy-Status`.
     pub async fn connect_udp(

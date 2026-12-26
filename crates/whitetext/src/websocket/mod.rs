@@ -13,11 +13,12 @@
 //! The client opens connections with
 //! [`Client::websocket`](crate::client::Client::websocket) and
 //! [`Client::websocket_with`](crate::client::Client::websocket_with),
-//! over HTTP/2 when the client uses HTTP/2 with prior knowledge. A server
+//! over HTTP/2 when the client uses HTTP/2 with prior knowledge, or for
+//! `wss` with `Builder::https_extended_connect`. A server
 //! [`Service`](crate::server::Service) accepts them with [`Accept`]: it
 //! answers with the response that [`Accept::accept`] makes and spawns a
 //! task that awaits the [`Upgrade`], which yields the `WebSocket` once the
-//! response is sent. `wss://` waits for the TLS integration.
+//! response is sent. `wss://` needs the `tls` feature.
 //!
 //! The task answers pings and the closing handshake, and fails the
 //! connection when the peer breaks the protocol (§7.1.7). Messages are

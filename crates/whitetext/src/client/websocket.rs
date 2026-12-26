@@ -24,9 +24,9 @@ const READ_BUF: usize = 16 * 1024;
 const TUNNEL_CHANNEL: usize = 4;
 
 impl Client {
-    /// Opens a WebSocket connection to `uri` (`ws://host/path`, or
-    /// `http://`) with the default [`Options`]. See
-    /// [`websocket_with`](Self::websocket_with).
+    /// Opens a WebSocket connection to `uri` (`ws://host/path` or
+    /// `wss://host/path`, or `http://` and `https://`) with the default
+    /// [`Options`]. See [`websocket_with`](Self::websocket_with).
     ///
     /// A `ws` or `wss` URI must be valid as RFC 6455 §3 defines it
     /// ([`WebSocketUri`]), without a fragment, or the call fails with
@@ -37,9 +37,6 @@ impl Client {
             .is_some_and(|s| s.eq_ignore_ascii_case("ws") || s.eq_ignore_ascii_case("wss"))
         {
             let uri = WebSocketUri::parse(uri.as_bytes()).map_err(|_| ErrorKind::InvalidUri)?;
-            if uri.is_secure() {
-                return Err(ErrorKind::UnsupportedScheme.into());
-            }
             uri.request_head()
         } else {
             let uri = Uri::from_bytes(uri.as_bytes()).map_err(|_| ErrorKind::InvalidUri)?;
@@ -49,9 +46,9 @@ impl Client {
         Ok(socket)
     }
 
-    /// Opens a WebSocket connection with the opening handshake made of
-    /// `head`, a request for a `ws` (or `http`) URI that may carry fields
-    /// such as `Origin` or cookies, and returns it with the server's
+    /// Opens a WebSocket connection with the opening handshake made of `head`,
+    /// a request for a `ws` or `wss` URI (or `http` or `https`) that may carry
+    /// fields such as `Origin` or cookies, and returns it with the server's
     /// response.
     ///
     /// The handshake is an HTTP/1.1 `Upgrade` on a new connection of its
@@ -62,13 +59,22 @@ impl Client {
     /// enables it. A server that refuses fails it with
     /// [`ErrorKind::WebSocketHandshake`], whose
     /// [`HandshakeError::Status`] holds the status of the response.
-    /// `wss` waits for the TLS integration.
+    ///
+    /// `wss` needs the `tls` feature and
+    #[cfg_attr(feature = "tls", doc = "[`Builder::tls`](super::Builder::tls):")]
+    #[cfg_attr(not(feature = "tls"), doc = "`Builder::tls`:")]
+    /// the connection offers only HTTP/1.1 by ALPN. With
+    /// `Builder::https_extended_connect` it is an extended `CONNECT` on the
+    /// host's HTTP/2 connection over TLS instead;
+    /// `http2_prior_knowledge` has no say over `wss`. Without a TLS
+    /// configuration it fails with [`ErrorKind::UnsupportedScheme`], and
+    /// nothing is ever sent in cleartext.
     ///
     /// Over HTTP/1.1 the client opens at most one WebSocket connection at a
     /// time to each IP address and port (§4.1 step 2): a handshake waits
     /// until the one before it to the same address succeeded or failed,
-    /// whatever host names they used. Only resolving the host and each TCP
-    /// connection attempt have a time limit, the
+    /// whatever host names they used. Only resolving the host, each TCP
+    /// connection attempt and the TLS handshake have a time limit, the
     /// [`connect_timeout`](super::Builder::connect_timeout); wrap the call
     /// in `tokio::time::timeout` to bound the rest, waiting included. A
     /// handshake that waits for one of the same client to the same address
@@ -86,17 +92,14 @@ impl Client {
             Some(scheme) if scheme.eq_ignore_ascii_case("ws") => {
                 head.scheme = Some(Scheme::HTTP);
             }
-            // `https` waits with it, whatever `Builder::tls` says.
-            Some(scheme)
-                if scheme.eq_ignore_ascii_case("wss") || scheme.eq_ignore_ascii_case("https") =>
-            {
-                return Err(ErrorKind::UnsupportedScheme.into());
+            Some(scheme) if scheme.eq_ignore_ascii_case("wss") => {
+                head.scheme = Some(Scheme::HTTPS);
             }
             _ => {}
         }
         let protocols = options.protocols.iter().map(String::as_str);
         #[cfg(feature = "h2")]
-        if self.inner.config.http2.is_some() {
+        if self.tunnels_over_http2(head.scheme.as_ref()) {
             let handshake = ClientHandshake::http2().with_protocols(protocols)?;
             handshake.apply(&mut head);
             // No key to draw over HTTP/2: the first masks show that the
@@ -128,6 +131,7 @@ impl Client {
         let response = loop {
             if pooled.conn.has_output() {
                 pooled.io.write_all(&pooled.conn.take_output()).await?;
+                pooled.io.flush().await?;
             }
             match pooled.conn.poll_event()? {
                 Some(ClientEvent::Response(head)) => break head,
@@ -156,6 +160,7 @@ impl Client {
             .take_upgraded()
             .ok_or(ErrorKind::ConnectionClosed)?;
         pooled.io.write_all(&upgraded.output).await?;
+        pooled.io.flush().await?;
         let transport = Transport::Io(pooled.io.into_io(), upgraded.input);
         Ok((WebSocket::start(conn, transport, protocol), response))
     }
@@ -170,10 +175,6 @@ impl Client {
         &self,
         key: &pool::Key,
     ) -> Result<(pool::Pooled, Connecting), Error> {
-        // What this opens is cleartext.
-        if key.secure {
-            return Err(ErrorKind::UnsupportedScheme.into());
-        }
         let timeout = self.inner.config.connect_timeout;
         let addrs = limited(
             timeout,
@@ -184,6 +185,12 @@ impl Client {
         for addr in addrs {
             let connecting = self.inner.websockets.wait(addr).await;
             match limited(timeout, TcpStream::connect(addr)).await {
+                // The TLS handshake is part of connecting to the address.
+                #[cfg(feature = "tls")]
+                Ok(stream) if key.secure => {
+                    let pooled = limited(timeout, self.secure(key, stream)).await?;
+                    return Ok((pooled, connecting));
+                }
                 Ok(stream) => {
                     let _ = stream.set_nodelay(true);
                     let pooled = self.inner.pooled(Stream::Tcp(stream));
@@ -200,10 +207,13 @@ impl Client {
 }
 
 /// `future`, within `timeout` if there is one.
-async fn limited<T>(
+async fn limited<T, E>(
     timeout: Option<std::time::Duration>,
-    future: impl Future<Output = std::io::Result<T>>,
-) -> Result<T, Error> {
+    future: impl Future<Output = Result<T, E>>,
+) -> Result<T, Error>
+where
+    Error: From<E>,
+{
     match timeout {
         Some(timeout) => Ok(tokio::time::timeout(timeout, future)
             .await
