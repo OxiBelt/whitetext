@@ -56,6 +56,9 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "well-known",
     # The cookie scenarios (src/cookies.rs).
     "cookie",
+    # The JSON and CBOR scenarios (src/data.rs).
+    "cbor",
+    "json",
     # The Internet-Draft scenarios (src/drafts.rs).
     "no-vary-search",
     "pre-denied",

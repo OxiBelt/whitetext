@@ -77,6 +77,17 @@ by digest in `tests/e2e/peer/` and updated by Dependabot.
   and checks the removal. curl's own `Cookie` field with a `$Version`
   item, a quoted value and a nameless cookie must come back parsed by the
   whitetext server (`x-cookie-names`).
+- **JSON and CBOR content** (`data.py`, RFC 8259 and RFC 8949): for the
+  cleartext protocols whitetext has. `whitetext-e2e data-client` stores a
+  value in both formats with `PUT` under `/dav/` of the suites' servers,
+  which return the files as `application/json` and `application/cbor`,
+  reads it back and removes it. The whitetext data server (`data-server`,
+  reachable as `data-<protocol>` on port 8093) answers JSON on
+  `/data/from-json` with CBOR and CBOR on `/data/from-cbor` with JSON;
+  `data-client` and curl send it both, and curl also the requests it must
+  refuse: another media type (415 with `Accept`), a content coding (415
+  with `Accept-Encoding: identity`), malformed content (400) and content
+  over the limit (413).
 - **WebSocket**: neither nginx nor httpd is a WebSocket server, so the
   suite's server is a proxy on port 8082 to the `whitetext-e2e` server of
   `ws`, reachable as `whitetext-ws`: nginx and httpd over HTTP/1.1, and
