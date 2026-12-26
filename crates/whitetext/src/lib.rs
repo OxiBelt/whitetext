@@ -58,6 +58,7 @@
 //! | `deprecation` (default) | `whitetext::deprecation` | The `Deprecation` field (RFC 9745) |
 //! | `sunset` (default) | `whitetext::sunset` | The `Sunset` field (RFC 8594) |
 //! | `json` (default) | `whitetext::json` | JSON (RFC 8259) |
+//! | `cbor` | `whitetext::cbor` | CBOR (RFC 8949, obsoleting RFC 7049) |
 //! | `problem-details` (default) | `whitetext::problem_details` | Problem Details for HTTP APIs (RFC 9457) |
 //! | `linkset` (default) | `whitetext::linkset` | Link sets (RFC 9264) |
 //! | `query` (default) | `whitetext::query` | The QUERY method's fields and checks (RFC 10008) |
