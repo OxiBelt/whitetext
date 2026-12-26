@@ -15,6 +15,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
   WebSocket connections to `wss` URIs and the tunnels of `open_tunnel`,
   `connect_udp` and `connect_tcp` to `https` URIs run over HTTP/1.1, or
   over HTTP/2 with `https_extended_connect`.
+- Docker end-to-end tests: `whitetext-e2e` runs HTTP/1.1 and HTTP/2 over
+  TLS and `wss` as a client and a server, against nginx, Apache httpd and
+  curl, with the scenarios of semantics, cookies, authentication, WebDAV,
+  proxies, tunnels and Internet-Drafts.
 - `whitetext`: with `follow_redirects`, the client returns a redirect that
   answers an extended `CONNECT` instead of following it.
 - `whitetext`: the HTTP/1.1 client returns the response of a server that
