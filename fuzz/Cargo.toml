@@ -7,7 +7,7 @@ name = "whitetext-fuzz"
 description = "Fuzz targets for the whitetext parsers, codecs and connection state machines"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.101.0"
 license = "Apache-2.0"
 publish = false
 

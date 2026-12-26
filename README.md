@@ -35,7 +35,7 @@ See [Architecture](docs/Architecture.md) for the design and
 [Roadmap](docs/Roadmap.md) for the milestones. There are no published
 releases or production-readiness claims.
 
-Rust 1.100.0 is required (the MSRV, pinned in `rust-toolchain.toml`).
+Rust 1.101.0 is required (the MSRV, pinned in `rust-toolchain.toml`).
 On x86-64, whitetext requires the x86-64-v3 CPU level (AVX2 and BMI2,
 among others) and does not compile below it: builds pass
 `-C target-cpu=x86-64-v3`, which this repository's `.cargo/config.toml`
