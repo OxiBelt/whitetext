@@ -49,12 +49,12 @@
 //!
 //! # Untrusted input
 //!
-//! Every decoder returns an error for malformed input and never panics on
-//! it. A few encoded bytes can stand for many megabytes, so a decoder
-//! writes into the caller's buffer and keeps no more than the window of the
-//! format: 32 KiB for `gzip` and `deflate`, 16 MiB for `br` and 8 MiB for
-//! `zstd`. Whoever collects the output has to bound it, with
-//! [`DecodeOptions::max_output`] for instance.
+//! Every decoder returns an error for malformed input and never panics on it. A
+//! few encoded bytes can stand for many megabytes, so a decoder writes into the
+//! caller's buffer and keeps no more than the window of the format: 32 KiB for
+//! `gzip` and `deflate`, 16 MiB for `br` and 8 MiB for `zstd`; `dcz` adds a
+//! copy of the dictionary and up to 128 MiB. Whoever collects the output has to
+//! bound it, with [`DecodeOptions::max_output`] for instance.
 //!
 //! Compressing a secret together with data that an attacker chooses can
 //! give the secret away through the length of the result, over TLS too

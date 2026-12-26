@@ -481,7 +481,8 @@ impl Builder {
     /// none. `dcz` responses are decoded before the cache stores them,
     /// whether or not [`decompress`](Self::decompress) is on, whose limit
     /// applies to them too. One for another dictionary than the offered one
-    /// ends the body with `ErrorKind::ContentCoding`.
+    /// ends the body with `ErrorKind::ContentCoding`, and one that has a coding
+    /// next to `dcz` that the build does not have fails the request with it.
     #[cfg(feature = "compression-dictionary")]
     pub fn dictionaries(mut self, dictionaries: Dictionaries) -> Self {
         self.config.dictionaries = Some(dictionaries);
@@ -745,7 +746,7 @@ impl Client {
         let response = self.dispatch(&key, head, body, on_informational).await;
         #[cfg(feature = "compression-dictionary")]
         let response = match offered {
-            Some(offered) => response.map(|r| self.decode_dictionary(&method, r, &offered)),
+            Some(offered) => response.and_then(|r| self.decode_dictionary(&method, r, &offered)),
             None => response,
         };
         #[cfg(feature = "cookie")]

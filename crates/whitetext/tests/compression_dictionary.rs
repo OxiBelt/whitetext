@@ -197,7 +197,7 @@ async fn content_for_another_dictionary() {
 }
 
 /// Requests that say themselves what they want, and dictionaries that are
-/// not read to the end, too large or not from a secure context.
+/// not read to the end, too large or of another origin.
 #[tokio::test]
 async fn no_dictionary() {
     let (addr, log) = spawn().await;
@@ -216,6 +216,13 @@ async fn no_dictionary() {
             requests.iter().all(|line| line.contains(" - ")),
             "{requests:?}"
         );
+    }
+
+    let (other, log) = spawn().await;
+    for client in clients(|builder| builder) {
+        text(&client, addr, "/v1").await;
+        text(&client, other, "/v2").await;
+        assert_eq!(taken(&log), ["/v2 - -"]);
     }
 
     let small = Dictionaries::with_limits(1 << 20, old().len() - 1);

@@ -172,9 +172,39 @@ fn invalid_patterns() {
 
 /// A pattern that a backtracking matcher would need ages for.
 #[test]
-fn matching_takes_no_time() {
+fn long_patterns_and_urls() {
+    let base = |len| uri(&("https://example.com/".to_string() + &"a".repeat(len) + "/d"));
+    assert!(MatchPattern::new("b", &base(4000)).is_ok());
+    let error = MatchPattern::new("b", &base(4096)).unwrap_err();
+    assert_eq!(error, InvalidPattern::TooLong);
+    // It has nothing from the path of the base.
+    assert!(MatchPattern::new("/b", &base(60_000)).is_ok());
+}
+
+/// The work has a limit, over which nothing matches.
+#[test]
+fn matching_has_a_budget() {
+    let long = "/".to_string() + &"a".repeat(8000);
+    let target = uri(&("https://example.com".to_string() + &long));
+    let usual = pattern("/*").unwrap();
+    let mut budget = Budget::new();
+    assert!(usual.matches_within(&target, &mut budget));
+    assert!(budget.0 > MAX_WORK - 50_000, "{budget:?}");
+    let slow = pattern(&("/*".to_string() + &"a".repeat(1000))).unwrap();
+    let short = uri(&("https://example.com/".to_string() + &"a".repeat(400)));
+    assert!(!slow.matches(&short));
+    let enough = uri(&("https://example.com/".to_string() + &"a".repeat(1000)));
+    assert!(slow.matches(&enough));
+    let mut budget = Budget::new();
+    assert!(!slow.matches_within(&target, &mut budget));
+    assert_eq!(budget.0, 0);
+    assert!(!usual.matches_within(&target, &mut budget));
+}
+
+#[test]
+fn matching_does_not_backtrack() {
     let source = "/".to_string() + &"*a".repeat(32) + "b";
-    let path = "/".to_string() + &"a".repeat(8000);
+    let path = "/".to_string() + &"a".repeat(2000);
     check(&source, &[&(path.clone() + "b")], &[&path]);
     let source = "/{{a}*}*b";
     assert!(pattern(source).is_err());

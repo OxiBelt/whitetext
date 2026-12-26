@@ -841,7 +841,8 @@ project's compression library; the crate wraps them, so that no type of
   writes into the caller's buffer, so what it holds is bounded by the
   window of the format and 16 KiB between two codings, whatever the
   content claims. A few bytes can still stand for gigabytes:
-  `DecodeOptions::max_output` ends such content with an error. Every split
+  `DecodeOptions::max_output` ends such content with an error. Data between
+  codings that decodes to next to nothing has a limit of its own. Every split
   of the input gives the same result, and content that stops early, has
   data after its end or fails a checksum is an error.
 - **Encoding.** An `Encoder` takes content in pieces; `flush` makes what it
@@ -870,8 +871,9 @@ Dictionary Transport without I/O.
   Pattern Standard (constructor strings, `*`, `:name`, `{}` groups and
   modifiers, inheritance from the dictionary's URL) and refuses regular
   expressions as §2.1.1 asks. It compiles each component to an automaton
-  that reads the URL once, so no pattern makes it backtrack, and limits
-  patterns to 1024 characters and 32 groups.
+  that follows all alternatives at once, so no pattern makes it backtrack.
+  Patterns have at most 1024 characters and 32 groups, and comparing them
+  with a URL has a budget, over which none matches.
 - `offer` adds `Available-Dictionary`, `Dictionary-ID` and `dcz` to a
   request, and `Offer` reads them on a server. `encoded_with` and `vary` set
   the fields of the response, and `is_readable` is the check of §9.3.3 for
@@ -881,8 +883,8 @@ Dictionary Transport without I/O.
   The window is limited to 8 MB or 1.25 times the dictionary, whichever is
   greater, and 128 MB in all (§5).
 - `Store` keeps the dictionaries of a client while their responses are fresh
-  and chooses the one for a request (§2.2): at most 32 for each origin, and a
-  limit on the bytes of all.
+  and chooses the one for a request (§2.2): at most 32 for each origin and
+  1024 in all, with a limit on their bytes, URLs and patterns included.
 
 `client::Dictionaries` puts a store into the Tokio client. It works on both
 sides of the cache: a response from the cache can become a dictionary, and

@@ -1,4 +1,4 @@
-use alloc::format;
+use alloc::{format, vec};
 
 use whitetext_core::cache::CacheOptions;
 use whitetext_core::{HeaderName, HeaderValue, Method, RequestHead, ResponseHead, StatusCode};
@@ -24,7 +24,7 @@ fn policy(control: &'static str) -> CachePolicy {
 
 fn insert(store: &mut Store, path: &str, field: &UseAsDictionary, data: &[u8]) -> bool {
     let dictionary = Dictionary::new(data);
-    store.insert(&uri(path), field, dictionary, policy("max-age=60"), at(0))
+    store.insert(&uri(path), field, dictionary, &policy("max-age=60"), at(0))
 }
 
 fn select<'a>(store: &'a Store, path: &str, destination: Option<&str>) -> Option<&'a [u8]> {
@@ -34,7 +34,7 @@ fn select<'a>(store: &'a Store, path: &str, destination: Option<&str>) -> Option
 
 #[test]
 fn the_best_dictionary() {
-    let mut store = Store::new(1000);
+    let mut store = Store::new(100_000);
     for (path, field, data) in [
         ("/1", UseAsDictionary::new("/app/*"), &b"short"[..]),
         ("/2", UseAsDictionary::new("/app/*.js").id("two"), b"long"),
@@ -76,11 +76,11 @@ fn the_best_dictionary() {
 
 #[test]
 fn only_fresh_responses() {
-    let mut store = Store::new(1000);
+    let mut store = Store::new(100_000);
     let field = UseAsDictionary::new("/*");
     let mut add = |control, now| {
         let dictionary = Dictionary::new(*b"data");
-        store.insert(&uri("/d"), &field, dictionary, policy(control), at(now))
+        store.insert(&uri("/d"), &field, dictionary, &policy(control), at(now))
     };
     assert!(!add("no-store", 0));
     assert!(!add("max-age=0", 0));
@@ -92,7 +92,7 @@ fn only_fresh_responses() {
 
 #[test]
 fn unusable_fields() {
-    let mut store = Store::new(1000);
+    let mut store = Store::new(100_000);
     assert!(!insert(
         &mut store,
         "/d",
@@ -106,29 +106,51 @@ fn unusable_fields() {
     assert!(!insert(&mut store, "/d", &field, b"data"));
 }
 
+/// What a dictionary counts for.
+fn size_of(path: &str, field: &UseAsDictionary, data: &[u8]) -> usize {
+    let mut store = Store::new(usize::MAX);
+    assert!(insert(&mut store, path, field, data));
+    store.size()
+}
+
 #[test]
-fn replacement_and_limits() {
-    let mut store = Store::new(10);
+fn replacement() {
+    let mut store = Store::new(100_000);
     let field = |pattern: &str| UseAsDictionary::new(pattern);
     assert!(insert(&mut store, "/1", &field("/a/*"), b"0123"));
     // The next version, from another URL, and one from the same URL.
     assert!(insert(&mut store, "/2", &field("/a/*"), b"4567"));
     assert_eq!(store.len(), 1);
+    assert_eq!(select(&store, "/a/x", None), Some(&b"4567"[..]));
     assert!(insert(&mut store, "/2", &field("/b/*"), b"89"));
     assert_eq!(store.len(), 1);
     assert_eq!(select(&store, "/a/x", None), None);
-    // The oldest gives way.
-    assert!(insert(&mut store, "/3", &field("/c/*"), b"01234567"));
-    assert!(insert(&mut store, "/4", &field("/d/*"), b"012"));
-    assert_eq!(store.len(), 1);
-    assert_eq!(store.bytes, 3);
-    assert!(!insert(&mut store, "/5", &field("/e/*"), b"0123456789a"));
-    assert!(insert(&mut store, "/5", &field("/e/*"), b"0123456789"));
-    assert_eq!(store.len(), 1);
-    store.clear();
-    assert_eq!((store.len(), store.bytes), (0, 0));
+}
 
-    let mut store = Store::new(1000);
+#[test]
+fn limits() {
+    let field = |pattern: &str| UseAsDictionary::new(pattern);
+    let size = size_of("/1", &field("/a/*"), &[1; 300]);
+    assert!(size > 800, "{size}");
+    // Room for two of them, whose oldest gives way.
+    let mut store = Store::new(2 * size);
+    for (path, pattern) in [("/1", "/a/*"), ("/2", "/b/*"), ("/3", "/c/*")] {
+        assert!(insert(&mut store, path, &field(pattern), &[1; 300]));
+    }
+    assert_eq!((store.len(), store.size()), (2, 2 * size));
+    assert!(select(&store, "/a/", None).is_none());
+    assert!(!insert(
+        &mut store,
+        "/4",
+        &field("/d/*"),
+        &vec![1; 2 * size]
+    ));
+    assert!(!insert(&mut store, "/4", &field("/d/*"), b""));
+    assert_eq!(store.len(), 2);
+    store.clear();
+    assert_eq!((store.len(), store.size()), (0, 0));
+
+    let mut store = Store::new(100_000);
     for i in 0..40 {
         assert!(insert(
             &mut store,
@@ -140,4 +162,27 @@ fn replacement_and_limits() {
     assert_eq!(store.len(), MAX_PER_ORIGIN);
     assert!(select(&store, "/7/", None).is_none());
     assert!(select(&store, "/8/", None).is_some());
+}
+
+/// Many origins, and patterns that are made to take long.
+#[test]
+fn hostile_dictionaries() {
+    let mut store = Store::new(100 << 20);
+    for i in 0..MAX_ENTRIES + 10 {
+        let uri = Uri::from_bytes(format!("https://{i}.example/").as_bytes()).unwrap();
+        let dictionary = Dictionary::new(*b"a");
+        let field = UseAsDictionary::new("/*");
+        assert!(store.insert(&uri, &field, dictionary, &policy("max-age=60"), at(0)));
+    }
+    assert_eq!(store.len(), MAX_ENTRIES);
+
+    let mut store = Store::new(100 << 20);
+    assert!(insert(&mut store, "/", &UseAsDictionary::new("/*"), b"any"));
+    for i in 10..41 {
+        let field = UseAsDictionary::new(format!("/*{}{i}", "a".repeat(1000)));
+        assert!(insert(&mut store, &format!("/{i}"), &field, b"a"));
+    }
+    // The first one is compared before the budget is used up.
+    let long = "/".to_string() + &"a".repeat(32_000);
+    assert_eq!(select(&store, &long, None), Some(&b"any"[..]));
 }

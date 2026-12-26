@@ -80,7 +80,8 @@ pub(crate) fn decode_with(body: Body, decoder: Decoder) -> Body {
 /// Content of up to 64 KiB that is in memory is encoded at once, and the
 /// new body has a known length. Otherwise the new body encodes what it
 /// reads, and whenever `body` has nothing more for now, it is flushed: the
-/// recipient can decode all of the content so far. Trailers are kept,
+/// recipient can decode all of the content so far. Content that comes in
+/// many small pieces gets less small by that, or not at all. Trailers are kept,
 /// except `Content-Digest` and `Repr-Digest`, which are digests of the
 /// content as it was.
 pub fn encode_body(
@@ -318,20 +319,29 @@ impl Coded {
         Ok(buffer[..progress.produced].to_vec())
     }
 
-    /// Passes on the next data.
+    /// Passes on the next data once the keeper has it. That takes its time
+    /// like decoding does, and leaves off where it was if it is cancelled.
     #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
     async fn keep(&mut self) -> Result<Vec<u8>, Error> {
-        let more = self.fill().await?;
-        if let Codec::Keeper(keeper) = &mut self.codec {
-            if !more {
-                if let Some(keeper) = keeper.take() {
-                    keeper.finish();
-                }
-                self.codec = Codec::Ended;
-            } else if keeper.as_mut().is_some_and(|k| !k.push(&self.input)) {
-                *keeper = None;
+        if self.input.is_empty() && !self.fill().await? {
+            if let Codec::Keeper(Some(keeper)) = std::mem::replace(&mut self.codec, Codec::Ended) {
+                keeper.finish();
             }
+            return Ok(Vec::new());
         }
+        while let Codec::Keeper(Some(keeper)) = &mut self.codec {
+            match keeper.push(&self.input[self.taken..]) {
+                Some((taken, more)) => {
+                    self.taken += taken;
+                    if !more {
+                        break;
+                    }
+                }
+                None => self.codec = Codec::Keeper(None),
+            }
+            tokio::task::coop::consume_budget().await;
+        }
+        self.taken = 0;
         Ok(std::mem::take(&mut self.input))
     }
 

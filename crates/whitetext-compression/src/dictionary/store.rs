@@ -1,23 +1,31 @@
 //! A client's dictionaries (RFC 9842 §2.2).
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use whitetext_core::Uri;
 use whitetext_core::cache::CachePolicy;
 use whitetext_core::date::HttpDate;
 
-use super::pattern::Origin;
+use super::pattern::{Budget, Origin};
 use super::{Dictionary, MatchPattern, UseAsDictionary};
 
-/// The most dictionaries of one origin, so that one site cannot push out
-/// those of the others or make every request compare many patterns.
+/// The most dictionaries of one origin, whose patterns a request to it is
+/// compared with.
 const MAX_PER_ORIGIN: usize = 32;
+
+/// The most dictionaries, since each one is looked at for a request.
+const MAX_ENTRIES: usize = 1024;
+
+/// What a dictionary counts for besides its data, its URL and its pattern.
+const OVERHEAD: usize = 512;
 
 /// The dictionaries that a client has, and the choice of one for a request.
 ///
 /// The store does not tell whether a URL is a secure context, which the
-/// caller has to check before it uses dictionaries (§8). Dictionaries are as
+/// caller has to check before it uses dictionaries (§8). It has limits on
+/// memory and on the time for a request, but any site can fill it, so that
+/// the oldest dictionaries of the others go. Dictionaries are as
 /// good for tracking as cookies: a client that separates or clears its
 /// cookies does the same with the store (§10).
 #[derive(Clone, Debug)]
@@ -35,11 +43,21 @@ struct Entry {
     destinations: Vec<String>,
     id: String,
     dictionary: Dictionary,
-    policy: CachePolicy,
+    /// When the response stops being fresh.
+    expires: i64,
+    /// What it counts for.
+    size: usize,
+}
+
+impl Entry {
+    fn is_fresh(&self, now: HttpDate) -> bool {
+        now.unix_secs() < self.expires
+    }
 }
 
 impl Store {
-    /// An empty store that keeps at most `max_bytes` of dictionaries.
+    /// An empty store that keeps at most `max_bytes` of dictionaries, which
+    /// count with their URLs and patterns and some bytes more.
     pub fn new(max_bytes: usize) -> Self {
         Self {
             entries: Vec::new(),
@@ -48,11 +66,26 @@ impl Store {
         }
     }
 
+    /// Whether [`insert`](Self::insert) would keep a dictionary of the
+    /// response to a request for `uri` with the field `field`, apart from
+    /// its length: the type has to be `raw`, the pattern valid, and the
+    /// response one that a cache may store and that is fresh at `now`
+    /// (§2.2.1). A client need not hold on to the content of others.
+    pub fn accepts(
+        &self,
+        uri: &Uri,
+        field: &UseAsDictionary,
+        policy: &CachePolicy,
+        now: HttpDate,
+    ) -> bool {
+        accept(uri, field, policy, now).is_some()
+    }
+
     /// Keeps `dictionary`, the content of the response to a request for
     /// `uri` with the field `field`. `policy` has the caching fields of the
-    /// response. Returns whether it is kept: the type has to be `raw`, the
-    /// pattern valid, and the response one that a cache may store and that
-    /// is fresh at `now` (§2.2.1).
+    /// response. Returns whether it is kept, which takes a dictionary that
+    /// [`accepts`](Self::accepts) allows, that is not empty and that there
+    /// is room for.
     ///
     /// It takes the place of an earlier dictionary from the same URL, or
     /// with the same absolute path as its `match`, and of the oldest ones
@@ -62,18 +95,21 @@ impl Store {
         uri: &Uri,
         field: &UseAsDictionary,
         dictionary: Dictionary,
-        policy: CachePolicy,
+        policy: &CachePolicy,
         now: HttpDate,
     ) -> bool {
-        let Ok(pattern) = MatchPattern::new(field.pattern(), uri) else {
+        let Some(pattern) = accept(uri, field, policy, now) else {
             return false;
         };
+        let destinations = field.match_dest();
+        let named: usize = destinations.iter().map(|d| d.len() + OVERHEAD / 8).sum();
         let len = dictionary.data().len();
-        if !field.is_raw() || !policy.is_storable() || !policy.is_fresh(now) || len > self.max_bytes
-        {
+        let size =
+            OVERHEAD + uri.to_string().len() + field.dictionary_id().len() + named + pattern.size();
+        let size = size.saturating_add(len);
+        if len == 0 || size > self.max_bytes {
             return false;
         }
-        let destinations = field.match_dest();
         let origin = pattern.origin().clone();
         self.retain(|entry| {
             let replaced = *entry.pattern.origin() == origin
@@ -81,9 +117,9 @@ impl Store {
                     || (entry.pattern.as_str() == pattern.as_str()
                         && pattern.as_str().starts_with('/')
                         && entry.destinations == destinations));
-            !replaced && entry.policy.is_fresh(now)
+            !replaced && entry.is_fresh(now)
         });
-        while self.bytes > self.max_bytes - len {
+        while self.bytes > self.max_bytes - size || self.entries.len() >= MAX_ENTRIES {
             self.remove(0);
         }
         let mut of_origin = self
@@ -96,14 +132,17 @@ impl Store {
         {
             self.remove(oldest);
         }
-        self.bytes += len;
+        let left = policy.freshness_lifetime().saturating_sub(policy.age(now));
+        let left = i64::try_from(left).unwrap_or(i64::MAX);
+        self.bytes += size;
         self.entries.push(Entry {
             uri: uri.clone(),
             pattern,
             destinations: destinations.to_vec(),
             id: field.dictionary_id().into(),
             dictionary,
-            policy,
+            expires: now.unix_secs().saturating_add(left),
+            size,
         });
         true
     }
@@ -116,6 +155,10 @@ impl Store {
     /// `match-dest` has no meaning (§2.1.2). Among several, one that names
     /// the destination wins, then the one with the longest `match`, then
     /// the most recent one (§2.2.3).
+    ///
+    /// The time that comparing the patterns takes has a limit: with very
+    /// long URLs and patterns that are made to take long, dictionaries of
+    /// that origin may be passed over.
     pub fn select(
         &self,
         uri: &Uri,
@@ -126,10 +169,11 @@ impl Store {
             Some(destination) => entry.destinations.iter().any(|d| d == destination),
             None => false,
         };
+        let mut budget = Budget::new();
         self.entries
             .iter()
             .filter(|entry| destination.is_none() || entry.destinations.is_empty() || named(entry))
-            .filter(|entry| entry.pattern.matches(uri) && entry.policy.is_fresh(now))
+            .filter(|entry| entry.is_fresh(now) && entry.pattern.matches_within(uri, &mut budget))
             // Of equal ones, this is the last.
             .max_by_key(|entry| (named(entry), entry.pattern.as_str().len()))
             .map(|entry| (&entry.dictionary, entry.id.as_str()))
@@ -153,6 +197,11 @@ impl Store {
         self.entries.len()
     }
 
+    /// What the dictionaries count for, which is at most the limit.
+    pub fn size(&self) -> usize {
+        self.bytes
+    }
+
     /// Whether there is no dictionary.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -160,14 +209,26 @@ impl Store {
 
     fn retain(&mut self, keep: impl Fn(&Entry) -> bool) {
         self.entries.retain(keep);
-        let len = |entry: &Entry| entry.dictionary.data().len();
-        self.bytes = self.entries.iter().map(len).sum();
+        self.bytes = self.entries.iter().map(|entry| entry.size).sum();
     }
 
     fn remove(&mut self, index: usize) {
         let entry = self.entries.remove(index);
-        self.bytes -= entry.dictionary.data().len();
+        self.bytes -= entry.size;
     }
+}
+
+/// The pattern of a dictionary that may be kept.
+fn accept(
+    uri: &Uri,
+    field: &UseAsDictionary,
+    policy: &CachePolicy,
+    now: HttpDate,
+) -> Option<MatchPattern> {
+    if !field.is_raw() || !policy.is_storable() || !policy.is_fresh(now) {
+        return None;
+    }
+    MatchPattern::new(field.pattern(), uri).ok()
 }
 
 #[cfg(test)]
