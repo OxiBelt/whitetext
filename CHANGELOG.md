@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the structure of media type names in `media_type` (RFC
+  6838, RFC 6839): `MediaType::suffix`, `subtype_base` and `syntax` for
+  structured syntax suffixes such as `+json`, `+xml` and `+cbor`
+  (`Syntax`), `tree` for the registration tree (`Tree`),
+  `has_restricted_names` and `is_restricted_name` for the names that can be
+  registered, and `is_composite`.
 - `whitetext`: with `h1` and the `cookie` feature, `client::CookieJar` and
   `client::Builder::cookie_jar`: the client stores the cookies of its
   responses (interim responses other than 101 and cache answers

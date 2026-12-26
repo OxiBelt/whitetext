@@ -216,6 +216,15 @@ obsoletes RFC 6265, RFC 2965 and RFC 2109
 | Cookies in the client | RFC 6265bis: `client::CookieJar` and `Builder::cookie_jar` store and send cookies over HTTP/1.1, `h2c` and WebSocket handshakes; servers use the sans-I/O `SetCookie` and `request_cookies` | Done |
 | Legacy cookies | RFC 2965 (`Set-Cookie2`, `Cookie2`) and RFC 2109 are obsolete: not supported | Done |
 
+## MIME and multipart
+
+MIME entities, multipart bodies and forms
+([MIME and multipart](Architecture.md#mime-and-multipart)):
+
+| Step | Scope | Status |
+|---|---|---|
+| Media type names | RFC 6838 and RFC 6839: structured syntax suffixes, registration trees, restricted names (`media_type`) | Done |
+
 ## HTTP/3
 
 HTTP/3 runs over QUIC. It will be implemented once the project's own QUIC
