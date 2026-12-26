@@ -157,6 +157,17 @@
 //! | `webdav-search` | `whitetext::webdav_search` | `SEARCH` with `DAV:basicsearch` (RFC 5323) |
 //! | `webdav-versioning` | `whitetext::webdav_versioning` | Versioning (RFC 3253) |
 //!
+//! The content codings are features as well, off by default. Any of them
+//! adds `whitetext::compression` (`whitetext-compression`), with decoders,
+//! encoders and the choice of a response's coding, without I/O:
+//!
+//! | Feature | Coding | Specification |
+//! |---|---|---|
+//! | `gzip` | `gzip` | RFC 1952 |
+//! | `deflate` | `deflate` | RFC 1950, RFC 1951 |
+//! | `brotli` | `br` | RFC 7932 |
+//! | `zstd` | `zstd` | RFC 8878, RFC 9659 |
+//!
 //! The `security` feature adds the HTTP security mechanisms of
 //! `whitetext-security` as `whitetext::security`, with the cryptography
 //! provider of the `rustcrypto` feature (on by default). Each mechanism is
@@ -233,6 +244,15 @@ pub use body::{Body, BodySender, Frame};
 pub use error::{Error, ErrorKind};
 #[doc(inline)]
 pub use whitetext_core::*;
+
+#[cfg(any(
+    feature = "gzip",
+    feature = "deflate",
+    feature = "brotli",
+    feature = "zstd"
+))]
+#[doc(inline)]
+pub use whitetext_compression as compression;
 
 #[cfg(feature = "h1")]
 #[doc(inline)]

@@ -103,6 +103,13 @@ cargo clippy -p whitetext-h2 --all-targets --no-default-features --locked -- -D 
 cargo clippy -p whitetext --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1 --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h2 --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features std --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features gzip --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features deflate --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features brotli --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features zstd --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features gzip --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features security --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,basic --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,bearer --locked -- -D warnings

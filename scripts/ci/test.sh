@@ -48,6 +48,11 @@ run -p whitetext --no-default-features --features h1,digest-auth,rustcrypto --lo
 run -p whitetext --no-default-features --features h1,scram,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,mutual,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked
+run -p whitetext-compression --no-default-features --locked
+run -p whitetext-compression --no-default-features --features gzip --locked
+run -p whitetext-compression --no-default-features --features deflate --locked
+run -p whitetext-compression --no-default-features --features brotli --locked
+run -p whitetext-compression --no-default-features --features zstd --locked
 run -p whitetext-security --no-default-features --locked
 run -p whitetext-security --no-default-features --features basic --locked
 run -p whitetext-security --no-default-features --features bearer --locked

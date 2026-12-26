@@ -18,6 +18,7 @@ which layers are implemented.
 | Crate | Level | Contents | Published |
 |---|---|---|---|
 | `whitetext-core` | shared | Methods, status codes, versions, header fields, target URI components, request and response heads, field value syntax, dates, media types, entity tags (RFC 9110), URI references, resolution, normalization and percent-encoding (RFC 3986), data encodings (RFC 4648), and by feature authentication (`auth`), HTTP caching (`cache`), conditional requests (`conditional`), content negotiation (`negotiation`), range requests (`range`) and redirects (`redirect`); optional field syntaxes by feature ([Header fields](#header-fields)); `no_std` with `alloc` | yes |
+| `whitetext-compression` | shared | The HTTP content codings `gzip`, `deflate`, `br` and `zstd` over the codecs of `titanium-press`: decoding, encoding and the negotiation of a response's coding ([Content codings](#content-codings-whitetext-compression)); `no_std` with `alloc` | yes |
 | `whitetext-h1` | low | HTTP/1.1 message syntax, body framing, persistent connections, `Upgrade` (RFC 9112) | yes |
 | `whitetext-h2` | low | HTTP/2 framing, HPACK, streams, flow control, settings (RFC 9113, RFC 7541) | yes |
 | `whitetext-ws` | low | The WebSocket Protocol (RFC 6455): opening handshake over HTTP/1.1 and HTTP/2 (RFC 8441), framing, the connection state machine, `ws` and `wss` URIs with their well-known URIs (RFC 8307); `no_std` with `alloc` | yes |
@@ -37,7 +38,8 @@ depends on `whitetext-core` once it has items. No protocol crate depends on
 another, and the shared types do not depend on any protocol.
 Of the workspace crates, `whitetext-security` depends on `whitetext-core`
 only; it is re-exported as `whitetext::security` by the `security`
-feature. Dependencies
+feature. So does `whitetext-compression`, re-exported as
+`whitetext::compression` by the features of its codings. Dependencies
 are declared when the first item that uses them lands (Cargo warns about
 unused ones).
 
@@ -816,6 +818,46 @@ feature of the same name, off by default and passed through by
 | `resumable-upload` | draft-ietf-httpbis-resumable-upload-16 (interop version 11) | `resumable_upload` in `whitetext-core` (enables `sf` and `problem-details`): `StatusCode::UPLOAD_RESUMPTION_SUPPORTED` (104, always available); `Upload-Offset`, `Upload-Complete`, `Upload-Length` and `Upload-Draft-Interop-Version` read as Items (other values ignored) and written; `Limits` of `Upload-Limit`, refused whole on an invalid member or combined range, `min-size=0` for `OPTIONS` without limits (§5.2), limit checks and changes (§5.3); `application/partial-upload`; the problem types of §14; `server::Upload` (creation, 104 interim responses, offset retrieval, append checks, deactivation past the length or `max-size`, cancellation, supersession of the transfer in progress, §10) and `client::ClientUpload` (request fields, interim and final response checks, next step with the heuristics of §11) | `server::ResumableUploads` (with `h1`): upload resources in memory at unguessable URIs (`getrandom`), 104 announcements and progress, the representation handed to the wrapped service once complete, `Upload-Limit` on `OPTIONS`, transfers ended with the resource's lifetime, completed uploads kept without data until it ends, 503 for a partial creation without room; `Client::upload`: optimistic or careful creation, resumption with the heuristics of §11, cancellation when giving up | In progress |
 | `no-vary-search` | draft-ietf-httpbis-no-vary-search-11 | `no_vary_search` in `whitetext-core` (enables `sf`): `VariationConfig` obtained from a response (anything unexpected gives the default config, §5), built by origins (`ignoring`, `only`, `ignoring_key_order`) and written in its conventional form with names percent-encoded so that "parse a key" gives them back; `equivalent` compares normalized URIs (§6: also user information) and their queries parsed as WHATWG `application/x-www-form-urlencoded` (U+FFFD for invalid UTF-8, stable sort by UTF-16 code units); `simplified_query` gives a cache an index key (§7) | `client::MemoryCache` (the feature enables `cache`): a stored response with a non-default config also serves requests for equivalent URIs with the same request content; the most recently received match wins; a new response replaces the stored ones its request matched; unsafe requests also invalidate equivalent responses (§7 allows it) | Done |
 | `pre-denied` | draft-ietf-httpbis-pre-denied-01 | `pre_denied` in `whitetext-core`: `StatusCode::PURPOSE_DECLINED` (419, always available), the `Sec-Purpose` field of WHATWG Fetch (an Item whose value is a Token, with parameters such as `prerender`), the 419 head with `Cache-Control: no-store`, which parties may send it | `server::DeclinePurpose` answers requests whose purpose a callback refuses (`DeclinePurpose::prefetch`: every prefetch) with 419, no content and `no-store`, before the service; the client discards the content of 419 responses | Done |
+
+## Content codings (`whitetext-compression`)
+
+`whitetext-compression` holds the HTTP content codings (RFC 9110 §8.4.1)
+without I/O. The formats themselves are those of `titanium-press`, the
+project's compression library; the crate wraps them, so that no type of
+`titanium-press` is part of the API. Each coding is a feature, which the
+`whitetext` crate passes through (off by default there); any of them adds
+`whitetext::compression`.
+
+| Feature | Coding | Specification |
+|---|---|---|
+| `gzip` | `gzip`, and `x-gzip` when read | RFC 1952: one or more members, each checked against its CRC-32 and length |
+| `deflate` | `deflate` | RFC 1950 around RFC 1951, checked against its Adler-32. `DecodeOptions::raw_deflate` also reads the bare RFC 1951 data that some servers send (RFC 9110 §8.4.1.2); off by default |
+| `brotli` | `br` | RFC 7932: windows of at most 16 MiB, no large-window extension |
+| `zstd` | `zstd` | RFC 8878, as updated by RFC 9659: a frame whose window is over 8 MB is refused, and the encoder's levels stop at 19, the last one without a larger window |
+
+- **Decoding.** A `Decoder` is one streaming state machine for all of a
+  message's `Content-Encoding`, at most three codings (`MAX_CODINGS`). It
+  writes into the caller's buffer, so what it holds is bounded by the
+  window of the format and 16 KiB between two codings, whatever the
+  content claims. A few bytes can still stand for gigabytes:
+  `DecodeOptions::max_output` ends such content with an error. Every split
+  of the input gives the same result, and content that stops early, has
+  data after its end or fails a checksum is an error.
+- **Encoding.** An `Encoder` takes content in pieces; `flush` makes what it
+  was given decodable at once, for content that is produced over time.
+  Without a level, the codings use one that suits content compressed for
+  each response (6 for `gzip` and `deflate`, 5 for `br`, 3 for `zstd`).
+- **Negotiation.** `negotiate::ResponsePolicy` chooses the coding with the
+  highest weight in the request's `Accept-Encoding`, the server's order
+  deciding between equal ones, for content of a compressible media type
+  and a minimum length. It leaves alone partial and already encoded
+  content, `Cache-Control: no-transform` and content with a digest of its
+  encoded bytes. It adds `Accept-Encoding` to `Vary` also when the
+  response stays as it is, and turns a strong `ETag` into a weak one. A
+  request without `Accept-Encoding` gets no coding, although it allows
+  any: such clients are often unable to decode.
+
+The `compress` coding (LZW) is not supported.
 
 ## Security (`whitetext-security`)
 

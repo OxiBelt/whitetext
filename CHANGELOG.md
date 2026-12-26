@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- New crate `whitetext-compression`, which `whitetext` adds as
+  `whitetext::compression` with the features `gzip`, `deflate`, `brotli`
+  and `zstd`: the HTTP content codings without I/O, over the codecs of
+  `titanium-press` 0.1. `Decoder` decodes one coding or all of a
+  `Content-Encoding`, with a limit on the decoded size, and refuses `zstd`
+  windows over 8 MB (RFC 9659); `Encoder` encodes and flushes;
+  `negotiate::ResponsePolicy` chooses a response's coding from
+  `Accept-Encoding` and updates its fields.
 - The MSRV is Rust 1.101.0 (was 1.100.0), which the TLS library browntls
   0.1 requires.
 - `whitetext`: with `h1` and the `cookie` feature, `client::CookieJar` and

@@ -8,6 +8,7 @@
 | HTTP/2 | `whitetext-h2`: RFC 9113 and RFC 7541, `h2` and `h2c` | `h2c` done, in the Docker end-to-end matrix; `h2` waits for browntls |
 | Security mechanisms | `whitetext-security`: HTTP authentication, message signatures, digests, encrypted content coding | In progress |
 | Header fields | Optional field syntaxes of `whitetext-core`: Structured Fields, links, content disposition, origins and related RFCs | In progress |
+| Content codings | `whitetext-compression`: `gzip`, `deflate`, `br` and `zstd` over `titanium-press`, compression dictionaries (RFC 9842) | In progress |
 | High-level API | `whitetext`: client and server over the low-level layers | In progress (HTTP/1.1 and `h2c` over TCP) |
 | HTTP extensions | RFC 8441, RFC 9218, RFC 7838, RFC 8336 as cargo features | In progress |
 | Caching extensions | RFC 8246, RFC 5861, RFC 9211, RFC 9213, RFC 9875 on the RFC 9111 cache; RFC 8673, RFC 7089 | In progress |
@@ -72,6 +73,18 @@ then in the high-level API
 | Digest Fields | RFC 9530 | Done |
 | Message Signatures | RFC 9421 | Done |
 | High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM and Mutual authenticators and server wrappers done; the Docker end-to-end matrix runs all five, `Basic` with nginx and httpd and `Digest` with httpd too | In progress |
+
+## Content codings
+
+The content codings live in `whitetext-compression`
+([Architecture](Architecture.md#content-codings-whitetext-compression)):
+
+| Step | Scope | Status |
+|---|---|---|
+| Codings | `gzip` (RFC 1952), `deflate` (RFC 1950, RFC 1951), `br` (RFC 7932), `zstd` (RFC 8878, RFC 9659), sans-I/O | Done |
+| Negotiation | `Accept-Encoding`, `Content-Encoding`, `Vary` and `ETag` (RFC 9110), sans-I/O | Done |
+| High-level API | Decoding in the client, encoding and decoding in the server | Planned |
+| Dictionaries | RFC 9842: negotiation and decoding of `dcz`. Encoding `dcz` and the `dcb` coding wait for `titanium-press`, which has no Zstandard encoder with a dictionary and no shared Brotli | Planned |
 
 ## Header fields
 

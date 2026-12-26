@@ -44,6 +44,10 @@ server (`server::RequireBasic`, `server::RequireBearer`,
 `server::RequireDigest`, `server::RequireScram`,
 `server::RequireMutual`).
 
+The features `gzip`, `deflate`, `brotli` and `zstd` add the content codings
+of `whitetext-compression` as `whitetext::compression`: decoders, encoders
+and the choice of a response's coding, without I/O.
+
 See the [project README](https://github.com/OxiBelt/whitetext#readme).
 
 On x86-64, the x86-64-v3 CPU level is required (AVX2, BMI2 and FMA, among
