@@ -781,6 +781,7 @@ said about forms.
 | `media_type` | none | RFC 9110 §8.3.1, RFC 6838, RFC 6839 | `MediaType` with its parameters; the structured syntax suffix (`suffix`, `syntax`: `+json`, `+xml`, `+cbor` and the others that RFCs registered), the registration tree, the names that can be registered, composite types | Done |
 | `mime` | `mime` | RFC 2045, RFC 2046 §5.2 | `Entity`: media type, transfer encoding, `Content-ID` and `Content-Description` of a body part, with the defaults; header sections; fields with RFC 822 comments; streaming `quoted-printable` and `base64`; `message`: `message/rfc822`, the reassembly of `message/partial`, the description in `message/external-body`, which nothing fetches | Done |
 | `multipart` | `multipart` | RFC 2046 §5.1 | `Parser`: a body in pieces of any size to header sections and data, without holding the data; `Writer`; `Boundary`, shared with `range`; `Subtype` with the default media types, `best_alternative` | Sans-I/O done |
+| `form_data` | `form-data` | RFC 7578 | `Parser`: a form in pieces of any size to `FieldHead`s and decoded content, files in `multipart/mixed` values included; `Form`: a form in memory with `_charset_`; enables `multipart` and `content-disposition` | Sans-I/O done |
 
 A suffix says which syntax content claims to have and nothing about its
 meaning, so nothing in the library picks a security decision by suffix.
@@ -807,6 +808,18 @@ ignored. Bodies nest by giving a part's data to another parser, whose depth
 the caller bounds. A body without parts (only the closing delimiter), which
 the grammar excludes and browsers send for empty forms, is accepted and
 written.
+
+`form_data` writes what RFC 7578 and browsers agree on: names in UTF-8
+without `filename*`, `"` and control characters percent-encoded so that no
+name can end its value or line, no transfer encoding, and one part for each
+file. It reads more: transfer encodings (§4.7), several files in a
+`multipart/mixed` value (§4.3, can be turned off), and `filename*` when there
+is no `filename`, so that the content of a file is not taken for text. A part
+without a `name`, or with a repeated `Content-Disposition`, `name` or
+`filename`, is an error. In quoted values only `\"` and `\\` are escapes,
+since browsers do not escape backslashes. File names are given as sent, with
+`safe_filename` for the reduced form and `decoded_filename` for the
+percent-encoding of §2, which cannot be told from a literal `%`.
 
 ## Caching extensions
 

@@ -228,6 +228,8 @@ cookie = ["whitetext-core/cookie"]
 mime = ["whitetext-core/mime"]
 # Multipart bodies (RFC 2046): `whitetext::multipart`.
 multipart = ["mime", "whitetext-core/multipart"]
+# Forms in `multipart/form-data` (RFC 7578): `whitetext::form_data`.
+form-data = ["multipart", "content-disposition", "whitetext-core/form-data"]
 
 # HTTP security mechanisms (authentication schemes, message signatures,
 # digests, encrypted content coding): `whitetext::security`

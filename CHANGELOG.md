@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `form-data` feature (passed on by `whitetext`),
+  `form_data`: forms in `multipart/form-data` (RFC 7578) with a streaming
+  `Parser`, `FieldHead` for the names, file names and types of the fields,
+  and `Form`, a form in memory to send or receive. Several files in a
+  `multipart/mixed` value (RFC 2388) and transfer encodings are read, and
+  not written. `content_disposition::sanitize_filename` is what
+  `ContentDisposition::safe_filename` does, for any name.
 - `whitetext-core`: the `multipart` feature (passed on by `whitetext`),
   `multipart`: `multipart` bodies (RFC 2046 §5.1) with a streaming `Parser`
   within `Limits`, a `Writer`, and the subtypes with their default media
