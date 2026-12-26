@@ -21,7 +21,7 @@ The foundation milestone sets up the repository only and implements no
 library functionality:
 
 - the Cargo workspace, crate layout and lint policy;
-- Rust 1.100.0 as the MSRV, pinned in `rust-toolchain.toml`;
+- Rust 1.101.0 as the MSRV, pinned in `rust-toolchain.toml`;
 - CI: lint, MSRV check, a unit test matrix over toolchains and hosts,
   packaging and dependency policy;
 - the Docker end-to-end matrix, whose whitetext scenarios are pending until
