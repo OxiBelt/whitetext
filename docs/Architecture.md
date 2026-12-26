@@ -779,9 +779,20 @@ said about forms.
 | Part | Feature | Specification | Contents | Status |
 |---|---|---|---|---|
 | `media_type` | none | RFC 9110 §8.3.1, RFC 6838, RFC 6839 | `MediaType` with its parameters; the structured syntax suffix (`suffix`, `syntax`: `+json`, `+xml`, `+cbor` and the others that RFCs registered), the registration tree, the names that can be registered, composite types | Done |
+| `mime` | `mime` | RFC 2045 | `Entity`: media type, transfer encoding, `Content-ID` and `Content-Description` of a body part, with the defaults; header sections; fields with RFC 822 comments; streaming `quoted-printable` and `base64` | Done |
 
 A suffix says which syntax content claims to have and nothing about its
 meaning, so nothing in the library picks a security decision by suffix.
+
+`mime` accepts what RFC 2045 asks receivers to accept (comments, folded
+lines, characters outside the `base64` alphabet, white space at the end of
+`quoted-printable` lines) and refuses what recipients read differently: a
+repeated `Content-Type` or `Content-Transfer-Encoding`, an encoded
+`multipart` or `message`, bare CR and LF, white space before the colon of a
+field, data after `base64` padding, and escapes that are not hexadecimal.
+Content in an unknown transfer encoding is `application/octet-stream`
+(§6.4). The extensions of RFC 2231 and RFC 2047 are not supported: RFC 7578
+rules out the former in forms, and RFC 8187 replaces both in HTTP fields.
 
 ## Caching extensions
 

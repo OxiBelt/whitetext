@@ -224,6 +224,7 @@ MIME entities, multipart bodies and forms
 | Step | Scope | Status |
 |---|---|---|
 | Media type names | RFC 6838 and RFC 6839: structured syntax suffixes, registration trees, restricted names (`media_type`) | Done |
+| MIME entities | RFC 2045: header fields of body parts, `quoted-printable` and `base64` (`mime`, sans-I/O) | Done |
 
 ## HTTP/3
 

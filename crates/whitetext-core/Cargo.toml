@@ -176,6 +176,9 @@ pre-denied = ["sf"]
 # itself obsoleting RFC 2965 and RFC 2109): `whitetext_core::cookie`, the
 # `Set-Cookie` and `Cookie` fields and a user agent's cookie store.
 cookie = []
+# MIME entities (RFC 2045): `whitetext_core::mime`, the header fields of body
+# parts and the content transfer encodings.
+mime = []
 
 [[test]]
 name = "sf_suite"

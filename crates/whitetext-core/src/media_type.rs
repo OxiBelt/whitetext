@@ -155,6 +155,24 @@ impl MediaType {
         self.params.truncate(len);
     }
 
+    /// The media type of a constant such as [`Self::TEXT_PLAIN`].
+    #[cfg(feature = "mime")]
+    pub(crate) fn known(essence: &'static str) -> Self {
+        Self {
+            essence: String::from(essence),
+            slash: essence.find('/').unwrap_or(essence.len()),
+            params: Parameters::default(),
+        }
+    }
+
+    /// This media type with `params` in place of its parameters, which must
+    /// have tokens as names and values that a quoted string can carry.
+    #[cfg(feature = "mime")]
+    pub(crate) fn with_parameters(mut self, params: Parameters<'static>) -> Self {
+        self.params = params;
+        self
+    }
+
     /// The value of the first parameter named `name`.
     pub fn param(&self, name: &str) -> Option<&ParamValue<'static>> {
         self.params.get(name)
