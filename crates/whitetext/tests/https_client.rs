@@ -319,6 +319,27 @@ async fn failed_attempts_are_shared() {
     assert!(served.load(Ordering::SeqCst) >= 1);
 }
 
+/// Requests that give up before the handshake is done leave it to later
+/// ones, over either protocol.
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn attempts_serve_later_requests() {
+    for alpn in ["h2", "http/1.1"] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let client = builder().build();
+        let request = client.request(post(port, ""));
+        let wait = Duration::from_millis(50);
+        assert!(tokio::time::timeout(wait, request).await.is_err());
+        let accepted = serve_on(listener, Pki::new().server_config(), &[alpn]);
+        // The handshake ends with nobody waiting.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let response = client.request(post(port, "x")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    }
+}
+
 /// Without a time limit of the client's, an attempt that hangs ends with
 /// the last request that waited for it.
 #[tokio::test]
@@ -544,9 +565,11 @@ async fn early_responses_survive_a_closed_connection() {
     })
     .await;
     let client = builder().build();
-    for _ in 0..40 {
-        let response = client.request(post(port, vec![b'x'; 8 << 20])).await;
-        assert_eq!(response.unwrap().status().as_u16(), 413);
+    for size in [300_000, 8 << 20] {
+        for _ in 0..30 {
+            let response = client.request(post(port, vec![b'x'; size])).await;
+            assert_eq!(response.unwrap().status().as_u16(), 413);
+        }
     }
 }
 

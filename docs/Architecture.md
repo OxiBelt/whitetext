@@ -571,7 +571,8 @@ In the client:
   handshake tells whether they can share the connection (RFC 9113 §9.1); if
   the server selects HTTP/1.1, the first takes it and the others open their
   own. The attempt runs in a task of its own, so that a request that gives up
-  does not end it for the others; it ends with the last request that waits.
+  does not end it for the others. Without a connect timeout, it ends with the
+  last request that waits.
 - `connect_timeout` covers the TCP connection and the handshake. An `h2`
   connection with prohibited TLS parameters fails with
   `TlsError::InadequateSecurity`.

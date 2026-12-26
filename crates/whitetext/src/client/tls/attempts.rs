@@ -19,8 +19,7 @@ use crate::tls::ApplicationProtocol;
 /// Opening one for HTTP/2 and sending on it count separately.
 const TRIES: usize = 6;
 
-/// The connection attempts in progress, one per host. The requests that
-/// wait for an attempt keep it.
+/// The connection attempts in progress, one per host.
 #[derive(Debug, Default)]
 pub(super) struct Attempts {
     active: Mutex<HashMap<Key, Weak<Attempt>>>,
@@ -38,6 +37,17 @@ struct Attempt {
     done: watch::Receiver<Option<Ended>>,
     /// The HTTP/1.1 connection it opened, for the first that takes it.
     spare: Mutex<Option<Pooled>>,
+    /// Where that connection goes if no request takes it.
+    client: Weak<Inner>,
+    key: Key,
+}
+
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        if let Some(pooled) = self.spare().take() {
+            Slot::new(Weak::clone(&self.client), self.key.clone()).put(pooled);
+        }
+    }
 }
 
 /// How an attempt ended.
@@ -56,13 +66,6 @@ struct Active {
     inner: Arc<Inner>,
     key: Key,
     attempt: Weak<Attempt>,
-}
-
-impl Active {
-    /// Leaves a connection that no request waits for any more in the pool.
-    fn keep(&self, pooled: Pooled) {
-        Slot::new(Arc::downgrade(&self.inner), self.key.clone()).put(pooled);
-    }
 }
 
 impl Drop for Active {
@@ -216,7 +219,7 @@ impl Client {
     /// The attempt in progress to connect to `key`, or a new one; `None`
     /// when the host has an HTTP/2 connection by now. It runs in a task of
     /// its own, so that it goes on for the others when the request that
-    /// started it is dropped, and ends when no request waits for it.
+    /// started it is dropped.
     fn attempt(&self, key: &Key) -> Result<Option<Arc<Attempt>>, Error> {
         let Some(tls) = &self.inner.tls else {
             return Err(ErrorKind::UnsupportedScheme.into());
@@ -233,6 +236,8 @@ impl Client {
         let attempt = Arc::new(Attempt {
             done,
             spare: Mutex::new(None),
+            client: Arc::downgrade(&self.inner),
+            key: key.clone(),
         });
         active.insert(key.clone(), Arc::downgrade(&attempt));
         drop(active);
@@ -241,6 +246,10 @@ impl Client {
             key: key.clone(),
             attempt: Arc::downgrade(&attempt),
         };
+        // Within the connect timeout, an attempt goes on without requests,
+        // for later ones; else it ends with the last one that waits.
+        let timeout = self.inner.config.connect_timeout;
+        let kept = timeout.map(|_| Arc::clone(&attempt));
         tokio::spawn(async move {
             let opened = tokio::select! {
                 opened = task.inner.open(&task.key) => opened,
@@ -249,9 +258,8 @@ impl Client {
             let ended = match opened {
                 Ok(None) => Ended::Http2,
                 Ok(Some(pooled)) => {
-                    match task.attempt.upgrade() {
-                        Some(attempt) => *attempt.spare() = Some(pooled),
-                        None => task.keep(pooled),
+                    if let Some(attempt) = task.attempt.upgrade() {
+                        *attempt.spare() = Some(pooled);
                     }
                     Ended::Http1
                 }
@@ -261,6 +269,7 @@ impl Client {
             // left: the HTTP/2 connection.
             drop(task);
             let _ = tx.send(Some(ended));
+            drop(kept);
         });
         Ok(Some(attempt))
     }

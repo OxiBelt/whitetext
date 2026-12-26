@@ -184,10 +184,11 @@ async fn drive(
         Ok(true) => slot.put(exchange.pooled),
         Ok(false) => {}
         Err(error) => {
-            // Without an answer, what failed first tells more.
+            // Without an answer, a connection that broke while writing
+            // tells more than its end.
             let first = exchange.out.failed.take();
             exchange.fail(match first {
-                Some(first) if exchange.head_tx.is_some() => first.into(),
+                Some(first) if exchange.head_tx.is_some() && is_stale(&error) => first.into(),
                 _ => error,
             });
         }
@@ -472,5 +473,62 @@ impl Exchange {
         } else if let Some(sender) = self.response_body.take() {
             sender.fail(error);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use whitetext_core::{RequestHead, Uri};
+
+    use super::*;
+    use crate::client::Client;
+
+    /// Runs a request on a connection that takes no output, whose server
+    /// sends `answer` a little later.
+    async fn unwritable(answer: &'static [u8]) -> Result<Response<Body>, Error> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut io = TcpStream::connect(addr).await.unwrap();
+        io.shutdown().await.unwrap();
+        let (mut server, _) = listener.accept().await.unwrap();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            server.write_all(answer).await.unwrap();
+            server.shutdown().await.unwrap();
+            let _ = server.read(&mut [0; 16]).await;
+        });
+        let client = Client::new();
+        let key = crate::client::Key {
+            secure: false,
+            host: addr.ip().to_string(),
+            port: addr.port(),
+        };
+        let uri = Uri::from_bytes(format!("http://{addr}/").as_bytes()).unwrap();
+        let mut head = RequestHead::from_uri(Method::POST, uri);
+        let body = Body::from("content");
+        client.prepare(&mut head, &body).unwrap();
+        run(
+            client.inner.pooled(Stream::Tcp(io)),
+            Request::new(head, body),
+            client.pool_slot(&key),
+            None,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn responses_are_read_after_a_write_error() {
+        let answer = b"HTTP/1.1 413 Too Large\r\nContent-Length: 2\r\n\r\nno";
+        let response = unwritable(answer).await.unwrap();
+        assert_eq!(response.status().as_u16(), 413);
+        assert_eq!(response.body.collect().await.unwrap(), b"no");
+        // Without a response the write error is reported, and an invalid
+        // one is an error of its own.
+        let error = unwritable(b"").await.unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::Io(_)), "{error}");
+        let error = unwritable(b"nonsense\r\n\r\n").await.unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::Http1(_)), "{error}");
     }
 }
