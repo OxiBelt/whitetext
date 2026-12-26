@@ -150,6 +150,9 @@ impl FieldHead {
     /// and line breaks as `%0D` and `%0A`, but do not encode `%` itself, so
     /// what `%22` stands for is not certain;
     /// [`decoded_filename`](Self::decoded_filename) decodes it.
+    ///
+    /// Some clients send another name along with it, the
+    /// [`extended_filename`](Self::extended_filename): check both.
     pub fn filename(&self) -> Option<&str> {
         core::str::from_utf8(self.filename.as_deref()?).ok()
     }
@@ -187,7 +190,8 @@ impl FieldHead {
     /// left.
     ///
     /// The result can still be the name of an existing file, or a special
-    /// name on the platform.
+    /// name on the platform. It says nothing about an
+    /// [`extended_filename`](Self::extended_filename).
     pub fn safe_filename(&self) -> Option<String> {
         sanitize_filename(self.filename()?)
     }
