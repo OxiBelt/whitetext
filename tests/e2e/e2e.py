@@ -19,8 +19,8 @@ Two kinds of plain scenario exist:
 The scenarios of HTTP semantics and caching (conditional requests, ranges,
 redirects, negotiation, HTTP/1.0 and the client cache) run after them;
 `semantics.py` defines their checks, and the cookie scenarios
-(`cookies.py`) follow them. The authentication scenarios
-(`security.py`) run next. Scenarios of HTTP extensions (WebDAV
+(`cookies.py`) and those of forms and `multipart` bodies (`forms.py`)
+follow them. The authentication scenarios (`security.py`) run next. Scenarios of HTTP extensions (WebDAV
 and Early Hints) run the same way as the plain ones, for the HTTP protocols
 whitetext has; `extensions.py` defines their requests and checks. The
 proxy and tunnel scenarios (Forwarded, Proxy-Status, CDN-Loop, well-known
@@ -59,6 +59,7 @@ from pathlib import Path
 import cookies
 import drafts
 import extensions
+import forms
 import proxy
 import security
 import semantics
@@ -967,6 +968,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
             failures += cookies.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += forms.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )

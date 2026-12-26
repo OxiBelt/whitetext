@@ -48,6 +48,9 @@
 //!   ([`auth`]);
 //! - `cookie-client <protocol> <base>` and
 //!   `cookie-server <protocol> <port>`: cookies ([`cookies`]);
+//! - `form-client <protocol> <base> <whitetext | httpd | nginx>` and
+//!   `form-server <protocol> <port>`: forms and `multipart` bodies
+//!   ([`forms`]);
 //! - `drafts-client <protocol> <base> <all | upload>` and
 //!   `drafts-server <protocol> <port>`: resumable uploads,
 //!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
@@ -64,6 +67,7 @@ mod auth;
 mod cookies;
 mod drafts;
 mod fields;
+mod forms;
 mod hints;
 mod proxy;
 mod semantics;
@@ -121,6 +125,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      auth-server <protocol> <port> <host> | \
                      cookie-client <protocol> <base> | \
                      cookie-server <protocol> <port> | \
+                     form-client <protocol> <base> <whitetext | httpd | nginx> | \
+                     form-server <protocol> <port> | \
                      drafts-client <protocol> <base> <all | upload> | \
                      drafts-server <protocol> <port>>";
 
@@ -248,6 +254,16 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        ["form-client", protocol, base, server] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(forms::client(protocol, base, server))),
+            Err(code) => code,
+        },
+        ["form-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(forms::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
         ["drafts-client", protocol, base, set] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(drafts::client(*protocol == H2C, base, set))),
             Err(code) => code,
@@ -286,7 +302,7 @@ fn check_protocol(protocol: &str) -> Result<(), ExitCode> {
     }
 }
 
-/// The proxy and cookie scenarios run over `http/1.1` and `h2c` only.
+/// The proxy, cookie and form scenarios run over `http/1.1` and `h2c` only.
 fn check_proxy_protocol(protocol: &str) -> Result<(), ExitCode> {
     check_protocol(protocol)?;
     if protocol == WS || protocol == WS_H2C {
