@@ -1,0 +1,218 @@
+//! `https`: connections over TLS, on which ALPN selects HTTP/2 or
+//! HTTP/1.1.
+//!
+//! A request goes to the host's HTTP/2 connection if there is one, then to
+//! an idle HTTP/1.1 connection, and otherwise opens a connection. Which
+//! protocol the server speaks is only known once the handshake is done, so
+//! requests that need a new connection to the same host at the same time
+//! wait for one attempt together: with HTTP/2 they share its connection
+//! (RFC 9113 §9.1), and with HTTP/1.1 one of them takes it and the others
+//! open their own.
+
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Waker};
+
+use browntls::ClientConfig;
+use browntls::pki_types::ServerName;
+use browntls::tokio::TlsConnector;
+use browntls::tokio::client::TlsStream;
+use tokio::io::AsyncWrite;
+use tokio::net::TcpStream;
+use whitetext_core::{Authority, RequestHead, Response};
+
+use super::pool::{Key, Pooled};
+use super::stream::Stream;
+use super::{Builder, Client, Config, Inner, OnInformational};
+use crate::body::Body;
+use crate::error::{Error, ErrorKind};
+use crate::tls::{ApplicationProtocol, ServerIdentity, TlsInfo};
+
+#[cfg(feature = "h2")]
+mod attempts;
+
+impl Builder {
+    /// Supports `https` with the TLS configuration `config`, which decides
+    /// what certificates are trusted: nothing is by default, since browntls
+    /// loads no certificates by itself. Without this, a request for `https`
+    /// fails with [`ErrorKind::UnsupportedScheme`].
+    ///
+    /// A connection carries HTTP/2 or HTTP/1.1, as the server selects by
+    /// ALPN ([`https_http2`](Self::https_http2)), and the server's
+    /// certificate must be valid for the host of the request (RFC 9110
+    /// §4.3.4). The client sets the ALPN protocols of `config` itself, and
+    /// turns early data (0-RTT) off, which can be replayed, and client
+    /// authentication after the handshake, which HTTP/2 forbids (RFC 9113
+    /// §9.2.3).
+    pub fn tls(mut self, config: ClientConfig) -> Self {
+        self.config.tls = Some(Arc::new(config));
+        self
+    }
+
+    /// Whether `https` connections offer HTTP/2 (`h2`) next to HTTP/1.1
+    /// (default on). Requests to a host whose server selects it share one
+    /// connection, and requests refused unprocessed are sent again, as
+    /// [`http2_prior_knowledge`](Self::http2_prior_knowledge) describes;
+    /// that setting is for `http` only.
+    #[cfg(feature = "h2")]
+    pub fn https_http2(mut self, enabled: bool) -> Self {
+        let current = self.config.https_http2.take();
+        self.config.https_http2 =
+            enabled.then(|| current.unwrap_or_else(|| http2_config(Default::default())));
+        self
+    }
+
+    /// The HTTP/2 settings and limits of `https` connections, and offers
+    /// HTTP/2 on them. `Config::initial_origin` is cleared: the client uses
+    /// a connection for its own origin only (RFC 8336 lets it do more).
+    #[cfg(feature = "h2")]
+    pub fn https_http2_config(mut self, config: whitetext_h2::Config) -> Self {
+        self.config.https_http2 = Some(http2_config(config));
+        self
+    }
+}
+
+/// `config` for HTTP/2 over TLS. The client sends each connection only the
+/// requests for its own origin, so it does not track origin sets (RFC 8336).
+#[cfg(feature = "h2")]
+#[cfg_attr(not(feature = "origin-frame"), allow(unused_mut))]
+pub(super) fn http2_config(mut config: whitetext_h2::Config) -> whitetext_h2::Config {
+    #[cfg(feature = "origin-frame")]
+    {
+        config.initial_origin = None;
+    }
+    config
+}
+
+/// The TLS settings of a client, made of the configuration given.
+#[derive(Debug)]
+pub(super) struct Tls {
+    connector: TlsConnector,
+    /// The connection attempts in progress.
+    #[cfg(feature = "h2")]
+    attempts: attempts::Attempts,
+}
+
+impl Tls {
+    /// Those of `config`, if it has a TLS configuration, with what HTTP
+    /// needs: the ALPN protocols, no early data (RFC 8470), and no client
+    /// authentication after the handshake, which HTTP/2 forbids (RFC 9113
+    /// §9.2.3).
+    pub(super) fn new(config: &Config) -> Option<Self> {
+        let mut tls = ClientConfig::clone(config.tls.as_ref()?);
+        #[cfg(feature = "h2")]
+        let http2 = config.https_http2.is_some();
+        #[cfg(not(feature = "h2"))]
+        let http2 = false;
+        tls.alpn_protocols = ApplicationProtocol::PREFERENCE
+            .into_iter()
+            .filter(|p| http2 || *p != ApplicationProtocol::Http2)
+            .map(|p| p.id().to_vec())
+            .collect();
+        tls.enable_early_data = false;
+        tls.enable_post_handshake_auth = false;
+        Some(Self {
+            connector: TlsConnector::from(Arc::new(tls)),
+            #[cfg(feature = "h2")]
+            attempts: attempts::Attempts::default(),
+        })
+    }
+}
+
+/// A TLS stream after its handshake, which closes with an alert.
+#[derive(Debug)]
+pub(super) struct TlsIo {
+    stream: TlsStream<TcpStream>,
+    info: Arc<TlsInfo>,
+}
+
+impl TlsIo {
+    pub(super) fn info(&self) -> &Arc<TlsInfo> {
+        &self.info
+    }
+
+    pub(super) fn stream(&mut self) -> &mut TlsStream<TcpStream> {
+        &mut self.stream
+    }
+}
+
+impl Drop for TlsIo {
+    /// A client sends a closure alert before it closes a connection (RFC
+    /// 9112 §9.8), as far as the transport takes it at once: connections
+    /// are dropped where nothing can wait.
+    fn drop(&mut self) {
+        let mut cx = Context::from_waker(Waker::noop());
+        let _ = Pin::new(&mut self.stream).poll_shutdown(&mut cx);
+    }
+}
+
+/// The name that the certificate of the server at `key` must be valid for.
+fn server_name(key: &Key) -> Result<ServerName<'static>, Error> {
+    let invalid = || Error::new(ErrorKind::InvalidUri);
+    let host = if key.host.contains(':') {
+        format!("[{}]", key.host)
+    } else {
+        key.host.clone()
+    };
+    let authority = Authority::from_bytes(host.as_bytes()).map_err(|_| invalid())?;
+    match ServerIdentity::of(&authority).map_err(|_| invalid())? {
+        ServerIdentity::Dns(name) => ServerName::try_from(name).map_err(|_| invalid()),
+        ServerIdentity::Ip(ip) => Ok(ServerName::IpAddress(ip.into())),
+    }
+}
+
+impl Inner {
+    /// Opens a TLS connection to `key`, within the connect timeout.
+    async fn connect_tls(&self, key: &Key) -> Result<Box<TlsIo>, Error> {
+        let Some(tls) = &self.tls else {
+            return Err(ErrorKind::UnsupportedScheme.into());
+        };
+        // Before anything goes to the network.
+        let name = server_name(key)?;
+        let asked = match &name {
+            ServerName::DnsName(name) => Some(name.as_ref().to_owned()),
+            _ => None,
+        };
+        let connect = async {
+            let tcp = TcpStream::connect((key.host.as_str(), key.port)).await?;
+            let _ = tcp.set_nodelay(true);
+            tls.connector.connect(name, tcp).await
+        };
+        let stream = match self.config.connect_timeout {
+            Some(timeout) => tokio::time::timeout(timeout, connect)
+                .await
+                .map_err(|_| ErrorKind::Timeout)??,
+            None => connect.await?,
+        };
+        let info = Arc::new(TlsInfo::of_client(stream.get_ref().1, asked)?);
+        Ok(Box::new(TlsIo { stream, info }))
+    }
+}
+
+impl Client {
+    /// Sends a prepared `https` request to the server.
+    pub(super) async fn dispatch_tls(
+        &self,
+        key: &Key,
+        head: RequestHead,
+        body: Body,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
+        #[cfg(feature = "h2")]
+        if self.inner.config.https_http2.is_some() {
+            return self
+                .dispatch_negotiated(key, head, body, on_informational)
+                .await;
+        }
+        self.dispatch_http1(key, head, body, on_informational).await
+    }
+
+    /// Opens a TLS connection for HTTP/1.1 where HTTP/2 is not offered.
+    pub(super) async fn connect_tls(&self, key: &Key) -> Result<Pooled, Error> {
+        let io = self.inner.connect_tls(key).await?;
+        if io.info.protocol() != ApplicationProtocol::Http11 {
+            return Err(crate::tls::TlsError::UnsupportedProtocol.into());
+        }
+        Ok(self.inner.pooled(Stream::Tls(io)))
+    }
+}

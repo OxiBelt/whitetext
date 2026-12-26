@@ -51,8 +51,9 @@ mod client_errors {
     /// The proxy error type (RFC 9209 §2.3) that best describes `error`, a
     /// failure of the client while forwarding a request: refused, reset and
     /// timed-out connections, unreachable addresses, failed name lookups,
-    /// responses that break HTTP/1.1 or HTTP/2, too large heads or bodies,
-    /// and incomplete responses. Anything else is `proxy_internal_error`.
+    /// failed TLS connections, responses that break HTTP/1.1 or HTTP/2, too
+    /// large heads or bodies, and incomplete responses. Anything else is
+    /// `proxy_internal_error`.
     pub fn error_type(error: &Error) -> ErrorType {
         match error.kind() {
             ErrorKind::Io(io) => io_error_type(io),
@@ -72,6 +73,8 @@ mod client_errors {
             }
             #[cfg(feature = "h2")]
             ErrorKind::Http2(_) | ErrorKind::Http2Stream(_) => ErrorType::HttpProtocolError,
+            #[cfg(feature = "tls")]
+            ErrorKind::Tls(error) => tls_error_type(error),
             ErrorKind::Timeout => ErrorType::ConnectionTimeout,
             ErrorKind::ConnectionClosed => ErrorType::ConnectionTerminated,
             ErrorKind::BodyIncomplete => ErrorType::HttpResponseIncomplete,
@@ -80,6 +83,21 @@ mod client_errors {
                 ErrorType::ProxyConfigurationError
             }
             _ => ErrorType::ProxyInternalError,
+        }
+    }
+
+    #[cfg(feature = "tls")]
+    fn tls_error_type(error: &crate::tls::TlsError) -> ErrorType {
+        use crate::tls::TlsError;
+        use browntls::Error;
+        match error {
+            TlsError::Library(Error::AlertReceived(_)) => ErrorType::TlsAlertReceived,
+            TlsError::Library(
+                Error::InvalidCertificate(_)
+                | Error::NoCertificatesPresented
+                | Error::InvalidCertRevocationList(_),
+            ) => ErrorType::TlsCertificateError,
+            _ => ErrorType::TlsProtocolError,
         }
     }
 
@@ -184,6 +202,26 @@ mod client_errors {
                 (ErrorKind::InvalidUri, ErrorType::ProxyConfigurationError),
             ] {
                 assert_eq!(error_type(&Error::new(kind)), expected);
+            }
+        }
+
+        #[cfg(feature = "tls")]
+        #[test]
+        fn tls_errors() {
+            use browntls::{AlertDescription, CertificateError, Error as Tls};
+            for (error, expected) in [
+                (
+                    Tls::AlertReceived(AlertDescription::HandshakeFailure),
+                    ErrorType::TlsAlertReceived,
+                ),
+                (
+                    Tls::InvalidCertificate(CertificateError::Expired),
+                    ErrorType::TlsCertificateError,
+                ),
+                (Tls::DecryptError, ErrorType::TlsProtocolError),
+            ] {
+                let error = Error::from(io::Error::other(error));
+                assert_eq!(error_type(&error), expected);
             }
         }
 

@@ -9,8 +9,8 @@ types and the high-level API on Tokio: `client::Client`, with a pool of
 persistent connections, `server::Server`, which answers requests with a
 `server::Service`, and `Body`, in memory or streamed. The high-level API
 speaks HTTP/1.1 and HTTP/2 over cleartext (`h2c`; the client with prior
-knowledge) over TCP, and the server both over TLS with the `tls` feature
-(`server::Builder::tls`, with browntls); the client's HTTPS is in progress.
+knowledge) over TCP, and both over TLS with the `tls` feature
+(`server::Builder::tls` and `client::Builder::tls`, with browntls).
 
 ```rust
 let client = whitetext::client::Client::new();

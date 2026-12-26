@@ -37,7 +37,7 @@ pub struct Body {
     /// Where an HTTP/1.1 server connection goes once this body's response
     /// switched protocols.
     upgrade: Option<Claim>,
-    /// On a request body the server made: the TLS connection the request
+    /// On a body that a connection made: the TLS connection the message
     /// came on (`tls::TlsInfo`).
     #[cfg(feature = "tls")]
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
@@ -162,10 +162,14 @@ impl Body {
         self.informational.as_ref()
     }
 
-    /// Takes over what the server noted on `from`, the body of the same
-    /// request that this one replaces: where interim responses go, and the
-    /// TLS connection.
-    #[cfg(any(feature = "unencoded-digest", feature = "resumable-upload"))]
+    /// Takes over what was noted on `from`, the body of the same message
+    /// that this one replaces: where interim responses go, and the TLS
+    /// connection.
+    #[cfg(any(
+        feature = "cache",
+        feature = "unencoded-digest",
+        feature = "resumable-upload"
+    ))]
     #[cfg_attr(
         not(any(feature = "h1", feature = "unencoded-digest")),
         allow(dead_code)
@@ -176,14 +180,14 @@ impl Body {
         self.tls.clone_from(&from.tls);
     }
 
-    /// Notes the TLS connection that this request came on.
+    /// Notes the TLS connection that this message came on.
     #[cfg(all(feature = "h1", feature = "tls"))]
     pub(crate) fn set_tls(&mut self, tls: Arc<crate::tls::TlsInfo>) {
         self.tls = Some(tls);
     }
 
-    /// The TLS connection that this request came on, on a request body the
-    /// server made.
+    /// The TLS connection that this message came on, on a body that a
+    /// connection made.
     #[cfg(feature = "tls")]
     pub(crate) fn tls(&self) -> Option<&crate::tls::TlsInfo> {
         self.tls.as_deref()

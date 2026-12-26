@@ -3,8 +3,8 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use whitetext_core::capsule::{check_response, header_value};
 use whitetext_core::{
-    HeaderMap, HeaderName, HeaderValue, Method, Protocol, RequestHead, ResponseHead, StatusCode,
-    field,
+    HeaderMap, HeaderName, HeaderValue, Method, Protocol, RequestHead, ResponseHead, Scheme,
+    StatusCode, field,
 };
 use whitetext_h1::conn::ClientEvent;
 
@@ -61,6 +61,10 @@ impl Client {
         mut head: RequestHead,
         protocol: &str,
     ) -> Result<(Transport, ResponseHead), Error> {
+        // Not over TLS yet, whatever `Builder::tls` says.
+        if head.scheme == Some(Scheme::HTTPS) {
+            return Err(ErrorKind::UnsupportedScheme.into());
+        }
         let token = Protocol::from_bytes(protocol.as_bytes()).map_err(|_| ErrorKind::InvalidUri)?;
         head.headers.remove(HeaderName::CAPSULE_PROTOCOL);
         head.headers
@@ -129,7 +133,7 @@ impl Client {
             .take_upgraded()
             .ok_or(ErrorKind::ConnectionClosed)?;
         pooled.io.write_all(&upgraded.output).await?;
-        let transport = Transport::Io(Box::new(pooled.io), upgraded.input);
+        let transport = Transport::Io(pooled.io.into_io(), upgraded.input);
         Ok((transport, response))
     }
 }

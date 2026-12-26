@@ -35,8 +35,8 @@ extended-connect = ["h2", "whitetext-h2/extended-connect"]
 # order of their priorities.
 priority = ["h2", "whitetext-core/priority", "whitetext-h2/priority"]
 # The `ORIGIN` frame (RFC 8336): `whitetext::h2` gets the frame and the
-# Origin Set of a connection. They apply to `h2` only, so the `h2c` client
-# and server leave them off until TLS support.
+# Origin Set of a connection. They apply to `h2` only; the high-level client
+# uses a connection for one origin and leaves them off.
 origin-frame = ["h2", "whitetext-h2/origin-frame"]
 # The WebSocket Protocol (RFC 6455): `whitetext::ws` (`whitetext-ws`), and
 # with `h1` `whitetext::websocket`, WebSocket connections of the client
@@ -223,9 +223,9 @@ pre-denied = ["sf", "whitetext-core/pre-denied"]
 # fields and a user agent's cookie store, and with `h1` `client::CookieJar`
 # for `client::Builder::cookie_jar`.
 cookie = ["whitetext-core/cookie"]
-# HTTP over TLS with browntls: `whitetext::tls`, and with `h1` the server's
-# HTTPS (`server::Builder::tls`), with HTTP/2 over TLS (`h2`) chosen by ALPN
-# when `h2` is on. TLS 1.3; `tls12` adds TLS 1.2, which the TLS
+# HTTP over TLS with browntls: `whitetext::tls`, and with `h1` HTTPS in
+# the server and the client (`Builder::tls` of each), with HTTP/2 over TLS
+# (`h2`) chosen by ALPN when `h2` is on. TLS 1.3; `tls12` adds TLS 1.2, which the TLS
 # configuration must then enable.
 tls = ["dep:browntls", "whitetext-core/tls", "whitetext-h2?/tls"]
 tls12 = ["tls", "browntls/tls12"]

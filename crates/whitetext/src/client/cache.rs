@@ -62,7 +62,7 @@ const OWN_PRECONDITIONS: [HeaderName; 6] = [
 /// immutable` (RFC 8246) answers a reload (a request `max-age`, such as
 /// `max-age=0`) from the cache; a force reload (request `no-cache`) still
 /// revalidates it. As RFC 8246 §3 asks, this holds for `https` targets
-/// and, since whitetext has no TLS yet, for `http` ones only once
+/// and for `http` ones only once
 /// [`CacheOptions::immutable_over_http`] allows them in
 /// [`with_options`](Self::with_options), and only for content whose end
 /// was known (not read until the connection closed).
@@ -724,6 +724,7 @@ fn store(
     });
     let (head, mut body) = response.into_parts();
     let (mut tx, mut out) = Body::channel(4);
+    out.inherit(&body);
     if let Some(length) = body.length() {
         out = out.with_length(length);
     }
