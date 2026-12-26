@@ -13,7 +13,7 @@ applications depend on, `whitetext`, and the unpublished end-to-end peer
 
 ## Rust toolchain and MSRV
 
-The MSRV is Rust 1.100.0. It appears in two places that must stay equal:
+The MSRV is Rust 1.101.0. It appears in two places that must stay equal:
 `rust-version` in the workspace `Cargo.toml` (inherited by every crate) and
 `channel` in `rust-toolchain.toml`, which pins the toolchain of local builds
 to the MSRV. Raising the MSRV is a deliberate change: update both in the same
