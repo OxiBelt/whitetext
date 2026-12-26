@@ -170,6 +170,10 @@ impl Client {
         &self,
         key: &pool::Key,
     ) -> Result<(pool::Pooled, Connecting), Error> {
+        // What this opens is cleartext.
+        if key.secure {
+            return Err(ErrorKind::UnsupportedScheme.into());
+        }
         let timeout = self.inner.config.connect_timeout;
         let addrs = limited(
             timeout,

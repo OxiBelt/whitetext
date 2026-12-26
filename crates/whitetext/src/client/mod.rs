@@ -312,7 +312,8 @@ impl Builder {
     }
 
     /// How long connecting may take, with the TLS handshake for `https`
-    /// (default 10 s; `None` for no limit).
+    /// (default 10 s; `None` for no limit). Without a limit, a connection
+    /// attempt that hangs lasts as long as a request waits for it.
     /// For a WebSocket over HTTP/1.1, which resolves the host itself to
     /// open one connection at a time to each address (RFC 6455 §4.1), it
     /// bounds resolving and each address's attempt separately.
@@ -686,7 +687,9 @@ impl Client {
         #[cfg(feature = "pre-denied")]
         let response = response.map(|mut response| {
             if whitetext_core::pre_denied::discards_content(response.status()) {
-                response.body = Body::empty();
+                let mut empty = Body::empty();
+                empty.inherit(&response.body);
+                response.body = empty;
             }
             response
         });

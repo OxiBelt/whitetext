@@ -44,11 +44,15 @@ async fn echo(request: Request<Body>) -> Response<Body> {
 }
 
 /// A server that offers `alpn`, and how many connections it accepted.
-async fn start(mut config: ServerConfig, alpn: &[&str]) -> (u16, Arc<AtomicUsize>) {
-    config.alpn_protocols = alpn.iter().map(|p| p.as_bytes().to_vec()).collect();
-    let acceptor = TlsAcceptor::from(Arc::new(config));
+async fn start(config: ServerConfig, alpn: &[&str]) -> (u16, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
+    (port, serve_on(listener, config, alpn))
+}
+
+fn serve_on(listener: TcpListener, mut config: ServerConfig, alpn: &[&str]) -> Arc<AtomicUsize> {
+    config.alpn_protocols = alpn.iter().map(|p| p.as_bytes().to_vec()).collect();
+    let acceptor = TlsAcceptor::from(Arc::new(config));
     let accepted = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&accepted);
     tokio::spawn(async move {
@@ -65,7 +69,7 @@ async fn start(mut config: ServerConfig, alpn: &[&str]) -> (u16, Arc<AtomicUsize
             });
         }
     });
-    (port, accepted)
+    accepted
 }
 
 /// A TLS server that hands each connection to `script`.
@@ -307,12 +311,89 @@ async fn failed_attempts_are_shared() {
     for result in [first, second] {
         assert!(matches!(result.unwrap_err().kind(), ErrorKind::Timeout));
     }
-    drop(listener);
-    let error = client.request(post(port, "")).await.unwrap_err();
-    assert!(matches!(
-        error.kind(),
-        ErrorKind::Io(_) | ErrorKind::Timeout
-    ));
+    // The server recovers, and so does the client.
+    let config = Pki::new().server_config();
+    let served = serve_on(listener, config, &["h2", "http/1.1"]);
+    let response = client.request(post(port, "x")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(served.load(Ordering::SeqCst) >= 1);
+}
+
+/// Without a time limit of the client's, an attempt that hangs ends with
+/// the last request that waited for it.
+#[tokio::test]
+async fn abandoned_attempts_end() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let client = builder().connect_timeout(None).build();
+    let waiting = || {
+        let request = client.request(post(port, ""));
+        tokio::time::timeout(Duration::from_millis(100), request)
+    };
+    let (first, second) = tokio::join!(waiting(), waiting());
+    assert!(first.is_err() && second.is_err());
+    // It closed its connection.
+    let (mut tcp, _) = listener.accept().await.unwrap();
+    let closed = tokio::time::timeout(LIMIT, tcp.read_to_end(&mut Vec::new())).await;
+    closed.unwrap().unwrap();
+    serve_on(listener, Pki::new().server_config(), &["h2", "http/1.1"]);
+    let response = client.request(post(port, "x"));
+    let response = tokio::time::timeout(LIMIT, response).await.unwrap();
+    assert_eq!(response.unwrap().status(), StatusCode::OK);
+}
+
+/// A client may be used from more than one runtime: the attempt that
+/// another one started may stop with it. Only attempts that may lead to
+/// HTTP/2 are shared.
+#[cfg(feature = "h2")]
+#[test]
+fn attempts_of_other_runtimes() {
+    let runtime = || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    };
+    let (server, first, second) = (runtime(), runtime(), runtime());
+    let (port, listener) = server.block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        (listener.local_addr().unwrap().port(), listener)
+    });
+    let client = builder()
+        .connect_timeout(Some(Duration::from_millis(500)))
+        .build();
+    // Polled once, which starts the attempt, and then left alone.
+    let mut parked = Box::pin(client.request(post(port, "")));
+    first.block_on(async {
+        let wait = Duration::from_millis(50);
+        assert!(tokio::time::timeout(wait, &mut parked).await.is_err());
+    });
+    let config = Pki::new().server_config();
+    server.block_on(async { serve_on(listener, config, &["h2", "http/1.1"]) });
+    std::thread::spawn(move || server.block_on(std::future::pending::<()>()));
+    let error = second.block_on(client.request(post(port, "")));
+    assert!(matches!(error.unwrap_err().kind(), ErrorKind::Timeout));
+    let response = second.block_on(client.request(post(port, "x")));
+    assert_eq!(response.unwrap().status(), StatusCode::OK);
+
+    // Dropped with its runtime, it is replaced while a request waits.
+    let client = builder().build();
+    let mut parked = Box::pin(client.request(post(port, "")));
+    first.block_on(async {
+        std::future::poll_fn(|cx| {
+            let _ = parked.as_mut().poll(cx);
+            std::task::Poll::Ready(())
+        })
+        .await;
+    });
+    let request = client.request(post(port, "x"));
+    let dropping = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        drop(first);
+    });
+    let response = second.block_on(async { tokio::time::timeout(LIMIT, request).await });
+    assert_eq!(response.unwrap().unwrap().status(), StatusCode::OK);
+    dropping.join().unwrap();
 }
 
 /// The request that started an attempt may go away without ending it for
@@ -322,10 +403,12 @@ async fn attempts_outlive_the_request_that_started_them() {
     let (port, accepted) = start(Pki::new().server_config(), &["h2", "http/1.1"]).await;
     let client = builder().build();
     let first = client.request(post(port, "first"));
-    let given_up = tokio::time::timeout(Duration::from_millis(1), first).await;
-    let response = client.request(post(port, "second")).await.unwrap();
-    assert_eq!(response.body.collect().await.unwrap(), b"second");
-    drop(given_up);
+    let (_, response) = tokio::join!(
+        tokio::time::timeout(Duration::from_millis(1), first),
+        client.request(post(port, "second"))
+    );
+    let body = response.unwrap().body.collect().await;
+    assert_eq!(body.unwrap(), b"second");
     if cfg!(feature = "h2") {
         assert_eq!(accepted.load(Ordering::SeqCst), 1);
     }
@@ -387,26 +470,83 @@ async fn truncated_responses() {
     }
 }
 
-/// An idle connection that the server closed is replaced for a request
-/// that may be sent twice.
+/// An idle connection that the server closed is replaced, once and by a
+/// new one, for a request that may be sent twice.
 #[tokio::test]
 async fn stale_connections_are_replaced() {
-    let port = scripted("http/1.1", |mut io| async move {
-        read_head(&mut io).await;
-        let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
-        io.write_all(answer).await.unwrap();
-        io.flush().await.unwrap();
-        // Closes only after the next request came.
-        read_head(&mut io).await;
-        io.shutdown().await.unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&requests);
+    let port = scripted("http/1.1", move |mut io| {
+        let counter = Arc::clone(&counter);
+        async move {
+            read_head(&mut io).await;
+            counter.fetch_add(1, Ordering::SeqCst);
+            // Lets requests that start together use connections of their
+            // own.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+            io.write_all(answer).await.unwrap();
+            io.flush().await.unwrap();
+            // Closes only after the next request came.
+            read_head(&mut io).await;
+            counter.fetch_add(1, Ordering::SeqCst);
+            io.shutdown().await.unwrap();
+        }
     })
     .await;
     let client = builder().build();
     let uri = format!("https://localhost:{port}/");
-    for _ in 0..3 {
+    let get = || async {
         let response = client.get(&uri).await.unwrap();
         assert_eq!(response.body.collect().await.unwrap(), b"ok");
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    tokio::join!(get(), get());
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
+    // Two idle connections: one fails, and a new one gets the request.
+    get().await;
+    assert_eq!(requests.load(Ordering::SeqCst), 4);
+    // `POST` is not sent again: the server may have acted on it.
+    client.request(post(port, "")).await.unwrap_err();
+    assert_eq!(requests.load(Ordering::SeqCst), 5);
+}
+
+/// Only the high-level requests use TLS so far; nothing else may send an
+/// `https` target in cleartext.
+#[cfg(all(feature = "ws", feature = "capsule"))]
+#[tokio::test]
+async fn tunnels_refuse_https() {
+    let client = builder().build();
+    for uri in ["https://localhost:1/", "wss://localhost:1/"] {
+        let error = client.websocket(uri).await.unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::UnsupportedScheme));
+    }
+    let head = post(1, "").head;
+    let config = whitetext::capsule::Config::default();
+    let error = client.open_tunnel(head, "connect-udp", config).await;
+    assert!(matches!(
+        error.unwrap_err().kind(),
+        ErrorKind::UnsupportedScheme
+    ));
+}
+
+/// A server that answers and closes while the request is still being sent
+/// is heard. Other systems drop what arrived before a reset.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn early_responses_survive_a_closed_connection() {
+    let port = scripted("http/1.1", |mut io| async move {
+        read_head(&mut io).await;
+        let answer = b"HTTP/1.1 413 Content Too Large\r\nConnection: close\r\n\
+                       Content-Length: 0\r\n\r\n";
+        io.write_all(answer).await.unwrap();
+        io.shutdown().await.unwrap();
+    })
+    .await;
+    let client = builder().build();
+    for _ in 0..40 {
+        let response = client.request(post(port, vec![b'x'; 8 << 20])).await;
+        assert_eq!(response.unwrap().status().as_u16(), 413);
     }
 }
 
@@ -523,4 +663,64 @@ async fn alternatives_of_https_origins() {
     client.get(&uri).await.unwrap();
     let uri = Uri::from_bytes(uri.as_bytes()).unwrap();
     assert_eq!(client.alternatives(&uri).len(), 1);
+}
+
+/// Responses without content of their own came over TLS too.
+#[cfg(feature = "pre-denied")]
+#[tokio::test]
+async fn emptied_responses_keep_the_connection() {
+    let port = scripted("http/1.1", |mut io| async move {
+        read_head(&mut io).await;
+        let answer = b"HTTP/1.1 419 Declined\r\nContent-Length: 2\r\n\r\nno";
+        io.write_all(answer).await.unwrap();
+        io.flush().await.unwrap();
+        let _ = io.read(&mut [0; 16]).await;
+    })
+    .await;
+    let response = builder().build().request(post(port, "")).await.unwrap();
+    assert!(TlsInfo::for_response(&response).is_some());
+    assert!(response.body.collect().await.unwrap().is_empty());
+}
+
+/// A request that an HTTP/2 server refused unprocessed is sent again (RFC
+/// 9113 §8.7).
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn refused_streams_are_sent_again() {
+    use whitetext::h2::frame::ErrorCode;
+    use whitetext::h2::{Config, Connection, Event};
+
+    let port = scripted("h2", |mut io| async move {
+        let mut conn = Connection::server(Config::default());
+        let mut refused = false;
+        let mut buf = [0; 4096];
+        loop {
+            while let Some(event) = conn.poll_event() {
+                let Event::Request { stream_id, .. } = event else {
+                    continue;
+                };
+                if refused {
+                    let head = ResponseHead::new(StatusCode::OK);
+                    conn.send_response(stream_id, &head, true).unwrap();
+                } else {
+                    refused = true;
+                    conn.reset_stream(stream_id, ErrorCode::REFUSED_STREAM)
+                        .unwrap();
+                }
+            }
+            let output = conn.pending_transmit().to_vec();
+            io.write_all(&output).await.unwrap();
+            io.flush().await.unwrap();
+            conn.consume_transmit(output.len());
+            match io.read(&mut buf).await {
+                Ok(n) if n > 0 => {
+                    let _ = conn.recv(&buf[..n]);
+                }
+                _ => return,
+            }
+        }
+    })
+    .await;
+    let response = builder().build().request(post(port, "x")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
 }

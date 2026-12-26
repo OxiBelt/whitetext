@@ -167,8 +167,9 @@ impl Body {
     /// connection.
     #[cfg(any(
         feature = "cache",
-        feature = "unencoded-digest",
-        feature = "resumable-upload"
+        feature = "pre-denied",
+        feature = "resumable-upload",
+        feature = "unencoded-digest"
     ))]
     #[cfg_attr(
         not(any(feature = "h1", feature = "unencoded-digest")),

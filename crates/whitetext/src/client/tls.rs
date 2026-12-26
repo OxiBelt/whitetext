@@ -170,7 +170,9 @@ impl Inner {
         // Before anything goes to the network.
         let name = server_name(key)?;
         let asked = match &name {
-            ServerName::DnsName(name) => Some(name.as_ref().to_owned()),
+            ServerName::DnsName(name) if tls.connector.config().enable_sni => {
+                Some(name.as_ref().to_owned())
+            }
             _ => None,
         };
         let connect = async {
@@ -214,5 +216,44 @@ impl Client {
             return Err(crate::tls::TlsError::UnsupportedProtocol.into());
         }
         Ok(self.inner.pooled(Stream::Tls(io)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsafe_settings_are_turned_off() {
+        let mut given = ClientConfig::builder()
+            .with_root_certificates(Arc::new(browntls::RootCertStore::empty()))
+            .with_no_client_auth();
+        given.enable_early_data = true;
+        given.enable_post_handshake_auth = true;
+        given.alpn_protocols = vec![b"other".to_vec()];
+        let client = Client::builder().tls(given).build();
+        let config = client.inner.tls.as_ref().unwrap().connector.config();
+        assert!(!config.enable_early_data);
+        assert!(!config.enable_post_handshake_auth);
+        assert_eq!(config.alpn_protocols.last().unwrap(), b"http/1.1");
+        let count = if cfg!(feature = "h2") { 2 } else { 1 };
+        assert_eq!(config.alpn_protocols.len(), count);
+    }
+
+    #[test]
+    fn server_names() {
+        let key = |host: &str| Key {
+            secure: true,
+            host: host.into(),
+            port: 443,
+        };
+        let dns = ServerName::try_from("example.com").unwrap();
+        assert_eq!(server_name(&key("example.com")).unwrap(), dns);
+        assert_eq!(server_name(&key("example.com.")).unwrap(), dns);
+        for ip in ["192.0.2.1", "2001:db8::1"] {
+            let name = server_name(&key(ip)).unwrap();
+            assert!(matches!(name, ServerName::IpAddress(_)), "{name:?}");
+        }
+        assert!(server_name(&key("a_b.example")).is_err());
     }
 }

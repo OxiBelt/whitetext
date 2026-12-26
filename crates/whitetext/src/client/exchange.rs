@@ -80,9 +80,22 @@ struct Output {
     /// Whether the transport may still hold what was written: a TLS stream
     /// does until it is flushed.
     needs_flush: bool,
+    /// Why writing failed. The request ends there, but the server may have
+    /// answered before it closed the connection, so reading goes on.
+    failed: Option<std::io::Error>,
+    /// Whether reading goes first the next time both are possible.
+    read_first: bool,
 }
 
 impl Output {
+    /// Gives the rest of the request up.
+    fn fail(&mut self, error: std::io::Error) {
+        self.buf.clear();
+        self.sent = 0;
+        self.needs_flush = false;
+        self.failed = Some(error);
+    }
+
     /// Whether everything was written and flushed.
     fn is_done(&self) -> bool {
         self.buf.is_empty() && !self.needs_flush
@@ -170,7 +183,14 @@ async fn drive(
     match exchange.run().await {
         Ok(true) => slot.put(exchange.pooled),
         Ok(false) => {}
-        Err(error) => exchange.fail(error),
+        Err(error) => {
+            // Without an answer, what failed first tells more.
+            let first = exchange.out.failed.take();
+            exchange.fail(match first {
+                Some(first) if exchange.head_tx.is_some() => first.into(),
+                _ => error,
+            });
+        }
     }
 }
 
@@ -179,10 +199,13 @@ impl Exchange {
     async fn run(&mut self) -> Result<bool, Error> {
         loop {
             if self.pooled.conn.has_output() {
-                self.out.push(self.pooled.conn.take_output());
+                let output = self.pooled.conn.take_output();
+                if self.out.failed.is_none() {
+                    self.out.push(output);
+                }
             }
             if self.response_done {
-                if self.request_body.is_some() {
+                if self.request_body.is_some() || self.out.failed.is_some() {
                     // The server answered before the request body was
                     // sent: the rest is not sent and the connection is
                     // not reused.
@@ -266,18 +289,18 @@ impl Exchange {
                         Ok(Framing::Empty) => Some(0),
                         _ => None,
                     };
-                    let body = if switched {
+                    let mut body = if switched {
                         // Protocol switches are not supported by the
                         // high-level client: the connection is dropped.
                         self.response_done = true;
                         self.request_body = None;
                         Body::empty()
                     } else {
-                        let (sender, mut body) = Body::channel_with_length(BODY_CHANNEL, length);
-                        self.pooled.io.mark(&mut body);
+                        let (sender, body) = Body::channel_with_length(BODY_CHANNEL, length);
                         self.response_body = Some(sender);
                         body
                     };
+                    self.pooled.io.mark(&mut body);
                     if let Some(head_tx) = self.head_tx.take() {
                         let _ = head_tx.send(Ok(Response::new(head, body)));
                     }
@@ -358,16 +381,25 @@ impl Exchange {
             tokio::select! {
                 // One transport, so one branch for both directions.
                 moved = poll_fn(|cx| {
-                    if writing && let Poll::Ready(written) = out.poll(io, cx) {
-                        return Poll::Ready(Woke::Wrote(written));
+                    // They take turns, so that neither holds up the other.
+                    let read_first = out.read_first;
+                    for read in [read_first, !read_first] {
+                        if read && reading {
+                            let mut buf = ReadBuf::new(read_buf);
+                            if let Poll::Ready(read) = Pin::new(&mut *io).poll_read(cx, &mut buf) {
+                                out.read_first = false;
+                                let read = read.map(|()| buf.filled().len());
+                                return Poll::Ready(Woke::Read(read));
+                            }
+                        } else if !read
+                            && writing
+                            && let Poll::Ready(written) = out.poll(io, cx)
+                        {
+                            out.read_first = true;
+                            return Poll::Ready(Woke::Wrote(written));
+                        }
                     }
-                    if !reading {
-                        return Poll::Pending;
-                    }
-                    let mut buf = ReadBuf::new(read_buf);
-                    Pin::new(&mut *io)
-                        .poll_read(cx, &mut buf)
-                        .map(|read| Woke::Read(read.map(|()| buf.filled().len())))
+                    Poll::Pending
                 }), if writing || reading => moved,
                 frame = async {
                     match request_body {
@@ -419,7 +451,11 @@ impl Exchange {
                 self.head_tx = None;
                 self.response_body = None;
             }
-            Woke::Wrote(written) => written?,
+            Woke::Wrote(Ok(())) => {}
+            Woke::Wrote(Err(error)) => {
+                self.request_body = None;
+                self.out.fail(error);
+            }
             Woke::Read(read) => match read? {
                 0 => self.pooled.conn.receive_eof(),
                 n => self.pooled.conn.receive(&self.read_buf[..n]),
