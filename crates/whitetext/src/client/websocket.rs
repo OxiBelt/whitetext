@@ -175,6 +175,11 @@ impl Client {
         &self,
         key: &pool::Key,
     ) -> Result<(pool::Pooled, Connecting), Error> {
+        // Before anything goes to the network.
+        #[cfg(feature = "tls")]
+        if key.secure {
+            super::tls::server_name(key)?;
+        }
         let timeout = self.inner.config.connect_timeout;
         let addrs = limited(
             timeout,

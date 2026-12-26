@@ -124,7 +124,9 @@ impl Client {
                     }
                 }
             }
-            let idle = if pool {
+            // An idle HTTP/1.1 connection says nothing of what the server
+            // selects now, and an extended CONNECT needs HTTP/2.
+            let idle = if pool && head.protocol.is_none() {
                 self.inner.pool.take(key)
             } else {
                 None
@@ -137,8 +139,7 @@ impl Client {
                     None => continue,
                 },
             };
-            // An extended CONNECT needs HTTP/2: the connection is left to
-            // other requests.
+            // The new connection is left to other requests.
             if head.protocol.is_some() {
                 self.pool_slot(key).put(pooled);
                 return Err(TlsError::UnsupportedProtocol.into());

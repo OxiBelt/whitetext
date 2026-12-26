@@ -173,7 +173,7 @@ impl Drop for TlsIo {
 }
 
 /// The name that the certificate of the server at `key` must be valid for.
-fn server_name(key: &Key) -> Result<ServerName<'static>, Error> {
+pub(super) fn server_name(key: &Key) -> Result<ServerName<'static>, Error> {
     let invalid = || Error::new(ErrorKind::InvalidUri);
     let host = if key.host.contains(':') {
         format!("[{}]", key.host)

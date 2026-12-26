@@ -31,7 +31,8 @@ use whitetext::tls::browntls::tokio::{TlsAcceptor, server::TlsStream};
 use whitetext::tls::browntls::{ClientConfig, RootCertStore};
 use whitetext::tls::{ApplicationProtocol, TlsInfo};
 use whitetext::websocket::{Accept, CloseCode, Event, Message, WebSocket};
-use whitetext::{Body, ErrorKind, Request, Response, ResponseHead, StatusCode};
+use whitetext::{Body, ErrorKind, Method, Request, RequestHead, Response, ResponseHead};
+use whitetext::{StatusCode, Uri};
 use whitetext::{connect_tcp, connect_udp};
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -116,16 +117,40 @@ where
     (port, task)
 }
 
-/// Accepts the CONNECT-TCP request on `io`.
-async fn accept_tcp(io: &mut TlsStream<TcpStream>) {
+/// Reads a request head.
+async fn read_head(io: &mut TlsStream<TcpStream>) -> String {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
         head.push(io.read_u8().await.unwrap());
     }
-    let answer = b"HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\n\
-                   Upgrade: connect-tcp\r\nCapsule-Protocol: ?1\r\n\r\n";
-    io.write_all(answer).await.unwrap();
+    String::from_utf8(head).unwrap()
+}
+
+/// Switches protocols, with these fields.
+async fn switch(io: &mut TlsStream<TcpStream>, fields: &str) {
+    let head = "HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\n";
+    let head = format!("{head}{fields}\r\n\r\n");
+    io.write_all(head.as_bytes()).await.unwrap();
     io.flush().await.unwrap();
+}
+
+/// Accepts the CONNECT-TCP request on `io`.
+async fn accept_tcp(io: &mut TlsStream<TcpStream>) {
+    read_head(io).await;
+    switch(io, "Upgrade: connect-tcp\r\nCapsule-Protocol: ?1").await;
+}
+
+/// Accepts the WebSocket handshake on `io`.
+async fn accept_websocket(io: &mut TlsStream<TcpStream>) {
+    let head = read_head(io).await;
+    let key = head
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("sec-websocket-key"))
+        .unwrap();
+    let accept = whitetext::ws::handshake::accept_key(key.1.trim().as_bytes());
+    let fields = format!("Upgrade: websocket\r\nSec-WebSocket-Accept: {accept}");
+    switch(io, &fields).await;
 }
 
 /// Reads `io` to its end.
@@ -246,6 +271,134 @@ async fn wss_handshakes_have_a_limit() {
     for result in [a, b] {
         assert!(matches!(result.unwrap_err().kind(), ErrorKind::Timeout));
     }
+}
+
+/// Handshakes to one address go one at a time (RFC 6455 §4.1), TLS
+/// included.
+#[tokio::test]
+async fn wss_handshakes_take_turns() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let client = builder()
+        .connect_timeout(Some(Duration::from_millis(500)))
+        .build();
+    let uri = format!("wss://127.0.0.1:{port}/");
+    let clients = async { tokio::join!(client.websocket(&uri), client.websocket(&uri)) };
+    let server = async {
+        let (mut one, _) = listener.accept().await.unwrap();
+        let mut sink = tokio::io::sink();
+        // The other does not even connect before the first gave up.
+        tokio::select! {
+            _ = listener.accept() => panic!("two connections at once"),
+            _ = tokio::io::copy(&mut one, &mut sink) => {}
+        }
+        listener.accept().await.unwrap()
+    };
+    let both = async { tokio::join!(clients, server) };
+    let ((a, b), _two) = tokio::time::timeout(LIMIT, both).await.unwrap();
+    assert!(a.is_err() && b.is_err());
+}
+
+/// A tunnel's connection has the limit too.
+#[tokio::test]
+async fn tunnel_handshakes_have_a_limit() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let client = builder()
+        .connect_timeout(Some(Duration::from_millis(200)))
+        .build();
+    let target = "192.0.2.1:1".parse().unwrap();
+    let template = tcp_template(port);
+    let opened = client.connect_tcp(&template, &target);
+    let error = tokio::time::timeout(LIMIT, opened).await.unwrap();
+    let error = error.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::Timeout), "{error}");
+}
+
+/// A host that no certificate can name is not even connected to.
+#[tokio::test]
+async fn hosts_without_certificates_are_not_contacted() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let uri = Uri::from_bytes(format!("https://127.1:{port}/").as_bytes()).unwrap();
+    let head = RequestHead::from_uri(Method::GET, uri);
+    let client = builder().build();
+    let opened = client.websocket_with(head.clone(), Default::default());
+    let error = opened.await.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::InvalidUri), "{error}");
+    let opened = client.open_tunnel(head, "test", Default::default());
+    let error = opened.await.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::InvalidUri), "{error}");
+    let accepted = tokio::time::timeout(Duration::from_millis(100), listener.accept());
+    assert!(accepted.await.is_err());
+}
+
+/// The HTTP/1.1 connection that cannot carry an extended CONNECT serves
+/// other requests, and does not keep later ones from HTTP/2.
+#[cfg(feature = "extended-connect")]
+#[tokio::test]
+async fn extended_connect_asks_the_server_again() {
+    let old = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = old.local_addr().unwrap();
+    let mut config = Pki::new().server_config();
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let acceptor = TlsAcceptor::from(Arc::new(config));
+    // One connection, which stays open while another server takes over.
+    let server = tokio::spawn(async move {
+        let (tcp, _) = old.accept().await.unwrap();
+        drop(old);
+        let mut io = acceptor.accept(tcp).await.unwrap();
+        read_head(&mut io).await;
+        let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+        io.write_all(answer).await.unwrap();
+        io.flush().await.unwrap();
+        io
+    });
+    let client = builder().https_extended_connect(true).build();
+    let uri = format!("wss://localhost:{}/", addr.port());
+    let error = client.websocket(&uri).await.unwrap_err();
+    let kind = error.kind();
+    assert!(
+        matches!(kind, ErrorKind::Tls(TlsError::UnsupportedProtocol)),
+        "{error}"
+    );
+    let get = format!("https://localhost:{}/", addr.port());
+    let response = client.get(&get).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.body.collect().await.unwrap(), b"");
+    let _io = server.await.unwrap();
+    let new = Server::builder()
+        .extended_connect(true)
+        .tls(Pki::new().server_config());
+    let new = new.bind(addr).await.unwrap();
+    tokio::spawn(new.serve(echo));
+    client.websocket(&uri).await.unwrap();
+}
+
+/// A redirect answers the handshake: it is not followed.
+#[cfg(all(feature = "extended-connect", feature = "redirect"))]
+#[tokio::test]
+async fn extended_connect_follows_no_redirect() {
+    let port = start(|_: Request<Body>| async {
+        let mut response = status(StatusCode::SEE_OTHER);
+        let to = whitetext::HeaderValue::from_static("https://localhost:1/");
+        let name = whitetext::HeaderName::LOCATION;
+        response.head.headers.append(name, to);
+        response
+    })
+    .await;
+    let client = builder()
+        .https_extended_connect(true)
+        .follow_redirects(5)
+        .build();
+    let target = "192.0.2.1:1".parse().unwrap();
+    let error = client.connect_tcp(&tcp_template(port), &target).await;
+    let error = error.unwrap_err();
+    assert!(
+        matches!(error.kind(), ErrorKind::TunnelRefused(head)
+            if head.status == StatusCode::SEE_OTHER),
+        "{error}"
+    );
 }
 
 /// An extended CONNECT does not fall back to HTTP/1.1.
@@ -417,4 +570,51 @@ async fn truncation_is_an_error() {
     let mut tunnel = open_tcp(&builder().build(), port, addr).await;
     let end = tokio::time::timeout(LIMIT, tunnel.recv()).await.unwrap();
     assert!(matches!(end, Some(Err(_))), "{end:?}");
+}
+
+/// Other tunnels tell the end by the closure alert alone.
+#[tokio::test]
+async fn only_the_alert_ends_a_capsule_tunnel() {
+    for alert in [true, false] {
+        let (port, _peer) = scripted(move |mut io| async move {
+            read_head(&mut io).await;
+            switch(&mut io, "Upgrade: test\r\nCapsule-Protocol: ?1").await;
+            if alert {
+                io.shutdown().await.unwrap();
+                let _ = read_to_end(&mut io).await;
+            }
+        })
+        .await;
+        let uri = format!("https://localhost:{port}/");
+        let uri = Uri::from_bytes(uri.as_bytes()).unwrap();
+        let head = RequestHead::from_uri(Method::GET, uri);
+        let client = builder().build();
+        let opened = client.open_tunnel(head, "test", Default::default()).await;
+        let (mut tunnel, _) = opened.unwrap();
+        let end = tokio::time::timeout(LIMIT, tunnel.recv()).await.unwrap();
+        assert_eq!(end.is_none(), alert, "{end:?}");
+        assert!(matches!(end, None | Some(Err(_))), "{end:?}");
+    }
+}
+
+/// A WebSocket that ends without the closing handshake says so, with or
+/// without the alert.
+#[tokio::test]
+async fn websockets_need_the_closing_handshake() {
+    for alert in [true, false] {
+        let (port, _peer) = scripted(move |mut io| async move {
+            accept_websocket(&mut io).await;
+            if alert {
+                io.shutdown().await.unwrap();
+                let _ = read_to_end(&mut io).await;
+            }
+        })
+        .await;
+        let uri = format!("wss://localhost:{port}/");
+        let mut socket = builder().build().websocket(&uri).await.unwrap();
+        let end = tokio::time::timeout(LIMIT, socket.recv()).await.unwrap();
+        let error = end.unwrap().unwrap_err();
+        let kind = error.kind();
+        assert!(matches!(kind, ErrorKind::ConnectionClosed), "{error}");
+    }
 }

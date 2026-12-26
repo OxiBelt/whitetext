@@ -5,10 +5,11 @@
 //! opening handshake:
 //!
 //! - HTTP/1.1: a `GET` with `Upgrade: websocket`, after whose 101 response
-//!   the TCP connection carries the frames;
-//! - HTTP/2 over cleartext (`h2c`) with the `extended-connect` feature: an
-//!   extended `CONNECT` with the `websocket` protocol (RFC 8441), whose
-//!   stream carries the frames in its request and response bodies.
+//!   the TCP or TLS connection carries the frames;
+//! - HTTP/2, over TLS or in cleartext (`h2c`), with the
+//!   `extended-connect` feature: an extended `CONNECT` with the `websocket`
+//!   protocol (RFC 8441), whose stream carries the frames in its request and
+//!   response bodies.
 //!
 //! The client opens connections with
 //! [`Client::websocket`](crate::client::Client::websocket) and

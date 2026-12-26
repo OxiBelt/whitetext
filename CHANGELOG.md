@@ -15,6 +15,8 @@ published crate of the workspace (docs/Maintenance.md#releases).
   WebSocket connections to `wss` URIs and the tunnels of `open_tunnel`,
   `connect_udp` and `connect_tcp` to `https` URIs run over HTTP/1.1, or
   over HTTP/2 with `https_extended_connect`.
+- `whitetext`: with `follow_redirects`, the client returns a redirect that
+  answers an extended `CONNECT` instead of following it.
 - `whitetext`: the HTTP/1.1 client returns the response of a server that
   answers and closes the connection while the request is still being sent,
   instead of the write error.

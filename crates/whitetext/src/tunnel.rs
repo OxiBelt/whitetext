@@ -4,6 +4,7 @@
 //! tunnels run over them.
 
 use std::any::Any;
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
@@ -18,6 +19,9 @@ use crate::error::{Error, ErrorKind};
 const READ_BUF: usize = 16 * 1024;
 /// The most put into one piece of an HTTP/2 tunnel's body.
 const MAX_CHUNK: usize = 16 * 1024;
+/// How long closing a transport may take, since the closure alert of a TLS
+/// stream needs a peer that reads.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A transport that a connection can be handed over in.
 pub(crate) trait Io: AsyncRead + AsyncWrite + Send + Unpin {
@@ -189,12 +193,13 @@ impl Writer {
         }
     }
 
-    /// Closes this end's direction: the TCP write side, or the stream's
-    /// with `END_STREAM`.
+    /// Closes this end's direction: the TCP write side, with a closure
+    /// alert before it over TLS, or the stream's with `END_STREAM`. Never
+    /// waits for longer than [`CLOSE_TIMEOUT`].
     pub(crate) async fn shutdown(&mut self) {
         match self {
             Self::Io(io) => {
-                let _ = io.shutdown().await;
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, io.shutdown()).await;
             }
             Self::Tcp(io) => {
                 if let Some(io) = io {
@@ -234,5 +239,54 @@ impl Writer {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    use tokio::io::ReadBuf;
+
+    use super::*;
+
+    /// A transport whose peer reads nothing more.
+    struct Stuck;
+
+    impl AsyncRead for Stuck {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    impl AsyncWrite for Stuck {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Pending
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closing_has_a_limit() {
+        let (_reader, mut writer, _) = Transport::Io(Box::new(Stuck), Vec::new()).split();
+        let limit = CLOSE_TIMEOUT * 2;
+        assert!(tokio::time::timeout(limit, writer.shutdown()).await.is_ok());
     }
 }

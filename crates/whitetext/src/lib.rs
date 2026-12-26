@@ -73,11 +73,11 @@
 //!
 //! | Feature | RFC | High-level API |
 //! |---|---|---|
-//! | `extended-connect` | RFC 8441 | `server::Builder::extended_connect`, [`RequestHead::protocol`] in the `h2c` client |
+//! | `extended-connect` | RFC 8441 | `server::Builder::extended_connect`, [`RequestHead::protocol`] in the client, `client::Builder::https_extended_connect` with `tls` |
 //! | `priority` | RFC 9218 | `whitetext::priority`; the `h2c` server sends responses in the order of their priorities |
 //! | `alt-svc` | RFC 7838 | `whitetext::alt_svc`, `server::Builder::alt_svc`, `client::Client::alternatives` |
 //! | `origin-frame` | RFC 8336 | None yet: `whitetext::h2` only, since the frame applies to `h2` over TLS |
-//! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: `ws://` in the client and the server, over `h2c` with `extended-connect` |
+//! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: WebSocket in the client and the server, `wss://` with `tls`, and over HTTP/2 with `extended-connect` |
 //!
 //! The optional field syntaxes of `whitetext-core` are features of the same
 //! name, re-exported at the root with the other shared types:
