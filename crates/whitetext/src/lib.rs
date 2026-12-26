@@ -172,6 +172,7 @@
 //! | `deflate` | `deflate` | RFC 1950, RFC 1951 |
 //! | `brotli` | `br` | RFC 7932 |
 //! | `zstd` | `zstd` | RFC 8878, RFC 9659 |
+//! | `compression-dictionary` | `dcz`, decoding only | RFC 9842 |
 //!
 //! The `security` feature adds the HTTP security mechanisms of
 //! `whitetext-security` as `whitetext::security`, with the cryptography

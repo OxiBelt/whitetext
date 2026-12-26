@@ -1,10 +1,10 @@
 //! `deflate` content that may lack the zlib format around its DEFLATE data
 //! (RFC 9110 §8.4.1.2).
 
-use titanium_press::deflate::{DecodeError, InflateOptions, Inflater, Progress, Status};
+use titanium_press::deflate::{InflateOptions, Inflater, Progress, Status};
 use titanium_press::zlib;
 
-use crate::decode::Codec;
+use crate::decode::{Codec, CodecError};
 
 /// A decoder that looks at the first two bytes to tell which one it is.
 pub(crate) enum Decoder {
@@ -22,7 +22,7 @@ impl Decoder {
     /// Goes on with the decoder of the format, after `first` and before
     /// `second`. The two are a zlib header if the method is DEFLATE, the
     /// window is one that exists and the check bits fit (RFC 1950 §2.2).
-    fn choose(options: InflateOptions, first: u8, second: u8) -> Result<Self, DecodeError> {
+    fn choose(options: InflateOptions, first: u8, second: u8) -> Result<Self, CodecError> {
         let check = u16::from_be_bytes([first, second]) % 31 == 0;
         let mut decoder = if first & 0x0f == 8 && first >> 4 <= 7 && check {
             Self::Zlib(zlib::Decoder::with_options(options))
@@ -39,7 +39,7 @@ impl Decoder {
 }
 
 impl Codec for Decoder {
-    fn decompress(&mut self, mut input: &[u8], output: &mut [u8]) -> Result<Progress, DecodeError> {
+    fn decompress(&mut self, mut input: &[u8], output: &mut [u8]) -> Result<Progress, CodecError> {
         let mut held = 0;
         if let Self::Start(options, first) = self {
             let options = *options;

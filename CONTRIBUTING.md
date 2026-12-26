@@ -109,6 +109,7 @@ cargo clippy -p whitetext-compression --all-targets --no-default-features --feat
 cargo clippy -p whitetext-compression --all-targets --no-default-features --features deflate --locked -- -D warnings
 cargo clippy -p whitetext-compression --all-targets --no-default-features --features brotli --locked -- -D warnings
 cargo clippy -p whitetext-compression --all-targets --no-default-features --features zstd --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features dictionary --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features gzip --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,gzip,zstd --locked -- -D warnings

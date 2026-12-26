@@ -50,7 +50,9 @@ and the choice of a response's coding, without I/O, and bodies that are
 decoded or encoded as they are read. With `h1`,
 `client::Builder::decompress` asks servers for encoded content and decodes
 it, `server::Compress` encodes the responses of a service and
-`server::Decompress` decodes its requests.
+`server::Decompress` decodes its requests. `compression-dictionary` adds
+the negotiation of compression dictionaries and the decoder of `dcz` (RFC
+9842).
 
 See the [project README](https://github.com/OxiBelt/whitetext#readme).
 

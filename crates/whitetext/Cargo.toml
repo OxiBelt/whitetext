@@ -238,6 +238,10 @@ deflate = ["compression", "whitetext-compression/deflate"]
 brotli = ["compression", "whitetext-compression/brotli"]
 # `zstd`: Zstandard (RFC 8878, RFC 9659).
 zstd = ["compression", "whitetext-compression/zstd"]
+# Compression Dictionary Transport (RFC 9842):
+# `whitetext::compression::dictionary`, the fields that negotiate a
+# dictionary and the decoder of `dcz`; enables `zstd` and `sf`.
+compression-dictionary = ["zstd", "sf", "whitetext-compression/dictionary"]
 
 # HTTP security mechanisms (authentication schemes, message signatures,
 # digests, encrypted content coding): `whitetext::security`

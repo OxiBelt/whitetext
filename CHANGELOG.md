@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-compression`: the `dictionary` feature
+  (`compression-dictionary` in `whitetext`), `dictionary`: Compression
+  Dictionary Transport (RFC 9842) without I/O. `UseAsDictionary` and
+  `MatchPattern` (URL Patterns without regular expressions), `offer` and
+  `Offer`, and `Decoder::with_dictionary`, which decodes `dcz`. Encoding
+  `dcz`, and the `dcb` coding, are not supported.
 - `whitetext`: `server::Compress` encodes the responses of a service in the
   content coding that the request's `Accept-Encoding` prefers, and
   `server::Decompress` decodes the content of requests, up to 64 MiB by

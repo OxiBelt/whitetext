@@ -74,17 +74,26 @@ pub enum DecodeError {
     Truncated,
     /// Data follows the end of the encoded data.
     TrailingData,
+    /// The content was compressed with another dictionary than the one that
+    /// the decoder has.
+    #[cfg(feature = "dictionary")]
+    OtherDictionary,
 }
 
 impl DecodeError {
-    fn new(coding: &'static str, error: deflate::DecodeError) -> Self {
+    fn new(coding: &'static str, error: CodecError) -> Self {
+        use deflate::DecodeError as Format;
         match error {
-            deflate::DecodeError::OutputLimit => Self::OutputLimit,
-            deflate::DecodeError::Truncated => Self::Truncated,
-            deflate::DecodeError::TrailingData => Self::TrailingData,
+            CodecError::Format(Format::OutputLimit) => Self::OutputLimit,
+            CodecError::Format(Format::Truncated) => Self::Truncated,
+            CodecError::Format(Format::TrailingData) => Self::TrailingData,
             #[cfg(feature = "zstd")]
-            deflate::DecodeError::Zstd(zstd::FormatError::WindowTooLarge) => Self::WindowTooLarge,
-            error => Self::Malformed(Malformed { coding, error }),
+            CodecError::Format(Format::Zstd(zstd::FormatError::WindowTooLarge)) => {
+                Self::WindowTooLarge
+            }
+            CodecError::Format(error) => Self::Malformed(Malformed { coding, error }),
+            #[cfg(feature = "dictionary")]
+            CodecError::Dictionary => Self::OtherDictionary,
         }
     }
 }
@@ -97,6 +106,8 @@ impl fmt::Display for DecodeError {
             Self::WindowTooLarge => "zstd content needs a window over the limit",
             Self::Truncated => "encoded content is truncated",
             Self::TrailingData => "data after the end of the encoded content",
+            #[cfg(feature = "dictionary")]
+            Self::OtherDictionary => "content needs another dictionary",
         })
     }
 }
@@ -144,6 +155,20 @@ pub enum Status {
     Continue,
 }
 
+/// Why a [`Codec`] failed.
+pub(crate) enum CodecError {
+    Format(deflate::DecodeError),
+    /// The data is for another dictionary.
+    #[cfg(feature = "dictionary")]
+    Dictionary,
+}
+
+impl From<deflate::DecodeError> for CodecError {
+    fn from(error: deflate::DecodeError) -> Self {
+        Self::Format(error)
+    }
+}
+
 /// A streaming decoder of a format. Its methods are those of
 /// `titanium_press::stream::Decode`, which only the types of that crate
 /// have.
@@ -152,7 +177,7 @@ pub(crate) trait Codec: Send + Sync {
         &mut self,
         input: &[u8],
         output: &mut [u8],
-    ) -> Result<deflate::Progress, deflate::DecodeError>;
+    ) -> Result<deflate::Progress, CodecError>;
     fn is_done(&self) -> bool;
     fn accepts_input(&self) -> bool;
 }
@@ -162,8 +187,8 @@ impl<D: stream::Decode + Send + Sync> Codec for D {
         &mut self,
         input: &[u8],
         output: &mut [u8],
-    ) -> Result<deflate::Progress, deflate::DecodeError> {
-        stream::Decode::decompress(self, input, output)
+    ) -> Result<deflate::Progress, CodecError> {
+        stream::Decode::decompress(self, input, output).map_err(CodecError::Format)
     }
 
     fn is_done(&self) -> bool {
@@ -231,13 +256,17 @@ impl Layer {
             })),
             _ => return Err(UnsupportedCoding::new(coding.name())),
         };
-        Ok(Self {
-            name: coding.name(),
+        Ok(Self::with_codec(coding.name(), codec))
+    }
+
+    fn with_codec(name: &'static str, codec: Box<dyn Codec>) -> Self {
+        Self {
+            name,
             codec,
             buffer: Vec::new(),
             taken: 0,
             filled: 0,
-        })
+        }
     }
 
     fn decompress(
@@ -288,20 +317,56 @@ impl Decoder {
         names: &[S],
         options: &DecodeOptions,
     ) -> Result<Self, UnsupportedCoding> {
+        Self::build(names, options, |_, _| None)
+    }
+
+    /// A decoder like that of [`for_codings`](Self::for_codings), which
+    /// also decodes `dcz` content (RFC 9842 §5) that was compressed with
+    /// `dictionary`. Content for another dictionary is
+    /// [`DecodeError::OtherDictionary`].
+    ///
+    /// The decoder has a copy of the dictionary, and a window of up to
+    /// [`max_window`](crate::dictionary::max_window).
+    #[cfg(feature = "dictionary")]
+    pub fn with_dictionary<S: AsRef<str>>(
+        names: &[S],
+        options: &DecodeOptions,
+        dictionary: &crate::dictionary::Dictionary,
+    ) -> Result<Self, UnsupportedCoding> {
+        use crate::dictionary::{DCZ, Decoder};
+        Self::build(names, options, |name, max_output| {
+            name.eq_ignore_ascii_case(DCZ).then(|| {
+                let codec = Decoder::new(dictionary, max_output);
+                Layer::with_codec(DCZ, Box::new(codec))
+            })
+        })
+    }
+
+    /// Makes the layers of `names`: `special` those that have no
+    /// [`ContentCoding`], given the name and the limit on the output.
+    fn build<S: AsRef<str>>(
+        names: &[S],
+        options: &DecodeOptions,
+        special: impl Fn(&str, Option<u64>) -> Option<Layer>,
+    ) -> Result<Self, UnsupportedCoding> {
         if let Some(name) = names.get(MAX_CODINGS) {
             return Err(UnsupportedCoding::new(name.as_ref().to_ascii_lowercase()));
         }
         let mut layers = Vec::with_capacity(names.len());
         for (index, name) in names.iter().enumerate().rev() {
             let name = name.as_ref();
-            let coding = ContentCoding::from_name(name)
-                .ok_or_else(|| UnsupportedCoding::new(name.to_ascii_lowercase()))?;
             // What a coding on top decodes to is encoded once more, which
             // can make it a little longer than the content.
             let max = options.max_output.map(|max| match index {
                 0 => max,
                 _ => max.saturating_add(max / 8).saturating_add(4096),
             });
+            if let Some(layer) = special(name, max) {
+                layers.push(layer);
+                continue;
+            }
+            let coding = ContentCoding::from_name(name)
+                .ok_or_else(|| UnsupportedCoding::new(name.to_ascii_lowercase()))?;
             layers.push(Layer::new(coding, max, options)?);
         }
         Ok(Self::with_layers(layers, options))
