@@ -7,10 +7,31 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use whitetext_core::alt_svc::{AltSvc, Alternative, Cache};
-use whitetext_core::{HeaderName, ResponseHead};
+use whitetext_core::alt_svc::{AltSvc, Alternative, Cache, origin};
+use whitetext_core::{HeaderName, ResponseHead, Uri};
 
+use super::Client;
 use super::pool::Key;
+
+impl Client {
+    /// The fresh alternative services that the origin of `uri` advertised
+    /// (RFC 7838), the most preferred first: from the `Alt-Svc` field of
+    /// its responses other than 421 (Misdirected Request), and over HTTP/2
+    /// from `ALTSVC` frames for it. The client does not use them; they are
+    /// there for the application to see.
+    pub fn alternatives(&self, uri: &Uri) -> Vec<Alternative> {
+        match (uri.scheme(), uri.authority()) {
+            (Some(scheme), Some(authority)) => self.inner.alt_svc.get(&origin(scheme, authority)),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Forgets the alternative services not marked `persist`, as a client
+    /// should when its network changes (RFC 7838 §2.2).
+    pub fn network_changed(&self) {
+        self.inner.alt_svc.network_changed();
+    }
+}
 
 /// The cache of a client, on a clock that starts with the client: a
 /// monotonic clock, which may stand still while the system sleeps, so
@@ -132,7 +153,7 @@ mod tests {
         let authority = whitetext_core::Authority::from_bytes(b"[::1]:8080").unwrap();
         assert_eq!(
             origin_of(&key("::1", 8080)),
-            whitetext_core::alt_svc::origin(&whitetext_core::Scheme::HTTP, &authority)
+            origin(&whitetext_core::Scheme::HTTP, &authority)
         );
     }
 

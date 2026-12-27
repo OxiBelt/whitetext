@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `client::Builder::decompress` asks servers for the content
+  codings of the build and decodes responses as they are read, and
+  `whitetext::compression` (feature `compression`, which each coding turns
+  on) decodes and encodes bodies: `decode_response`, `decode_body`,
+  `encode_request` and `encode_body`. Invalid content ends a body with
+  `ErrorKind::ContentCoding`.
 - New crate `whitetext-compression`, which `whitetext` adds as
   `whitetext::compression` with the features `gzip`, `deflate`, `brotli`
   and `zstd`: the HTTP content codings without I/O, over the codecs of

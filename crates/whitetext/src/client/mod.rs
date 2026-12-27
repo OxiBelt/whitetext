@@ -100,6 +100,8 @@ mod bhttp;
 mod cache;
 #[cfg(feature = "capsule")]
 mod capsule;
+#[cfg(feature = "compression")]
+mod compression;
 #[cfg(feature = "connect-tcp")]
 mod connect_tcp;
 #[cfg(feature = "connect-udp")]
@@ -140,6 +142,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::TcpStream;
+#[cfg(feature = "compression")]
+use whitetext_compression::DecodeOptions;
 use whitetext_core::{
     HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead, Scheme, Uri,
     Version,
@@ -267,6 +271,9 @@ struct Config {
     /// Stores the cookies of responses and adds them to requests.
     #[cfg(feature = "cookie")]
     cookie_jar: Option<CookieJar>,
+    /// Asks for encoded responses and decodes them.
+    #[cfg(feature = "compression")]
+    decompress: Option<DecodeOptions>,
 }
 
 impl Default for Config {
@@ -300,6 +307,8 @@ impl Default for Config {
             alt_svc_origins: 256,
             #[cfg(feature = "cookie")]
             cookie_jar: None,
+            #[cfg(feature = "compression")]
+            decompress: None,
         }
     }
 }
@@ -618,8 +627,20 @@ impl Client {
         self.route(request, Some(&on_informational)).await
     }
 
-    /// Sends `request`, following redirects if they are to be followed.
+    /// Sends `request` through every layer that the client has.
     async fn route(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
+        #[cfg(feature = "compression")]
+        return self.decompressed(request, on_informational).await;
+        #[cfg(not(feature = "compression"))]
+        self.redirected(request, on_informational).await
+    }
+
+    /// Sends `request`, following redirects if they are to be followed.
+    async fn redirected(
         &self,
         request: Request<Body>,
         on_informational: Option<&OnInformational>,
@@ -682,7 +703,10 @@ impl Client {
         #[cfg(feature = "cookie")]
         let cookie_target = self.cookie_target(&head);
         let key = self.prepare(&mut head, &body)?;
-        let response = self.dispatch(&key, head, body, on_informational).await;
+        // Boxed, since this is most of the state of a request, which the
+        // futures of all layers above, and the caller's, would hold inline.
+        let exchange = Box::pin(self.dispatch(&key, head, body, on_informational));
+        let response = exchange.await;
         #[cfg(feature = "cookie")]
         if let Ok(response) = &response {
             self.store_cookies(cookie_target.as_ref(), &response.head);
@@ -706,29 +730,6 @@ impl Client {
                 .record_response(&alt_svc::origin_of(&key), &response.head);
         }
         response
-    }
-
-    /// The fresh alternative services that the origin of `uri` advertised
-    /// (RFC 7838), the most preferred first: from the `Alt-Svc` field of
-    /// its responses other than 421 (Misdirected Request), and over HTTP/2
-    /// from `ALTSVC` frames for it. The client does not use them; they are
-    /// there for the application to see.
-    #[cfg(feature = "alt-svc")]
-    pub fn alternatives(&self, uri: &Uri) -> Vec<whitetext_core::alt_svc::Alternative> {
-        match (uri.scheme(), uri.authority()) {
-            (Some(scheme), Some(authority)) => self
-                .inner
-                .alt_svc
-                .get(&whitetext_core::alt_svc::origin(scheme, authority)),
-            _ => Vec::new(),
-        }
-    }
-
-    /// Forgets the alternative services not marked `persist`, as a client
-    /// should when its network changes (RFC 7838 §2.2).
-    #[cfg(feature = "alt-svc")]
-    pub fn network_changed(&self) {
-        self.inner.alt_svc.network_changed();
     }
 
     /// Sends a prepared request to the server.
@@ -939,8 +940,21 @@ impl Inner {
     }
 }
 
-#[cfg(all(test, feature = "origin-frame"))]
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
+    /// Applications hold this future inline, often several at once.
+    #[test]
+    fn the_future_of_a_request_is_small() {
+        let client = super::Client::new();
+        let uri = super::Uri::from_bytes(b"http://a/").unwrap();
+        let head = super::RequestHead::from_uri(super::Method::GET, uri);
+        let request = super::Request::new(head, super::Body::empty());
+        let size = size_of_val(&client.request(request));
+        assert!(size <= 8 << 10, "{size} bytes");
+    }
+
+    #[cfg(feature = "origin-frame")]
     #[test]
     fn h2c_ignores_origin_frames() {
         let mut config = whitetext_h2::Config::default();

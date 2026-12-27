@@ -58,10 +58,22 @@ enum Inner {
     Full(Option<Arc<Vec<u8>>>),
     Channel {
         rx: mpsc::Receiver<Result<Frame, Error>>,
-        finished: Arc<AtomicBool>,
-        /// Signals the sender once, at the first read.
-        demand: Option<Arc<Notify>>,
+        shared: Arc<Shared>,
+        /// Whether the body was read, which its sender is told once.
+        demanded: bool,
     },
+    /// Another body, encoded or decoded as it is read.
+    #[cfg(feature = "compression")]
+    Coded(Box<crate::compression::Coded>),
+}
+
+/// What a streamed body and its sender tell each other.
+#[derive(Debug, Default)]
+struct Shared {
+    /// The sender sent everything.
+    finished: AtomicBool,
+    /// Signalled at the first read.
+    demand: Notify,
 }
 
 impl Body {
@@ -125,18 +137,16 @@ impl Body {
     /// A streamed body of `length` bytes, or of unknown length.
     pub(crate) fn channel_with_length(capacity: usize, length: Option<u64>) -> (BodySender, Self) {
         let (tx, rx) = mpsc::channel(capacity.max(1));
-        let finished = Arc::new(AtomicBool::new(false));
-        let demand = Arc::new(Notify::new());
+        let shared = Arc::new(Shared::default());
         let sender = BodySender {
             tx,
-            finished: Arc::clone(&finished),
-            demand: Arc::clone(&demand),
+            shared: Arc::clone(&shared),
         };
         let body = Self {
             inner: Inner::Channel {
                 rx,
-                finished,
-                demand: Some(demand),
+                shared,
+                demanded: false,
             },
             length,
             trailers: None,
@@ -146,6 +156,21 @@ impl Body {
             tls: None,
         };
         (sender, body)
+    }
+
+    /// The body that `coded` makes of another one, which has the interim
+    /// responses and the TLS connection of that one.
+    #[cfg(feature = "compression")]
+    pub(crate) fn coded(coded: crate::compression::Coded) -> Self {
+        Self {
+            informational: coded.source().informational.clone(),
+            #[cfg(feature = "tls")]
+            tls: coded.source().tls.clone(),
+            inner: Inner::Coded(Box::new(coded)),
+            length: None,
+            trailers: None,
+            upgrade: None,
+        }
     }
 
     /// Lets the service of this request send interim responses through
@@ -167,12 +192,13 @@ impl Body {
     /// connection.
     #[cfg(any(
         feature = "cache",
+        feature = "compression",
         feature = "pre-denied",
         feature = "resumable-upload",
         feature = "unencoded-digest"
     ))]
     #[cfg_attr(
-        not(any(feature = "h1", feature = "unencoded-digest")),
+        not(any(feature = "h1", feature = "compression", feature = "unencoded-digest")),
         allow(dead_code)
     )]
     pub(crate) fn inherit(&mut self, from: &Self) {
@@ -208,7 +234,7 @@ impl Body {
                 #[cfg(feature = "tls")]
                 tls: None,
             }),
-            Inner::Channel { .. } => None,
+            _ => None,
         }
     }
 
@@ -225,8 +251,8 @@ impl Body {
 
     /// The data of a body held in memory and not read yet, or `None` for
     /// a streamed one or one whose data was already taken: what
-    /// `integrity` digests without streaming.
-    #[cfg(feature = "unencoded-digest")]
+    /// `integrity` digests and `compression` encodes without streaming.
+    #[cfg(any(feature = "unencoded-digest", feature = "compression"))]
     pub(crate) fn full_data(&self) -> Option<&[u8]> {
         let Inner::Full(data) = &self.inner else {
             return None;
@@ -280,22 +306,24 @@ impl Body {
             }),
             Inner::Channel {
                 rx,
-                finished,
-                demand,
+                shared,
+                demanded,
             } => {
-                if let Some(demand) = demand.take() {
-                    demand.notify_one();
+                if !std::mem::replace(demanded, true) {
+                    shared.demand.notify_one();
                 }
                 match rx.recv().await {
                     Some(frame) => Some(frame),
-                    None if finished.load(Ordering::Acquire) => None,
+                    None if shared.finished.load(Ordering::Acquire) => None,
                     None => {
                         // Report the truncation once.
-                        finished.store(true, Ordering::Release);
+                        shared.finished.store(true, Ordering::Release);
                         Some(Err(Error::new(ErrorKind::BodyIncomplete)))
                     }
                 }
             }
+            #[cfg(feature = "compression")]
+            Inner::Coded(coded) => coded.frame().await,
         }
     }
 
@@ -372,6 +400,8 @@ impl fmt::Debug for Body {
         let kind = match self.inner {
             Inner::Full(_) => "Full",
             Inner::Channel { .. } => "Streamed",
+            #[cfg(feature = "compression")]
+            Inner::Coded(_) => "Coded",
         };
         f.debug_struct("Body")
             .field("kind", &kind)
@@ -388,8 +418,7 @@ impl fmt::Debug for Body {
 #[derive(Debug)]
 pub struct BodySender {
     tx: mpsc::Sender<Result<Frame, Error>>,
-    finished: Arc<AtomicBool>,
-    demand: Arc<Notify>,
+    shared: Arc<Shared>,
 }
 
 impl BodySender {
@@ -409,7 +438,7 @@ impl BodySender {
     /// Ends the body with an error.
     pub async fn abort(mut self, error: Error) {
         let _ = self.send(Err(error)).await;
-        self.finished.store(true, Ordering::Release);
+        self.shared.finished.store(true, Ordering::Release);
     }
 
     /// Ends the body with an error without waiting: if its buffer is
@@ -417,18 +446,18 @@ impl BodySender {
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
     pub(crate) fn fail(self, error: Error) {
         if self.tx.try_send(Err(error)).is_ok() {
-            self.finished.store(true, Ordering::Release);
+            self.shared.finished.store(true, Ordering::Release);
         }
     }
 
     /// Marks the body complete.
     pub fn finish(self) {
-        self.finished.store(true, Ordering::Release);
+        self.shared.finished.store(true, Ordering::Release);
     }
 
     /// Waits until the body is first read.
     pub async fn demanded(&self) {
-        self.demand.notified().await;
+        self.shared.demand.notified().await;
     }
 
     /// Whether the body was dropped by its reader.

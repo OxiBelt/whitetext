@@ -47,7 +47,10 @@ server (`server::RequireBasic`, `server::RequireBearer`,
 
 The features `gzip`, `deflate`, `brotli` and `zstd` add the content codings
 of `whitetext-compression` as `whitetext::compression`: decoders, encoders
-and the choice of a response's coding, without I/O.
+and the choice of a response's coding, without I/O, and bodies that are
+decoded or encoded as they are read. With `h1`,
+`client::Builder::decompress` asks servers for encoded content and decodes
+it.
 
 See the [project README](https://github.com/OxiBelt/whitetext#readme).
 

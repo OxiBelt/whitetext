@@ -116,6 +116,10 @@ pub enum ErrorKind {
     /// trusted.
     #[cfg(feature = "unencoded-digest")]
     Integrity(crate::integrity::IntegrityError),
+    /// A body could not be decoded: it is not valid in its content coding,
+    /// or longer than the limit. The data read so far is what came before.
+    #[cfg(feature = "compression")]
+    ContentCoding(whitetext_compression::DecodeError),
     /// A resumable upload (draft-ietf-httpbis-resumable-upload-16) could
     /// not be completed by [`Client::upload`].
     ///
@@ -226,6 +230,13 @@ impl From<whitetext_core::connect_tcp::StreamError> for Error {
     }
 }
 
+#[cfg(feature = "compression")]
+impl From<whitetext_compression::DecodeError> for Error {
+    fn from(error: whitetext_compression::DecodeError) -> Self {
+        Self::new(ErrorKind::ContentCoding(error))
+    }
+}
+
 #[cfg(feature = "bhttp")]
 impl From<whitetext_core::bhttp::InvalidMessage> for Error {
     fn from(error: whitetext_core::bhttp::InvalidMessage) -> Self {
@@ -278,6 +289,8 @@ impl fmt::Display for Error {
             ErrorKind::BinaryMessage(error) => error.fmt(f),
             #[cfg(feature = "unencoded-digest")]
             ErrorKind::Integrity(error) => write!(f, "integrity check failed: {error}"),
+            #[cfg(feature = "compression")]
+            ErrorKind::ContentCoding(error) => error.fmt(f),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
             ErrorKind::Upload(error) => error.fmt(f),
         }
@@ -314,6 +327,8 @@ impl std::error::Error for Error {
             ErrorKind::BinaryMessage(error) => Some(error),
             #[cfg(feature = "unencoded-digest")]
             ErrorKind::Integrity(error) => Some(error),
+            #[cfg(feature = "compression")]
+            ErrorKind::ContentCoding(error) => Some(error),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
             ErrorKind::Upload(error) => Some(error),
             _ => None,
