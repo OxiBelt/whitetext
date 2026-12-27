@@ -17,7 +17,7 @@ mod tls_support;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tls_support::Pki;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -281,20 +281,21 @@ async fn wss_handshakes_have_a_limit() {
 async fn wss_handshakes_take_turns() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let client = builder()
-        .connect_timeout(Some(Duration::from_millis(500)))
-        .build();
+    let limit = Duration::from_millis(500);
+    let client = builder().connect_timeout(Some(limit)).build();
     let uri = format!("wss://127.0.0.1:{port}/");
     let clients = async { tokio::join!(client.websocket(&uri), client.websocket(&uri)) };
+    let started = Instant::now();
     let server = async {
         let (mut one, _) = listener.accept().await.unwrap();
+        let two = listener.accept().await.unwrap();
+        // The other does not even connect before the first gave up. Which
+        // of the first's end and the other's connection shows up here first
+        // says nothing, since both can be there at once.
+        assert!(started.elapsed() >= limit, "two connections at once");
         let mut sink = tokio::io::sink();
-        // The other does not even connect before the first gave up.
-        tokio::select! {
-            _ = listener.accept() => panic!("two connections at once"),
-            _ = tokio::io::copy(&mut one, &mut sink) => {}
-        }
-        listener.accept().await.unwrap()
+        tokio::io::copy(&mut one, &mut sink).await.unwrap();
+        two
     };
     let both = async { tokio::join!(clients, server) };
     let ((a, b), _two) = tokio::time::timeout(LIMIT, both).await.unwrap();
