@@ -12,6 +12,8 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `client_cert::ClientCert` reads and writes them, `replace` and `remove`
   sanitize requests in the proxy, and `vary` and `hide_vary` keep
   responses that depend on the certificate out of other clients' caches.
+  `header::remove_reserved` does the sanitizing for any field that only a
+  proxy may write.
 - Docker end-to-end tests: groupware scenarios (`tests/e2e/groupware.py`)
   of CalDAV, CardDAV, collection synchronization and CalDAV scheduling,
   in the jobs of the nginx suite. A Python client on the `caldav` library
