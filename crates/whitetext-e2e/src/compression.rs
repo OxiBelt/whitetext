@@ -2,7 +2,7 @@
 //! RFC 8878, RFC 9659) and compression dictionaries (RFC 9842).
 //!
 //! - `compression-server <protocol> <port>` serves [`FIRST`] and [`SECOND`]
-//!   through `server::Compress`, [`SECOND`] as `dcz` to requests that offer
+//!   through `server::Compress`, as `dcb` or `dcz` to requests that offer
 //!   [`FIRST`] as their dictionary, and echoes the content of a `POST` to
 //!   [`ECHO`], which `server::Decompress` decodes;
 //! - `compression-client <protocol> <base> <codings>` checks each coding of
@@ -13,24 +13,22 @@
 //!   check, and fails when any check failed.
 //!
 //! The first version of the text says that it is a dictionary for the other
-//! (`Use-As-Dictionary`). `X-Coding: dcz` tells that a server used it, since
-//! a client removes `Content-Encoding` when it decodes. No encoder of `dcz`
-//! is implemented: the content is that of the reference implementation of
-//! Zstandard (`tests/e2e/peer/compression/`).
+//! (`Use-As-Dictionary`). `X-Coding` tells in which coding a server used it,
+//! since a client removes `Content-Encoding` when it decodes. The suites'
+//! servers have the content of the reference implementations of Shared Brotli
+//! and Zstandard (`tests/e2e/peer/compression/`).
 
 use std::time::Duration;
 
 use whitetext::client::{Client, Dictionaries};
-use whitetext::compression::dictionary::{
-    self, Dictionary, DictionaryCoding, Offer, UseAsDictionary,
-};
+use whitetext::compression::dictionary::{self, Dictionary, DictionaryCoding, UseAsDictionary};
 use whitetext::compression::{
-    ContentCoding, DecodeOptions, EncodeOptions, content_codings, decode_response, encode_request,
+    ContentCoding, DecodeOptions, Decoder, EncodeOptions, content_codings, decode_response,
+    encode_request,
 };
-use whitetext::encoding;
-use whitetext::server::{Compress, Decompress};
+use whitetext::server::{self, Compress, Decompress, Service};
 use whitetext::{
-    Body, HeaderMap, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
+    Body, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
     StatusCode, Uri,
 };
 
@@ -49,8 +47,6 @@ const CODING_FIELD: &str = "x-coding";
 
 const FIRST_TEXT: &str = include_str!("../../../tests/e2e/peer/compression/v1.txt");
 const SECOND_TEXT: &str = include_str!("../../../tests/e2e/peer/compression/v2.txt");
-/// The second version with the first as the dictionary.
-const DCZ: &str = include_str!("../../../tests/e2e/peer/compression/v2.dcz.base64");
 
 /// How long the client waits for all checks.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -81,6 +77,9 @@ pub(crate) async fn client(protocol: &str, base: &str, codings: &str) -> Result<
         let client = builder()?.decompress(DecodeOptions::new()).build();
         check("decompress", get(&client, base, FIRST).await.map(|_| ()));
         check("dictionary", dictionaries(protocol, base).await);
+        for &coding in DictionaryCoding::ALL {
+            check(coding.name(), offered(&plain, base, coding).await);
+        }
         if failed.is_empty() {
             Ok(())
         } else {
@@ -164,11 +163,13 @@ async fn dictionaries(protocol: &str, base: &str) -> Result<(), String> {
         .decompress(DecodeOptions::new())
         .dictionaries(dictionaries.clone())
         .build();
-    for (path, dcz) in [(SECOND, false), (FIRST, false), (SECOND, true)] {
+    // The client offers both codings, and all servers prefer `dcb`.
+    for (path, coding) in [(SECOND, None), (FIRST, None), (SECOND, Some("dcb"))] {
         let head = get(&client, base, path).await?;
-        let used = head.headers.get(CODING_FIELD).is_some();
-        if used != dcz {
-            return Err(format!("GET {path}: dcz {used}, expected {dcz}"));
+        let used = head.headers.get(CODING_FIELD);
+        let used = used.and_then(|value| value.to_str().ok());
+        if used != coding {
+            return Err(format!("GET {path}: {used:?}, expected {coding:?}"));
         }
     }
     match dictionaries.lock().len() {
@@ -177,17 +178,77 @@ async fn dictionaries(protocol: &str, base: &str) -> Result<(), String> {
     }
 }
 
+/// Offers the first version for one coding, and decodes the second by hand.
+async fn offered(client: &Client, base: &str, coding: DictionaryCoding) -> Result<(), String> {
+    let first = Dictionary::new(FIRST_TEXT).map_err(|error| error.to_string())?;
+    let mut head = head(Method::GET, base, SECOND)?;
+    for (name, value) in [
+        (HeaderName::ACCEPT_ENCODING, coding.to_header_value()),
+        (
+            dictionary::AVAILABLE_DICTIONARY,
+            first.hash().to_header_value(),
+        ),
+    ] {
+        head.headers.insert(name, value);
+    }
+    let response = send(client, Request::new(head, Body::empty())).await?;
+    let codings = content_codings(response.headers());
+    if codings != [coding.name()] {
+        return Err(format!("coded {codings:?}"));
+    }
+    let body = response.body.collect_limited(MAX_BODY).await;
+    let body = body.map_err(|error| format!("body: {error}"))?;
+    let options = DecodeOptions::new();
+    let decoder = Decoder::with_dictionary(&codings, &options, &first);
+    let mut decoder = decoder.map_err(|error| error.to_string())?;
+    // One byte more than there should be, all of which fits into one call.
+    let mut text = vec![0; SECOND_TEXT.len() + 1];
+    let progress = decoder.decode(&body, &mut text);
+    let progress = progress.map_err(|error| error.to_string())?;
+    decoder.finish().map_err(|error| error.to_string())?;
+    if text[..progress.produced] != *SECOND_TEXT.as_bytes() || body.len() * 10 > text.len() {
+        return Err(format!(
+            "{} other bytes of {}",
+            progress.produced,
+            body.len()
+        ));
+    }
+    Ok(())
+}
+
 /// Serves the paths on `port`.
 pub(crate) async fn server(protocol: &str, port: u16) -> Result<(), String> {
     let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;
+    let dictionaries = server::Dictionaries::new();
+    let first = Dictionary::new(FIRST_TEXT).map_err(|error| error.to_string())?;
+    dictionaries.insert(&first);
+    let service = Tell(Compress::new(answer).dictionaries(dictionaries));
     eprintln!("compression server on port {port} ({protocol})");
     server
-        .serve(Decompress::new(Compress::new(answer)))
+        .serve(Decompress::new(service))
         .await
         .map_err(|error| format!("server failed: {error}"))
+}
+
+/// Adds [`CODING_FIELD`] to the responses that a dictionary was used for.
+struct Tell<S>(S);
+
+impl<S: Service> Service for Tell<S> {
+    async fn call(&self, request: Request<Body>) -> Response<Body> {
+        let mut response = self.0.call(request).await;
+        let codings = content_codings(response.headers());
+        if let [coding] = &codings[..]
+            && let Some(coding) = DictionaryCoding::from_name(coding)
+        {
+            let name = HeaderName::from_static(CODING_FIELD);
+            let headers = &mut response.head.headers;
+            headers.insert(name, coding.to_header_value());
+        }
+        response
+    }
 }
 
 async fn answer(request: Request<Body>) -> Response<Body> {
@@ -212,18 +273,7 @@ async fn answer(request: Request<Body>) -> Response<Body> {
             }
             Response::new(head, Body::from(FIRST_TEXT))
         }
-        SECOND => {
-            dictionary::vary(&mut head.headers);
-            match with_dictionary(request.headers()) {
-                Some(content) => {
-                    dictionary::encoded_with(&mut head.headers, DictionaryCoding::Dcz);
-                    let name = HeaderName::from_static(CODING_FIELD);
-                    head.headers.insert(name, HeaderValue::from_static("dcz"));
-                    Response::new(head, Body::from(content))
-                }
-                None => Response::new(head, Body::from(SECOND_TEXT)),
-            }
-        }
+        SECOND => Response::new(head, Body::from(SECOND_TEXT)),
         ECHO => match request.body.collect_limited(MAX_BODY).await {
             Ok(content) => Response::new(head, Body::from(content)),
             Err(error) => {
@@ -233,15 +283,4 @@ async fn answer(request: Request<Body>) -> Response<Body> {
         },
         _ => Response::new(ResponseHead::new(StatusCode::NOT_FOUND), Body::empty()),
     }
-}
-
-/// The `dcz` content for a request that offers the first version.
-fn with_dictionary(request: &HeaderMap) -> Option<Vec<u8>> {
-    let offer = Offer::from_headers(request)?;
-    let dictionary = Dictionary::new(FIRST_TEXT).ok()?;
-    if offer.hash != dictionary.hash() || !offer.codings.contains(&DictionaryCoding::Dcz) {
-        return None;
-    }
-    let text: String = DCZ.split_whitespace().collect();
-    encoding::BASE64.decode(text.as_bytes()).ok()
 }

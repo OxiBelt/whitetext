@@ -46,14 +46,22 @@ class OutputTest(unittest.TestCase):
 
     def test_dictionaries(self) -> None:
         vary = "accept-encoding, available-dictionary"
-        dcz = codings.DCZ
         check = codings.check_dictionary
-        good = answer(dcz, len(dcz), content_encoding="dcz", vary=vary)
-        self.assertIsNone(check(good, True))
-        self.assertIsNotNone(check(good, False))
+        for coding, delta in codings.DELTAS.items():
+            good = answer(delta, len(delta), content_encoding=coding, vary=vary)
+            for server in ("nginx", "whitetext"):
+                self.assertIsNone(check(good, coding, server))
+                self.assertIsNotNone(check(good, None, server))
+                bad = answer(delta[1:], 1, content_encoding=coding, vary=vary)
+                self.assertIn("other bytes", check(bad, coding, server) or "")
         text = codings.SECOND_TEXT
-        self.assertIsNone(check(answer(text, len(text), vary=vary), False))
-        self.assertIn("vary", check(answer(text, len(text), vary="accept-encoding"), False) or "")
+        self.assertIsNone(check(answer(text, len(text), vary=vary), None, "nginx"))
+        bad = answer(text, len(text), vary="accept-encoding")
+        self.assertIn("vary", check(bad, None, "nginx") or "")
+
+    def test_dcz_of_the_reference_implementation(self) -> None:
+        decoded = codings.decode_dcz(codings.DELTAS["dcz"])
+        self.assertIn(decoded, (None, codings.SECOND_TEXT))
 
     def test_scenario_names(self) -> None:
         names = codings.scenario_names("nginx", ["http1", "h2", "h2c", "ws"])
@@ -65,9 +73,8 @@ class PeerTest(unittest.TestCase):
     """The harness, the whitetext peer and the suites' servers agree."""
 
     def test_the_dictionary_is_the_first_text(self) -> None:
-        self.assertTrue(
-            codings.DCZ.startswith(codings.DCZ_MAGIC + codings.HASH)
-        )
+        for coding, delta in codings.DELTAS.items():
+            self.assertTrue(delta.startswith(codings.HEADERS[coding]))
         available = codings.available(codings.HASH)
         nginx = (PEER / "nginx.conf").read_text(encoding="utf-8").replace("\\+", "+")
         self.assertIn(available, nginx)

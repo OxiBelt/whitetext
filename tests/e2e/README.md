@@ -89,13 +89,17 @@ Dependabot.
   RFC 1951) and `zstd` (RFC 8878, RFC 9659) too. curl asks for each coding,
   decodes it, and checks `Content-Encoding`, `Vary` and the size. The first
   version says that it is a dictionary for the second (RFC 9842), which all
-  servers then send as `dcz`, compressed by the reference implementation of
-  Zstandard. curl has no `dcz`, so it sends the fields and compares the
-  bytes; `whitetext-e2e compression-client` keeps the dictionary and
-  decodes the content. curl also posts content that Python encoded in
+  servers then send as `dcb` or `dcz`: the suites' servers as the reference
+  implementations of Shared Brotli and Zstandard compressed it, and
+  whitetext with its own encoders. curl has neither coding, so it sends the
+  fields, and the harness compares the bytes of the suites' servers, and
+  checks the header and the size of those of whitetext. It decodes `dcz`
+  with Python's Zstandard (from Python 3.14). `whitetext-e2e
+  compression-client` keeps the dictionary and decodes both codings of all
+  servers. curl also posts content that Python encoded in
   `gzip`, `deflate` and both to the whitetext server, and `compress`, which
   gets 415 (Unsupported Media Type); the whitetext client posts every
-  coding. `dcz` is not encoded by whitetext, and `dcb` is not supported.
+  coding.
 - **Forms and `multipart` bodies** (`forms.py`, RFC 7578 and RFC 2046):
   for the cleartext protocols whitetext has. curl sends forms to the
   whitetext form server (`form-server`, reachable as `forms-<protocol>` on
