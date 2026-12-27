@@ -16,16 +16,16 @@
 //!   a newline and the body. It exits with 1 when no response comes, or
 //!   when the authenticator refuses the response.
 //!
-//! The origin is `http`, so every authenticator needs
+//! Over TCP the origin is `http`, so every authenticator needs
 //! `allow_insecure_http`: the scenarios run on a Docker network of their
-//! own. The Digest authenticator also answers `MD5`, the only algorithm of
-//! Apache httpd's `mod_auth_digest`, and requires the server's proof
-//! (`rspauth`), which both servers send.
+//! own. Over TLS they run without it. The Digest authenticator also answers
+//! `MD5`, the only algorithm of Apache httpd's `mod_auth_digest`, and
+//! requires the server's proof (`rspauth`), which both servers send.
 
 use std::time::Duration;
 
 use whitetext::client::{
-    BasicAuthenticator, BearerAuthenticator, Client, DigestAuthenticator, MutualAuthenticator,
+    BasicAuthenticator, BearerAuthenticator, DigestAuthenticator, MutualAuthenticator,
     ProtectionSpace, ScramAuthenticator,
 };
 use whitetext::security::bearer::{BearerChallenge, BearerToken, ErrorCode};
@@ -34,12 +34,11 @@ use whitetext::security::digest_auth::{DigestServer, NonceKey, StoredSecret, Use
 use whitetext::security::mutual::{self, AuthRealm, ServerConfig, Target, Validation};
 use whitetext::security::scram::{self, Mechanism};
 use whitetext::server::{
-    BasicLogin, RequireBasic, RequireBearer, RequireDigest, RequireMutual, RequireScram, Server,
-    Service,
+    BasicLogin, RequireBasic, RequireBearer, RequireDigest, RequireMutual, RequireScram, Service,
 };
 use whitetext::{Body, HeaderName, HeaderValue, Request, Response, ResponseHead, StatusCode};
 
-use crate::{BODY, H2C, MAX_BODY};
+use crate::{BODY, MAX_BODY, transport};
 
 /// The realm of every scheme, on every server of the scenarios.
 pub(crate) const REALM: &str = "whitetext-e2e";
@@ -109,34 +108,36 @@ pub(crate) async fn client(
     let space = ProtectionSpace::new(origin(url)?)
         .map_err(|error| format!("invalid origin of {url}: {error}"))?
         .with_realm(REALM);
-    let builder = Client::builder().http2_prior_knowledge(protocol == H2C);
+    let builder = transport::client(protocol)?;
+    let insecure = transport::scheme(protocol) == "http";
     let client = match scheme {
         Scheme::Basic => builder.authenticator(
             BasicAuthenticator::new(space, USER, secret)
                 .map_err(|error| format!("invalid credentials: {error}"))?
-                .allow_insecure_http(true),
+                .allow_insecure_http(insecure),
         ),
         Scheme::Bearer => {
             let token =
                 BearerToken::new(secret).map_err(|error| format!("invalid token: {error}"))?;
-            builder.authenticator(BearerAuthenticator::new(space, token).allow_insecure_http(true))
+            builder
+                .authenticator(BearerAuthenticator::new(space, token).allow_insecure_http(insecure))
         }
         Scheme::Digest => builder.authenticator(
             DigestAuthenticator::new(provider(), space, USER, secret)
                 .map_err(|error| format!("invalid credentials: {error}"))?
-                .allow_insecure_http(true)
+                .allow_insecure_http(insecure)
                 .allow_md5(true)
                 .require_server_proof(true),
         ),
         Scheme::Scram => builder.authenticator(
             ScramAuthenticator::new(provider(), space, USER, secret)
                 .map_err(|error| format!("invalid credentials: {error}"))?
-                .allow_insecure_http(true),
+                .allow_insecure_http(insecure),
         ),
         Scheme::Mutual => builder.authenticator(
             MutualAuthenticator::new(provider(), space, USER, secret)
                 .map_err(|error| format!("invalid credentials: {error}"))?
-                .allow_insecure_http(true),
+                .allow_insecure_http(insecure),
         ),
     }
     .build();
@@ -197,9 +198,8 @@ pub(crate) async fn server(protocol: &str, port: u16, host: &str) -> Result<(), 
     .map_err(|error| format!("cannot build the Bearer service: {error}"))?;
     let digest = digest()?;
     let scram = scram()?;
-    let mutual = mutual(host, port)?;
-    let server = Server::builder()
-        .http2(protocol == H2C)
+    let mutual = mutual(transport::scheme(protocol), host, port)?;
+    let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;
@@ -257,9 +257,9 @@ fn scram() -> Result<impl Service, String> {
 }
 
 /// The Mutual service: `iso-kam3-ec-p256-sha256` with `validation=host`,
-/// for `http://host:port`.
-fn mutual(host: &str, port: u16) -> Result<impl Service, String> {
-    let target = Target::new("http", host, port)
+/// for `scheme://host:port`.
+fn mutual(scheme: &str, host: &str, port: u16) -> Result<impl Service, String> {
+    let target = Target::new(scheme, host, port)
         .map_err(|error| format!("invalid Mutual target {host}:{port}: {error}"))?;
     let realm = AuthRealm::new(
         mutual::Algorithm::IsoKam3EcP256Sha256,

@@ -176,6 +176,10 @@ pre-denied = ["sf"]
 # itself obsoleting RFC 2965 and RFC 2109): `whitetext_core::cookie`, the
 # `Set-Cookie` and `Cookie` fields and a user agent's cookie store.
 cookie = []
+# HTTP over TLS without I/O (RFC 9110 §4.3.4, RFC 9113 §3.2):
+# `whitetext_core::tls`, the ALPN identifiers of the HTTP versions and the
+# identity a client checks the server's certificate against.
+tls = []
 
 [[test]]
 name = "sf_suite"
