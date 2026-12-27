@@ -124,8 +124,9 @@ impl Client {
                     return Ok(response);
                 }
             }
-            #[cfg(feature = "hsts")]
-            self.upgrade(&mut next);
+            if self.protect(&mut next).is_err() {
+                return Ok(response);
+            }
             // The policy may have changed the target: the next base is the
             // request that is sent, which the client must still support.
             let Some(next_base) = request_target(&next) else {

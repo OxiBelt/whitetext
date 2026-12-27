@@ -178,7 +178,8 @@ replay its body). Tunnels are the exception the RFCs define: a
 Authentication uses the generic `WWW-Authenticate`/`Authorization`
 framework (`auth`, `security`), with schemes as features (Basic, Bearer,
 Digest, SCRAM, HOBA, Mutual, signatures). Credentials go only to their
-protection space and over `http` only by explicit opt-in. **Follows.**
+protection space and over `http` only by explicit opt-in, credentials that
+the caller sets in a request included (RFC 10095 §3). **Follows.**
 
 ## Browsers and application boundaries (§4.13, §4.14)
 

@@ -254,6 +254,8 @@ Keeping requests and credentials out of cleartext connections
 | HSTS | RFC 6797: the `Strict-Transport-Security` field and the Known HSTS Hosts of a user agent, `hsts` module (sans-I/O) | Done |
 | HSTS in the client | RFC 6797 §8: `client::Hsts` and `client::Builder::hsts`, with the hosts kept in a file | Done |
 | HSTS in the server | RFC 6797 §7: `server::StrictTransport` sends the policy over TLS and redirects cleartext requests | Done |
+| Credentials in the client | RFC 10095 §3: no credentials in cleartext without `client::Builder::allow_insecure_credentials` | Done |
+| HTTPS records | RFC 9460, for clients (RFC 10095 §3.1); needs a DNS client | Open |
 
 ## Data formats
 
