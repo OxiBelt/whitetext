@@ -2,16 +2,17 @@
 
 A [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) project for the
 untrusted-input surfaces of whitetext: the shared types and header-field
-syntaxes of `whitetext-core`,
-the HTTP/1.1 head parsers, writers, body framing, chunked coding and
-connection state machines of `whitetext-h1`, the HTTP/2 framing layer,
-HPACK and connection state machine of `whitetext-h2`, the WebSocket
-framing, opening handshake and connection of `whitetext-ws`, the
-authentication schemes, signatures, digests and encrypted content coding
+syntaxes of `whitetext-core`, the HTTP/1.1 head parsers, writers, body
+framing, chunked coding and connection state machines of `whitetext-h1`, the
+HTTP/2 framing layer, HPACK and connection state machine of `whitetext-h2`,
+the WebSocket framing, opening handshake and connection of `whitetext-ws`,
+the authentication schemes, signatures, digests and encrypted content coding
 of `whitetext-security` (every mechanism feature on, with its RustCrypto
-provider), and the WebDAV synchronization, iCalendar, vCard, CalDAV,
-CardDAV and CalDAV scheduling modules of `whitetext-core`. The high-level
-`whitetext` crate is not fuzzed yet; it adds I/O around these layers.
+provider), the content codings and compression dictionaries of
+`whitetext-compression`, and the WebDAV synchronization, iCalendar, vCard,
+CalDAV, CardDAV and CalDAV scheduling modules of `whitetext-core`. The
+high-level `whitetext` crate is not fuzzed yet; it adds I/O around these
+layers.
 
 The project is not a member of the workspace (the root `Cargo.toml`
 excludes it). It has its own `Cargo.toml` and `Cargo.lock`, depends on the
@@ -90,6 +91,10 @@ returns without panicking.
 | `bhttp_message` | proxy | a method selector, then a binary message | Binary HTTP (RFC 9292): a message that decodes encodes, with known and with indeterminate lengths, deterministically to bytes that decode to it without its connection-specific fields; `prepare_forwarding` leaves no connection-specific field and keeps `Content-Length` only when it matches the content (or for responses to `HEAD` and 304) and no trailers follow |
 | `cookie_fields` | cookie | a selector, then a `Set-Cookie` line, a `cookie-date`, up to three `Cookie` lines, or a server's cookie (name, value, attributes) | Cookies (draft-ietf-httpbis-rfc6265bis-22): `SetCookie::parse` refuses a line exactly for control characters or an over-long name and value, and what it keeps is trimmed, within the limits and free of `;`; a parsed or built cookie that passes the server rules writes a sensitive line that parses back to it (domain lowercased); `append_set_cookie` refuses a name twice; a `cookie-date` that parses is from 1601 on and its IMF-fixdate parses to the same time; `Cookie` lines read as a header map give the pairs of each line in turn, and `find_cookie` the first of a name |
 | `cookie_jar` | cookie | a program of stores, retrievals, clock steps and session ends for hosts, paths and request contexts picked from small sets | `cookie::Jar` with small limits: after every step the length is right, no key (name, domain, host-only, path) repeats, per-domain and total limits hold, expiry stays within the lifetime limit, domains are lowercase, paths start with `/`, `SameSite=None` and prefixed cookies keep their rules, domain cookies never sit on a single-label domain; stores keep `Secure` and `HttpOnly` rules; every retrieved pair is a fresh stored cookie allowed for the context |
+| `compression_decode` | compression | a coding list, options, a limit and piece sizes, then content (`dcz` content without its header) | `whitetext_compression::Decoder` for `gzip`, `deflate`, `br`, `zstd`, `dcz` and lists of them: content decoded whole and in pieces of any size, into buffers of any size, gives the same data and result (with several codings, valid or not), never over the limit, which holds exactly; a call takes or gives something, or a bounded number of calls does not; a failed decoder keeps its error; content without a coding passes through |
+| `compression_encode` | compression | a coding, a level and piece sizes, then data to encode, once or repeated, and flushes | `whitetext_compression::Encoder`: after each flush a decoder has all the data so far; the finished content decodes whole and in pieces to the data within a limit of its exact length, and is incomplete without its last byte |
+| `compression_negotiation` | compression | method, status, length and the server's codings, two `Accept-Encoding` lines, `If-None-Match`, then response fields | `negotiate::ResponsePolicy` (RFC 9110): a chosen coding is one of the server's, of the highest weight and no less than a named `identity`; the response then has it in `Content-Encoding`, `Accept-Encoding` in `Vary`, no strong `ETag`, `Content-Length` or `Accept-Ranges`, and is not encoded twice; otherwise only `Vary` and `ETag` change; the `Accept-Encoding` of some codings chooses the first |
+| `compression_dictionary` | compression | mode, then `Use-As-Dictionary` lines; the fields of an offer; a pattern, a base and a request path; a pattern of literals and `*` with a path; or a program of a store | `whitetext_compression::dictionary` (RFC 9842): fields that parse write fields that parse equal; an offer reads back; a pattern never matches another origin, and one that starts with `/` ignores the query of its base; patterns of literals and `*` agree with a simple matcher; a `Store` returns the dictionaries that a model of its entries, limits and precedence does |
 | `draft_fields` | drafts | a field selector, then up to three field lines and two URI references, or three integers and a field line | `Sec-Purpose` (pre-denied-01), `No-Vary-Search` (no-vary-search-11), `Upload-Limit` (resumable-upload-16): what parses writes a value that parses equal; a No-Vary-Search config holds a reference equivalent to itself, is symmetric, and equivalent references have equal simplified queries; limits that parse are consistent; the upload fields read back what was written (clamped to the largest Integer) and ignore other values; content codings are lowercase, without `identity`, and `Unencoded-Digest` (unencoded-digest-05) is sensitive exactly with `aes128gcm` |
 | `upload_state` | drafts | a side, limits, a creation request, then up to 64 operations with chosen fields, sizes and statuses | `resumable_upload::server::Upload`: the offset never decreases nor passes the length or `max-size`, a refused chunk changes nothing, a deactivated resource stays so and accepts nothing, a completed upload's length is its offset, rejections are client errors; `client::ClientUpload`: the offset never decreases nor passes a known length, which never changes, and appends start at the offset |
 
