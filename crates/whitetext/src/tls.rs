@@ -1,13 +1,15 @@
 //! HTTP over TLS: `https`, for HTTP/1.1 and HTTP/2 (`h2`).
 //!
 //! This module holds everything of `whitetext_core::tls` and, as
-//! [`browntls`], the TLS library that the server works with, so that an
-//! application builds the TLS configuration from the version it uses. With
-//! `h1`, `server::Builder::tls` serves HTTPS.
+//! [`browntls`], the TLS library that the server and the client work with,
+//! so that an application builds the TLS configuration from the version
+//! they use. With `h1`, `server::Builder::tls` serves HTTPS and
+//! `client::Builder::tls` lets the client send `https` requests.
 //!
 //! browntls speaks TLS 1.3 only unless the configuration says otherwise;
 //! TLS 1.2 needs the `tls12` feature and a configuration that enables it.
-//! It loads no certificates by itself. For client certificates, make the
+//! It loads no certificates by itself, so a client trusts none but those of
+//! its configuration. For client certificates in the server, make the
 //! verifier with `WebPkiClientVerifier::builder_with_provider`: its
 //! `builder` accepts no signature, and so no client, unless the process
 //! has a default provider by then.
@@ -36,11 +38,36 @@
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! A client that trusts one authority:
+//!
+//! ```no_run
+//! # #[cfg(feature = "h1")]
+//! # async fn run(
+//! #     authority: whitetext::tls::browntls::pki_types::CertificateDer<'static>,
+//! # ) -> Result<(), Box<dyn std::error::Error>> {
+//! use std::sync::Arc;
+//!
+//! use whitetext::client::Client;
+//! use whitetext::tls::{TlsInfo, browntls};
+//!
+//! let mut roots = browntls::RootCertStore::empty();
+//! roots.add(authority)?;
+//! let tls = browntls::ClientConfig::builder()
+//!     .with_root_certificates(Arc::new(roots))
+//!     .with_no_client_auth();
+//! let client = Client::builder().tls(tls).build();
+//! let response = client.get("https://localhost:8443/").await?;
+//! let protocol = TlsInfo::for_response(&response).map(TlsInfo::protocol);
+//! println!("{} over {protocol:?}", response.status());
+//! # Ok(())
+//! # }
+//! ```
 
 use std::fmt;
 use std::io;
 
-use whitetext_core::{Authority, Request};
+use whitetext_core::{Authority, Request, Response};
 
 use crate::body::Body;
 
@@ -51,8 +78,9 @@ pub use whitetext_core::tls::*;
 use browntls::pki_types::CertificateDer;
 use browntls::{CipherSuite, ProtocolVersion};
 
-/// The TLS connection that a request came on.
+/// The TLS connection that a request or a response came on.
 ///
+/// For the server, it is what tells that a request came over TLS.
 /// A service gets it from its request with [`for_request`]; a request
 /// without one came in cleartext. The scheme of the request does not tell:
 /// a client may write any scheme in its request.
@@ -65,6 +93,8 @@ use browntls::{CipherSuite, ProtocolVersion};
 /// [`for_request`]: Self::for_request
 #[derive(Clone, Debug)]
 pub struct TlsInfo {
+    /// Whether this end is the client.
+    client: bool,
     protocol: ApplicationProtocol,
     version: ProtocolVersion,
     cipher_suite: CipherSuite,
@@ -76,7 +106,14 @@ impl TlsInfo {
     /// The TLS connection that the server received `request` on, or `None`
     /// for a request that came in cleartext or that the application built.
     pub fn for_request(request: &Request<Body>) -> Option<&Self> {
-        request.body.tls()
+        request.body.tls().filter(|tls| !tls.client)
+    }
+
+    /// The TLS connection that the client received `response` on, or
+    /// `None` for a response that came in cleartext, from the client's
+    /// cache, or that the application built.
+    pub fn for_response(response: &Response<Body>) -> Option<&Self> {
+        response.body.tls().filter(|tls| tls.client)
     }
 
     /// The HTTP protocol that ALPN selected; HTTP/1.1 without ALPN.
@@ -139,20 +176,58 @@ impl TlsInfo {
         if connection.is_handshaking() {
             return Err(TlsError::HandshakeIncomplete);
         }
-        let (Some(version), Some(suite)) = (
-            connection.protocol_version(),
-            connection.negotiated_cipher_suite(),
-        ) else {
+        Ok(Self {
+            server_name: connection.server_name().map(str::to_ascii_lowercase),
+            ..Self::of(
+                connection.protocol_version(),
+                connection.negotiated_cipher_suite(),
+                connection.alpn_protocol(),
+                connection.peer_certificates(),
+            )?
+        })
+    }
+
+    /// Like [`of_server`](Self::of_server), for a client that asked for the
+    /// server name `server_name`.
+    #[cfg(feature = "h1")]
+    pub(crate) fn of_client(
+        connection: &browntls::ClientConnection,
+        server_name: Option<String>,
+    ) -> Result<Self, TlsError> {
+        if connection.is_handshaking() {
+            return Err(TlsError::HandshakeIncomplete);
+        }
+        Ok(Self {
+            client: true,
+            server_name,
+            ..Self::of(
+                connection.protocol_version(),
+                connection.negotiated_cipher_suite(),
+                connection.alpn_protocol(),
+                connection.peer_certificates(),
+            )?
+        })
+    }
+
+    #[cfg(feature = "h1")]
+    fn of(
+        version: Option<ProtocolVersion>,
+        suite: Option<browntls::SupportedCipherSuite>,
+        alpn: Option<&[u8]>,
+        peer_certificates: Option<&[CertificateDer<'static>]>,
+    ) -> Result<Self, TlsError> {
+        let (Some(version), Some(suite)) = (version, suite) else {
             return Err(TlsError::HandshakeIncomplete);
         };
-        let protocol = ApplicationProtocol::negotiated(connection.alpn_protocol())
+        let protocol = ApplicationProtocol::negotiated(alpn)
             .map_err(|NotHttp| TlsError::UnsupportedProtocol)?;
         Ok(Self {
+            client: false,
             protocol,
             version,
             cipher_suite: suite.suite(),
-            server_name: connection.server_name().map(str::to_ascii_lowercase),
-            peer_certificates: connection.peer_certificates().unwrap_or_default().to_vec(),
+            server_name: None,
+            peer_certificates: peer_certificates.unwrap_or_default().to_vec(),
         })
     }
 

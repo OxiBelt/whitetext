@@ -6,6 +6,16 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with the `tls` feature, HTTPS in the client with browntls.
+  `client::Builder::tls` supports `https` requests over HTTP/2 (`h2`) or
+  HTTP/1.1, as ALPN selects (`https_http2` and `https_http2_config` set
+  what is offered), and `tls::TlsInfo::for_response` tells about the
+  connection of a response. Redirects between `http` and `https` are
+  followed, and `proxy_status::error_type` tells TLS errors apart.
+  Tunnels and WebSocket connections are still cleartext only.
+- `whitetext`: the HTTP/1.1 client returns the response of a server that
+  answers and closes the connection while the request is still being sent,
+  instead of the write error.
 - `whitetext`: the `tls` feature: HTTPS in the server with browntls.
   `server::Builder::tls` serves HTTP/1.1 and HTTP/2 (`h2`), as ALPN
   selects, `tls_handshake_timeout` and `on_tls_upgrade` go with it, and

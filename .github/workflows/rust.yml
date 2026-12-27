@@ -217,7 +217,8 @@ jobs:
   test-musl:
     name: Test (${{ matrix.toolchain }}, Alpine ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # The riscv64 jobs take 40 to 60 minutes, by the speed of the runner.
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:

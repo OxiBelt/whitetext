@@ -7,9 +7,8 @@ HTTP/3.
 whitetext is in initial development. HTTP/1.1 is implemented:
 the shared types, the low-level layer and the high-level client and server
 on Tokio. HTTP/2 over cleartext (`h2c`) is implemented in the same layers.
-The server also serves both over TLS (feature `tls`, with
-[browntls](https://github.com/OxiBelt/browntls)); the client's HTTPS is in
-progress.
+Both also run over TLS (feature `tls`, with
+[browntls](https://github.com/OxiBelt/browntls)).
 
 - `crates/whitetext`: the crate applications depend on. It holds the
   high-level client and server API and re-exports the low-level protocol

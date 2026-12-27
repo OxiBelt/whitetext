@@ -35,10 +35,11 @@ pub enum ErrorKind {
     /// cannot carry HTTP.
     #[cfg(feature = "tls")]
     Tls(crate::tls::TlsError),
-    /// The target URI is invalid or has no authority.
+    /// The target URI is invalid or has no authority, or the host of an
+    /// `https` URI is one that no certificate can name.
     InvalidUri,
-    /// The URI scheme is not supported: only `http` (and `ws` for
-    /// WebSocket) is, until TLS support arrives.
+    /// The URI scheme is not supported: `http` is, `https` with the `tls`
+    /// feature and `client::Builder::tls`, and `ws` for WebSocket.
     UnsupportedScheme,
     /// A configured time limit passed.
     Timeout,

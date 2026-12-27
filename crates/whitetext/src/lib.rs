@@ -16,9 +16,9 @@
 //! The high-level API speaks HTTP/1.1 over TCP, and HTTP/2 over cleartext
 //! (`h2c`) with the `h2` feature: the server with prior knowledge or after
 //! `Upgrade`, the client with prior knowledge. With the `tls` feature,
-//! `whitetext::tls` holds what HTTP over TLS needs and
-//! `server::Builder::tls` serves HTTPS, HTTP/1.1 and HTTP/2 (`h2`) as ALPN
-//! selects; HTTPS in the client is in progress. Each protocol is also a
+//! `whitetext::tls` holds what HTTP over TLS needs, and
+//! `server::Builder::tls` and `client::Builder::tls` add HTTPS: HTTP/1.1
+//! and HTTP/2 (`h2`), as ALPN selects. Each protocol is also a
 //! feature that adds its low-level crate as a module, for applications that
 //! drive the I/O themselves:
 //!

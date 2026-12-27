@@ -4,7 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use whitetext_core::redirect::{Redirect, request_target};
-use whitetext_core::{Request, RequestHead, Response, ResponseHead};
+use whitetext_core::uri::Reference;
+use whitetext_core::{Request, RequestHead, Response, ResponseHead, Scheme};
 
 use super::Client;
 use crate::body::Body;
@@ -18,7 +19,7 @@ use crate::body::Body;
 /// or for some methods, remove fields of its own that hold secrets, or
 /// record [`Redirect::target`] to learn the final target of a request. If
 /// it changes the target of `next`, later redirects resolve against the
-/// new target, which must still be `http`. A
+/// new target, whose scheme the client must support. A
 /// closure `Fn(&RedirectAttempt<'_>, &mut RequestHead) -> bool` is a
 /// policy.
 pub trait RedirectPolicy: Send + Sync {
@@ -65,6 +66,14 @@ impl fmt::Debug for Shared {
 }
 
 impl Client {
+    /// Whether the client supports the scheme of `target`.
+    fn reaches(&self, target: &Reference) -> bool {
+        target
+            .scheme()
+            .and_then(|scheme| Scheme::from_bytes(scheme.as_bytes()).ok())
+            .is_some_and(|scheme| self.supports(&scheme))
+    }
+
     /// Sends `request`, following up to `max` redirects.
     pub(super) async fn follow(
         &self,
@@ -93,8 +102,7 @@ impl Client {
             else {
                 return Ok(response);
             };
-            // Only `http` is supported until TLS arrives.
-            if redirect.target.scheme() != Some("http") {
+            if !self.reaches(&redirect.target) {
                 return Ok(response);
             }
             let mut next = sent.clone();
@@ -113,11 +121,11 @@ impl Client {
                 }
             }
             // The policy may have changed the target: the next base is the
-            // request that is sent, which must still be `http`.
+            // request that is sent, which the client must still support.
             let Some(next_base) = request_target(&next) else {
                 return Ok(response);
             };
-            if next_base.scheme() != Some("http") {
+            if !self.reaches(&next_base) {
                 return Ok(response);
             }
             body = if redirect.keep_content {

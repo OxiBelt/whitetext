@@ -12,6 +12,7 @@ use whitetext_h1::conn::ClientEvent;
 use whitetext_ws::handshake::ClientHandshake;
 use whitetext_ws::uri::WebSocketUri;
 
+use super::stream::Stream;
 use super::{Client, pool};
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
@@ -85,7 +86,10 @@ impl Client {
             Some(scheme) if scheme.eq_ignore_ascii_case("ws") => {
                 head.scheme = Some(Scheme::HTTP);
             }
-            Some(scheme) if scheme.eq_ignore_ascii_case("wss") => {
+            // `https` waits with it, whatever `Builder::tls` says.
+            Some(scheme)
+                if scheme.eq_ignore_ascii_case("wss") || scheme.eq_ignore_ascii_case("https") =>
+            {
                 return Err(ErrorKind::UnsupportedScheme.into());
             }
             _ => {}
@@ -152,7 +156,7 @@ impl Client {
             .take_upgraded()
             .ok_or(ErrorKind::ConnectionClosed)?;
         pooled.io.write_all(&upgraded.output).await?;
-        let transport = Transport::Io(Box::new(pooled.io), upgraded.input);
+        let transport = Transport::Io(pooled.io.into_io(), upgraded.input);
         Ok((WebSocket::start(conn, transport, protocol), response))
     }
 }
@@ -166,6 +170,10 @@ impl Client {
         &self,
         key: &pool::Key,
     ) -> Result<(pool::Pooled, Connecting), Error> {
+        // What this opens is cleartext.
+        if key.secure {
+            return Err(ErrorKind::UnsupportedScheme.into());
+        }
         let timeout = self.inner.config.connect_timeout;
         let addrs = limited(
             timeout,
@@ -176,7 +184,11 @@ impl Client {
         for addr in addrs {
             let connecting = self.inner.websockets.wait(addr).await;
             match limited(timeout, TcpStream::connect(addr)).await {
-                Ok(stream) => return Ok((self.pooled(stream), connecting)),
+                Ok(stream) => {
+                    let _ = stream.set_nodelay(true);
+                    let pooled = self.inner.pooled(Stream::Tcp(stream));
+                    return Ok((pooled, connecting));
+                }
                 Err(error) => failure = Some(error),
             }
         }

@@ -45,8 +45,8 @@ unused ones).
 
 | Protocol | Transport | How it is selected | Crate | Status |
 |---|---|---|---|---|
-| HTTP/1.1 | TCP or TLS | Default; ALPN `http/1.1` over TLS | `whitetext-h1` | Implemented; over TLS in the server only |
-| HTTP/2 (`h2`) | TLS | ALPN `h2` | `whitetext-h2` | Implemented in the server only |
+| HTTP/1.1 | TCP or TLS | Default; ALPN `http/1.1` over TLS | `whitetext-h1` | Implemented |
+| HTTP/2 (`h2`) | TLS | ALPN `h2` | `whitetext-h2` | Implemented |
 | HTTP/2 (`h2c`) | TCP | Prior knowledge of HTTP/2 support; HTTP/1.1 `Upgrade: h2c` | `whitetext-h2` | Implemented; the client uses prior knowledge only |
 | HTTP/3 | QUIC | ALPN `h3`, `Alt-Svc` / HTTPS records | `whitetext-h3` | Waits for the QUIC library |
 
@@ -100,8 +100,7 @@ does for `browntls-core`:
   to the callback of `Client::request_with_informational`.
 
 HTTP/1.1 is the first protocol of the high-level API; the server and the
-client also speak `h2c`. The server serves both over TLS too (see
-[TLS](#tls)); in the client, HTTPS is in progress.
+client also speak `h2c`, and both protocols over TLS (see [TLS](#tls)).
 
 ## HTTP/2 (`whitetext-h2`)
 
@@ -442,9 +441,9 @@ authoritative for. `Client::alternatives` returns the fresh ones and
 `Client::network_changed` drops those without `persist`.
 
 A client may use an alternative only with reasonable assurance that it
-speaks for the origin, such as a TLS certificate (§2.1), so nothing in
-whitetext connects to alternatives before TLS exists. The `Alt-Used`
-request field (§5) has the syntax of `Authority`.
+speaks for the origin, such as a TLS certificate (§2.1). The client does not
+connect to alternatives yet. The `Alt-Used` request field (§5) has the
+syntax of `Authority`.
 
 #### The `ORIGIN` frame (RFC 8336)
 
@@ -472,8 +471,8 @@ a proxy. With the `origin-frame` feature of `whitetext-h2`:
 
 `origin::parse` and `origin::serialize` give the ASCII serialization of
 origins (RFC 6454 §6.2) that `ALTSVC` uses too. Using the Origin Set to
-choose connections (§2.4) needs certificates, so the `whitetext` client and
-server leave the feature off until `h2` over TLS exists.
+choose connections (§2.4) is optional, and the `whitetext` client does not:
+it sends a connection only the requests for its own origin, over TLS too.
 
 ### Upgrade from HTTP/1.1
 
@@ -528,6 +527,8 @@ TLS 1.2, which a configuration must still enable). `whitetext::tls` holds the
 types above, the `browntls` that whitetext uses, so that applications build
 their configurations with the same version, and `TlsError`.
 
+In the server:
+
 - `server::Builder::tls` takes a browntls `ServerConfig`: the application
   owns certificates, client authentication, versions and cipher suites. The
   server works on a copy in which it sets what HTTP depends on: the ALPN list
@@ -554,12 +555,42 @@ their configurations with the same version, and `TlsError`.
 - `Forwarded` elements say `proto=https`, and connections that switched
   protocols go to `on_tls_upgrade`.
 
+In the client:
+
+- `client::Builder::tls` takes a browntls `ClientConfig`, which decides what
+  certificates are trusted; without one, `https` is refused. The client sets
+  the ALPN list and turns off early data and client authentication after the
+  handshake.
+- The certificate must be valid for the host of the request
+  (`ServerIdentity`), a name or an IP address. A host that no certificate can
+  name fails before anything is sent.
+- ALPN selects HTTP/2 or HTTP/1.1 (`https_http2` turns the offer of `h2` off).
+  A request takes the host's HTTP/2 connection, then an idle HTTP/1.1
+  connection, and otherwise waits for a new one. Requests that need a new
+  connection to a host at the same time share one attempt, since only its
+  handshake tells whether they can share the connection (RFC 9113 §9.1); if
+  the server selects HTTP/1.1, the first takes it and the others open their
+  own. The attempt runs in a task of its own, so that a request that gives up
+  does not end it for the others. Without a connect timeout, it ends with the
+  last request that waits.
+- `connect_timeout` covers the TCP connection and the handshake. An `h2`
+  connection with prohibited TLS parameters fails with
+  `TlsError::InadequateSecurity`.
+- Connections are not shared between origins, whatever their certificates
+  allow (RFC 9113 §9.1.1), and `http` and `https` never share one.
+- `TlsInfo::for_response` tells about the connection of a response.
+- With `redirect`, redirects between `http` and `https` are followed as any
+  change of origin; a `RedirectPolicy` can refuse the ones to `http`.
+- Tunnels and WebSocket connections over TLS are not supported yet.
+
 A TLS stream may hold records back until it is flushed, so the connection
 drivers flush after they write. Closing one writes a closure alert, which a
 peer that does not read would hold up, so closing has a time limit too. A
 response whose body failed ends without the alert, so that the client can
 tell that it is cut short, and a client that closes without one is still
-answered (RFC 9112 §9.8).
+answered (RFC 9112 §9.8). The client sends the alert when it drops a
+connection, as far as the transport takes it at once, and reports a response
+that the close delimits as incomplete when the alert is missing.
 
 ## WebSocket (`whitetext-ws`)
 
@@ -949,10 +980,9 @@ With `h1`, the `basic` and `bearer` features of `whitetext` add:
   challenges of requests to that origin and realm, so a server cannot
   obtain credentials meant for another. Since passwords and tokens travel
   in clear text over `http` (RFC 7617 §4, RFC 6750 §5.3), they answer an
-  `http` origin only after `allow_insecure_http`; with no TLS yet, every
-  use needs that opt-in. The client has no hook that adds fields to every
-  request, so a token sent before any challenge goes in `Authorization`
-  on the request.
+  `http` origin only after `allow_insecure_http`. The client has no hook
+  that adds fields to every request, so a token sent before any challenge
+  goes in `Authorization` on the request.
 - to the server, `server::RequireBasic` and `server::RequireBearer`,
   wrappers of a `server::AuthenticatedService` (a service that also gets
   the identity the check returned, since requests carry no extensions).
@@ -1092,7 +1122,7 @@ With `h1`, `mutual` adds `client::MutualAuthenticator` and
 
 - The authenticator works only through the request's session. A 401-INIT of
   its protection space whose validation method is `host` (the TLS methods need
-  channel bindings that this phase cannot give) and whose `auth-scope` covers
+  channel bindings that the client does not give) and whose `auth-scope` covers
   the origin gets a req-KEX-C1, built by `mutual::Client` for the request's
   scheme, host and port (the `vh` of `validation=host`), and the 401-KEX-S1 of
   that realm gets the session's req-VFY-C. The response must then carry `vks` in
@@ -1146,14 +1176,13 @@ With `h1`, `mutual` adds `client::MutualAuthenticator` and
   holds pushes out the key exchanges of others, so that new logins fail while it
   lasts.
 
-TLS-only rules, such as sending `Bearer` tokens over TLS only, wait for the
-TLS integration; until then the opt-in above stands in for them.
+On `http`, the opt-in above stands in for rules such as sending `Bearer`
+tokens over TLS only.
 
 ## Open design questions
 
 These are decided in the milestones that need them, not in the scaffold:
 
-- the TLS integration for `h2` and HTTPS (ALPN and certificate handling);
 - the interface to the QUIC library that `whitetext-h3` will build on;
 - whether the high-level client supports other protocol switches
   (`Upgrade`, plain `CONNECT` tunnels) than WebSocket; it refuses them for
