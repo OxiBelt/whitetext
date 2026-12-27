@@ -33,7 +33,8 @@ use crate::body::Body;
 /// [`https_port`](Self::https_port). It does not undo what the cleartext
 /// request gave away: a request with credentials exposed them, and a
 /// client that follows the redirect hides that from its user (RFC 10095
-/// §1). A server of an HTTP API refuses such requests before it redirects.
+/// §1). A server of an HTTP API refuses such requests before it redirects,
+/// with `ProtectCredentials` (feature `credential-protection`) around this.
 ///
 /// ```no_run
 /// # async fn run(

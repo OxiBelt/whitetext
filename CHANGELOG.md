@@ -22,6 +22,16 @@ published crate of the workspace (docs/Maintenance.md#releases).
   an `Authenticator` answers challenges of an `http` origin only if its new
   `allows_insecure_http` says so. Loopback hosts are exempt, and
   `client::Builder::allow_insecure_credentials` allows it for all.
+- `whitetext-core`: new `credential-protection` feature, credentials that a
+  server received over an insecure channel (RFC 10095) without I/O:
+  `credential_protection::Detector` finds them in the fields, cookies and
+  query of a request, `forbidden` is the answer, and `RateLimit` bounds
+  their revocation.
+- `whitetext`: the `credential-protection` feature passes it through as
+  `whitetext::credential_protection`, and with `h1` adds
+  `server::ProtectCredentials`: cleartext requests with credentials get the
+  same 403 whether these are valid or not, and `on_exposed` reports the
+  credentials at a limited rate.
 - `whitetext` (`memento`): `Client::get_memento` follows the way to a
   Memento to `https` URIs too when the client has a TLS configuration.
 - `whitetext-core`: new `hsts` feature, HTTP Strict Transport Security (RFC
