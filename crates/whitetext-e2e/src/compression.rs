@@ -154,8 +154,10 @@ async fn request(client: &Client, base: &str, coding: ContentCoding) -> Result<(
 
 /// Gets the second version without the first, then with it.
 async fn dictionaries(protocol: &str, base: &str) -> Result<(), String> {
-    // The run's network has no TLS for whitetext.
-    let dictionaries = Dictionaries::new().treat_as_secure(base);
+    let mut dictionaries = Dictionaries::new();
+    if transport::scheme(protocol) == "http" {
+        dictionaries = dictionaries.treat_as_secure(base);
+    }
     let client = transport::client(protocol)?
         .decompress(DecodeOptions::new())
         .dictionaries(dictionaries.clone())

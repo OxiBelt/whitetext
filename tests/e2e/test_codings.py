@@ -57,8 +57,8 @@ class OutputTest(unittest.TestCase):
 
     def test_scenario_names(self) -> None:
         names = codings.scenario_names("nginx", ["http1", "h2", "h2c", "ws"])
-        self.assertEqual(len(names), 14)
-        self.assertEqual(len(set(names)), 14)
+        self.assertEqual(len(names), 21)
+        self.assertEqual(len(set(names)), 21)
 
 
 class PeerTest(unittest.TestCase):
