@@ -10,9 +10,11 @@ mod tls_support;
 use std::sync::{Arc, Mutex};
 
 use tls_support::Pki;
+use tokio::net::{TcpListener, TcpStream};
 use whitetext::client::{Builder, Client, ConcealedKeys, ProtectionSpace};
 use whitetext::security::concealed::{
-    Algorithm, CONCEALED_AUTH_EXPORT, ClientKey, EXPORT_LEN, Export, Proof, PublicKey,
+    Algorithm, CONCEALED_AUTH_EXPORT, ClientKey, EXPORT_LEN, Export, MAX_FIELD_LEN, Proof,
+    PublicKey,
 };
 use whitetext::security::crypto::PrivateKeyFormat;
 use whitetext::security::crypto::rustcrypto::provider;
@@ -230,6 +232,59 @@ async fn hosts_in_any_case() {
         for host in ["LOCALHOST", "localhost", "LocalHost"] {
             let uri = origin.replace("localhost", host);
             assert_eq!(ask(&client, get(&uri, &[])).await, "alice@");
+            // The caller may set the field too.
+            let host = Uri::from_bytes(origin.as_bytes()).unwrap();
+            let host = host.authority().unwrap().to_string();
+            let fields = [(HeaderName::HOST, host.as_bytes())];
+            assert_eq!(ask(&client, get(&uri, &fields)).await, "alice@");
+        }
+    }
+}
+
+/// Requests that move to another connection, also those that find out only
+/// when they are sent that theirs is gone, get the credentials of the new
+/// one.
+#[tokio::test]
+async fn connections_that_go_away() {
+    let seen = Seen::default();
+    let origin = start_tls(service(&seen, false)).await;
+    let server = origin.replace("https://", "");
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("https://localhost:{}", relay.local_addr().unwrap().port());
+    let (cut, _) = tokio::sync::broadcast::channel::<()>(1);
+    let cutter = cut.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut client, _) = relay.accept().await.unwrap();
+            let mut server = TcpStream::connect(&server).await.unwrap();
+            let mut cut = cutter.subscribe();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut client, &mut server) => {}
+                    _ = cut.recv() => {}
+                }
+            });
+        }
+    });
+    for (number, builder) in builders().into_iter().enumerate() {
+        let client = builder()
+            .concealed(with_key(&origin, key("alice", 1)))
+            .build();
+        let mut values = Vec::new();
+        for _ in 0..20 {
+            let mut response = client.request(get(&origin, &[])).await;
+            if let Err(error) = &response {
+                // The client itself sends a request again only in HTTP/1.1.
+                assert!(matches!(error.kind(), ErrorKind::Io(_)), "{error}");
+                assert!(cfg!(feature = "h2") && number == 1);
+                response = client.request(get(&origin, &[])).await;
+            }
+            let body = response.unwrap().body.collect().await.unwrap();
+            assert_eq!(body, b"alice@");
+            let value = authorization(&last(&seen))[0].to_vec();
+            assert!(!values.contains(&value));
+            values.push(value);
+            cut.send(()).unwrap();
         }
     }
 }
@@ -238,10 +293,16 @@ async fn hosts_in_any_case() {
 /// that knows the keys.
 #[tokio::test]
 async fn behind_a_frontend() {
+    frontend(Client::new()).await;
+    #[cfg(feature = "h2")]
+    frontend(Client::builder().http2_prior_knowledge(true).build()).await;
+}
+
+async fn frontend(client: Client) {
     let seen = Seen::default();
     let backend = start(service(&seen, true)).await;
     let forward = {
-        let (client, backend) = (Client::new(), backend.clone());
+        let backend = backend.clone();
         move |mut request: Request<Body>| {
             let client = client.clone();
             request.head.scheme = Some(Scheme::HTTP);
@@ -264,6 +325,11 @@ async fn behind_a_frontend() {
         let stolen = [(HeaderName::AUTHORIZATION, &stolen[..]), forged[0].clone()];
         assert_eq!(ask(&builder().build(), get(&origin, &stolen)).await, "");
     }
+    // The client cannot have the backend's connection drop the field.
+    let keys = with_key(&origin, key("alice", 1));
+    let client = builders()[0]().concealed(keys).build();
+    let fields = [(HeaderName::CONNECTION, &b"concealed-auth-export"[..])];
+    assert_eq!(ask(&client, get(&origin, &fields)).await, "alice@");
 }
 
 /// The export of a client is not believed, unless the server is told that
@@ -292,12 +358,20 @@ async fn forged_keying_material() {
 }
 
 #[tokio::test]
-async fn only_over_tls() {
+async fn unusable_spaces() {
     let space = ProtectionSpace::new("http://localhost").unwrap();
     let error = ConcealedKeys::new()
         .with_key(space, key("alice", 1))
         .unwrap_err();
     assert!(matches!(error.kind(), ErrorKind::UnsupportedScheme));
+    // A realm that cannot be sent.
+    for realm in [&b"a\nb"[..], &[b'a'; MAX_FIELD_LEN + 1]] {
+        let space = ProtectionSpace::new("https://localhost").unwrap();
+        let error = ConcealedKeys::new()
+            .with_key(space.with_realm(realm), key("alice", 1))
+            .unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::Authentication(_)));
+    }
     let keys = with_key("https://localhost", key("alice", 1));
     let debug = format!("{keys:?}");
     assert!(debug.contains("localhost") && !debug.contains("alice"));

@@ -157,7 +157,12 @@ impl TlsIo {
     /// request about to go out on it; tells whether it did.
     #[cfg(feature = "concealed")]
     pub(super) fn authorize(&mut self, head: &mut RequestHead) -> bool {
-        self.signer.authorize(self.stream.get_ref().1, head)
+        let host = head
+            .headers
+            .get(whitetext_core::HeaderName::HOST)
+            .filter(|_| self.info.protocol() == ApplicationProtocol::Http11)
+            .and_then(|host| Authority::from_bytes(host.as_bytes()).ok());
+        self.signer.authorize(self.stream.get_ref().1, head, host)
     }
 
     /// Leaves the closure alert to a protocol that takes over the

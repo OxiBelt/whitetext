@@ -27,7 +27,8 @@ use crate::body::Body;
 /// it may also look at [`Proof::realm`]. If there is none, if the proof is
 /// wrong, or if the credentials are malformed, the service gets the request
 /// without them, as if the client had not sent any (§6.1, §6.3).
-/// `Authorization` fields of other schemes are left alone.
+/// `Authorization` fields of other schemes are left alone, and
+/// `Proxy-Authorization` is not looked at.
 ///
 /// An attacker can time the answers. A request with a known key ID takes
 /// longer than others by the lookup and the check of a signature, so key
@@ -162,10 +163,16 @@ where
 /// A request with well-formed `Concealed` credentials reaches the service
 /// with the keying material of its TLS connection in
 /// `Concealed-Auth-Export`. The field is removed from what clients send,
-/// always. The service forwards the request with both fields unchanged,
-/// over a connection that nobody else can read or write, to a server such
-/// as [`AcceptConcealed`] with
+/// always, and its name from `Connection`. The service forwards the request
+/// with both fields unchanged, over a connection that nobody else can read
+/// or write, to a server such as [`AcceptConcealed`] with
 /// [`behind_frontend`](AcceptConcealed::behind_frontend).
+///
+/// It has to see the requests as the server got them, before any wrapper
+/// replaces their bodies or changes `Authorization`. The head in
+/// [`Upgraded::request`](super::Upgraded::request) is the one that the
+/// client sent: a proxy that forwards from there calls [`Export::remove`]
+/// on it, or keeps the head that its service got.
 #[derive(Clone, Debug)]
 pub struct ForwardConcealed<S> {
     inner: S,

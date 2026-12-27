@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use browntls::ClientConnection;
-use whitetext_core::{HeaderName, HeaderValue, RequestHead};
+use whitetext_core::{Authority, HeaderName, HeaderValue, RequestHead};
 use whitetext_security::concealed::{ClientKey, EXPORT_LEN, EXPORTER_LABEL, Export, Target};
 
 use super::{Builder, Client, ProtectionSpace};
@@ -31,6 +31,10 @@ const MAX_KEPT: usize = 4;
 /// `CONNECT` that is not an extended one, or on a TLS 1.2 connection
 /// without the extended master secret, whose keying material is not its own
 /// (§7). It then gets the answer that the server gives to everyone.
+/// `Proxy-Authorization` is not supported.
+///
+/// A gateway that relays the requests of others with such a client sends
+/// them all as its own: it should use a client without keys.
 ///
 /// Do not use a key for more than one origin, or the origins can tell that
 /// their user is the same (§8).
@@ -76,11 +80,19 @@ impl ConcealedKeys {
     /// if the server's operator said so.
     ///
     /// Fails with [`ErrorKind::UnsupportedScheme`] for an `http` origin,
-    /// where the scheme cannot be used (§7).
+    /// where the scheme cannot be used (§7), and with
+    /// [`ErrorKind::Authentication`] if the key does not sign, or if the
+    /// realm is longer than
+    /// [`MAX_FIELD_LEN`](whitetext_security::concealed::MAX_FIELD_LEN) or
+    /// has characters that a header field cannot hold.
     pub fn with_key(mut self, space: ProtectionSpace, key: ClientKey) -> Result<Self, Error> {
         if !space.is_secure() {
             return Err(ErrorKind::UnsupportedScheme.into());
         }
+        // Credentials for no connection, to learn now whether there will be
+        // any.
+        key.credentials(&Export::new([0; EXPORT_LEN]), space.realm())
+            .map_err(|error| ErrorKind::Authentication(Box::new(error)))?;
         self.keys.push((space, Arc::new(key)));
         Ok(self)
     }
@@ -141,11 +153,13 @@ impl Signer {
 
     /// Adds credentials to `head`, a request about to go out on
     /// `connection`, if there is a key for it and it has none yet; tells
-    /// whether it did.
+    /// whether it did. `host` is the `Host` field that it goes out with, if
+    /// it takes the place of the authority, as in HTTP/1.1.
     pub(super) fn authorize(
         &mut self,
         connection: &ClientConnection,
         head: &mut RequestHead,
+        host: Option<Authority>,
     ) -> bool {
         if head.headers.contains(HeaderName::AUTHORIZATION) {
             return false;
@@ -153,7 +167,12 @@ impl Signer {
         let Some((number, space, key)) = self.keys.find(head) else {
             return false;
         };
-        let Some(target) = Target::of(head) else {
+        let target = match (&head.scheme, host) {
+            // Both ends take the host as it is written.
+            (Some(scheme), Some(host)) if Target::of(head).is_some() => Target::new(scheme, &host),
+            _ => Target::of(head),
+        };
+        let Some(target) = target else {
             return false;
         };
         let known = self
