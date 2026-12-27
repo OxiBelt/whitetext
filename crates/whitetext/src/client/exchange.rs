@@ -1,6 +1,10 @@
 //! One request and its response, driven in a task.
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use std::future::poll_fn;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::oneshot;
 use whitetext_core::{HeaderMap, Method, Request, Response, StatusCode};
 use whitetext_h1::conn::ClientEvent;
@@ -8,6 +12,7 @@ use whitetext_h1::framing::{Framing, response_framing};
 
 use super::OnInformational;
 use super::pool::{Pooled, Slot};
+use super::stream::Stream;
 use crate::body::{Body, BodySender, Frame};
 use crate::error::{Error, ErrorKind};
 
@@ -63,9 +68,67 @@ struct Exchange {
     /// while the request is still being sent, and waits for its response
     /// to be read, cannot stall both sides (RFC 10036, incremental
     /// delivery in both directions).
-    out: Vec<u8>,
-    /// How much of `out` is already written.
+    out: Output,
+}
+
+/// Output on its way to the transport.
+#[derive(Default)]
+struct Output {
+    buf: Vec<u8>,
+    /// How much of `buf` is already written.
     sent: usize,
+    /// Whether the transport may still hold what was written: a TLS stream
+    /// does until it is flushed.
+    needs_flush: bool,
+    /// Why writing failed. The request ends there, but the server may have
+    /// answered before it closed the connection, so reading goes on.
+    failed: Option<std::io::Error>,
+    /// Whether reading goes first the next time both are possible.
+    read_first: bool,
+}
+
+impl Output {
+    /// Gives the rest of the request up.
+    fn fail(&mut self, error: std::io::Error) {
+        self.buf.clear();
+        self.sent = 0;
+        self.needs_flush = false;
+        self.failed = Some(error);
+    }
+
+    /// Whether everything was written and flushed.
+    fn is_done(&self) -> bool {
+        self.buf.is_empty() && !self.needs_flush
+    }
+
+    fn push(&mut self, output: Vec<u8>) {
+        if self.buf.is_empty() {
+            self.buf = output;
+        } else {
+            self.buf.extend_from_slice(&output);
+        }
+    }
+
+    /// Writes some of the output, or flushes `io` once all of it is
+    /// written.
+    fn poll(&mut self, io: &mut Stream, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        let io = Pin::new(io);
+        if self.buf.is_empty() {
+            return io.poll_flush(cx).map_ok(|()| self.needs_flush = false);
+        }
+        io.poll_write(cx, &self.buf[self.sent..]).map(|written| {
+            match written? {
+                0 => return Err(std::io::ErrorKind::WriteZero.into()),
+                n => self.sent += n,
+            }
+            self.needs_flush = true;
+            if self.sent == self.buf.len() {
+                self.buf.clear();
+                self.sent = 0;
+            }
+            Ok(())
+        })
+    }
 }
 
 enum Pending {
@@ -77,7 +140,7 @@ enum Woke {
     RequestFrame(Option<Result<Frame, Error>>),
     Room(bool),
     Read(std::io::Result<usize>),
-    Wrote(std::io::Result<usize>),
+    Wrote(std::io::Result<()>),
     /// The caller dropped the response future or the response body.
     Abandoned,
 }
@@ -115,13 +178,20 @@ async fn drive(
         pending: None,
         response_done: false,
         read_buf: vec![0; READ_BUF],
-        out: Vec::new(),
-        sent: 0,
+        out: Output::default(),
     };
     match exchange.run().await {
         Ok(true) => slot.put(exchange.pooled),
         Ok(false) => {}
-        Err(error) => exchange.fail(error),
+        Err(error) => {
+            // Without an answer, a connection that broke while writing
+            // tells more than its end.
+            let first = exchange.out.failed.take();
+            exchange.fail(match first {
+                Some(first) if exchange.head_tx.is_some() && is_stale(&error) => first.into(),
+                _ => error,
+            });
+        }
     }
 }
 
@@ -131,20 +201,18 @@ impl Exchange {
         loop {
             if self.pooled.conn.has_output() {
                 let output = self.pooled.conn.take_output();
-                if self.out.is_empty() {
-                    self.out = output;
-                } else {
-                    self.out.extend_from_slice(&output);
+                if self.out.failed.is_none() {
+                    self.out.push(output);
                 }
             }
             if self.response_done {
-                if self.request_body.is_some() {
+                if self.request_body.is_some() || self.out.failed.is_some() {
                     // The server answered before the request body was
                     // sent: the rest is not sent and the connection is
                     // not reused.
                     return Ok(false);
                 }
-                if !self.out.is_empty() && !self.write_output()? {
+                if !self.write_output().await? {
                     // The request's end did not fit in the transport: the
                     // caller already has the whole response and nothing
                     // could bound a wait for a peer that stopped reading,
@@ -185,22 +253,20 @@ impl Exchange {
     /// Writes the rest of the output, once the response was read, as far
     /// as the transport takes it without waiting; `Ok(false)` when some is
     /// left.
-    fn write_output(&mut self) -> Result<bool, Error> {
-        while self.sent < self.out.len() {
-            match self.pooled.io.try_write(&self.out[self.sent..]) {
-                Ok(0) => {
-                    return Err(std::io::Error::from(std::io::ErrorKind::WriteZero).into());
+    async fn write_output(&mut self) -> Result<bool, Error> {
+        // Outside Tokio's budget, which may be used up: only the transport
+        // decides.
+        tokio::task::unconstrained(poll_fn(|cx| {
+            while !self.out.is_done() {
+                match self.out.poll(&mut self.pooled.io, cx) {
+                    Poll::Ready(Ok(())) => {}
+                    Poll::Ready(Err(error)) => return Poll::Ready(Err(error.into())),
+                    Poll::Pending => return Poll::Ready(Ok(false)),
                 }
-                Ok(n) => self.sent += n,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    return Ok(false);
-                }
-                Err(error) => return Err(error.into()),
             }
-        }
-        self.out.clear();
-        self.sent = 0;
-        Ok(true)
+            Poll::Ready(Ok(true))
+        }))
+        .await
     }
 
     fn process_events(&mut self) -> Result<(), Error> {
@@ -224,7 +290,7 @@ impl Exchange {
                         Ok(Framing::Empty) => Some(0),
                         _ => None,
                     };
-                    let body = if switched {
+                    let mut body = if switched {
                         // Protocol switches are not supported by the
                         // high-level client: the connection is dropped.
                         self.response_done = true;
@@ -235,6 +301,7 @@ impl Exchange {
                         self.response_body = Some(sender);
                         body
                     };
+                    self.pooled.io.mark(&mut body);
                     if let Some(head_tx) = self.head_tx.take() {
                         let _ = head_tx.send(Ok(Response::new(head, body)));
                     }
@@ -300,8 +367,8 @@ impl Exchange {
     async fn wait(&mut self) -> Result<(), Error> {
         // The next piece of the request body is taken only once the last
         // one was written, which bounds the output held here.
-        let writing = !self.out.is_empty();
-        let sending = self.request_body.is_some() && !writing;
+        let writing = !self.out.is_done();
+        let sending = self.request_body.is_some() && self.out.buf.is_empty();
         let has_pending = self.pending.is_some();
         let reading = self.pooled.conn.wants_read() && !has_pending;
         let has_head_tx = self.head_tx.is_some();
@@ -310,11 +377,31 @@ impl Exchange {
             let head_tx = &mut self.head_tx;
             let request_body = &mut self.request_body;
             let response_body = &self.response_body;
-            let (mut reader, mut writer) = self.pooled.io.split();
+            let (io, out) = (&mut self.pooled.io, &mut self.out);
             let read_buf = &mut self.read_buf;
-            let out = &self.out[self.sent..];
             tokio::select! {
-                written = writer.write(out), if writing => Woke::Wrote(written),
+                // One transport, so one branch for both directions.
+                moved = poll_fn(|cx| {
+                    // They take turns, so that neither holds up the other.
+                    let read_first = out.read_first;
+                    for read in [read_first, !read_first] {
+                        if read && reading {
+                            let mut buf = ReadBuf::new(read_buf);
+                            if let Poll::Ready(read) = Pin::new(&mut *io).poll_read(cx, &mut buf) {
+                                out.read_first = false;
+                                let read = read.map(|()| buf.filled().len());
+                                return Poll::Ready(Woke::Read(read));
+                            }
+                        } else if !read
+                            && writing
+                            && let Poll::Ready(written) = out.poll(io, cx)
+                        {
+                            out.read_first = true;
+                            return Poll::Ready(Woke::Wrote(written));
+                        }
+                    }
+                    Poll::Pending
+                }), if writing || reading => moved,
                 frame = async {
                     match request_body {
                         Some(body) => body.frame().await,
@@ -327,7 +414,6 @@ impl Exchange {
                         None => false,
                     }
                 }, if has_pending => Woke::Room(room),
-                read = reader.read(read_buf), if reading => Woke::Read(read),
                 () = async {
                     match head_tx {
                         Some(head_tx) => head_tx.closed().await,
@@ -366,16 +452,11 @@ impl Exchange {
                 self.head_tx = None;
                 self.response_body = None;
             }
-            Woke::Wrote(written) => match written? {
-                0 => return Err(std::io::Error::from(std::io::ErrorKind::WriteZero).into()),
-                n => {
-                    self.sent += n;
-                    if self.sent == self.out.len() {
-                        self.out.clear();
-                        self.sent = 0;
-                    }
-                }
-            },
+            Woke::Wrote(Ok(())) => {}
+            Woke::Wrote(Err(error)) => {
+                self.request_body = None;
+                self.out.fail(error);
+            }
             Woke::Read(read) => match read? {
                 0 => self.pooled.conn.receive_eof(),
                 n => self.pooled.conn.receive(&self.read_buf[..n]),
@@ -392,5 +473,62 @@ impl Exchange {
         } else if let Some(sender) = self.response_body.take() {
             sender.fail(error);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use whitetext_core::{RequestHead, Uri};
+
+    use super::*;
+    use crate::client::Client;
+
+    /// Runs a request on a connection that takes no output, whose server
+    /// sends `answer` a little later.
+    async fn unwritable(answer: &'static [u8]) -> Result<Response<Body>, Error> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut io = TcpStream::connect(addr).await.unwrap();
+        io.shutdown().await.unwrap();
+        let (mut server, _) = listener.accept().await.unwrap();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            server.write_all(answer).await.unwrap();
+            server.shutdown().await.unwrap();
+            let _ = server.read(&mut [0; 16]).await;
+        });
+        let client = Client::new();
+        let key = crate::client::Key {
+            secure: false,
+            host: addr.ip().to_string(),
+            port: addr.port(),
+        };
+        let uri = Uri::from_bytes(format!("http://{addr}/").as_bytes()).unwrap();
+        let mut head = RequestHead::from_uri(Method::POST, uri);
+        let body = Body::from("content");
+        client.prepare(&mut head, &body).unwrap();
+        run(
+            client.inner.pooled(Stream::Tcp(io)),
+            Request::new(head, body),
+            client.pool_slot(&key),
+            None,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn responses_are_read_after_a_write_error() {
+        let answer = b"HTTP/1.1 413 Too Large\r\nContent-Length: 2\r\n\r\nno";
+        let response = unwritable(answer).await.unwrap();
+        assert_eq!(response.status().as_u16(), 413);
+        assert_eq!(response.body.collect().await.unwrap(), b"no");
+        // Without a response the write error is reported, and an invalid
+        // one is an error of its own.
+        let error = unwritable(b"").await.unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::Io(_)), "{error}");
+        let error = unwritable(b"nonsense\r\n\r\n").await.unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::Http1(_)), "{error}");
     }
 }
