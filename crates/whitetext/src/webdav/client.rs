@@ -1,13 +1,40 @@
 //! A WebDAV client on [`Client`].
+//!
+//! The methods of the WebDAV extensions live in submodules, each behind
+//! the feature of its extension; they share the private helpers here.
+
+#[cfg(feature = "webdav-acl")]
+mod acl;
+#[cfg(feature = "webdav-add-member")]
+mod add_member;
+#[cfg(feature = "webdav-mkcol")]
+mod mkcol;
+#[cfg(feature = "webdav-ordering")]
+mod ordering;
+#[cfg(feature = "webdav-prefer")]
+mod prefer;
+#[cfg(feature = "webdav-quota")]
+mod quota;
+#[cfg(feature = "webdav-redirectref")]
+mod redirectref;
+#[cfg(feature = "webdav-redirectref")]
+pub use redirectref::RedirectTarget;
+mod report;
+#[cfg(feature = "webdav-search")]
+mod search;
+#[cfg(feature = "webdav-versioning")]
+mod versioning;
+#[cfg(feature = "webdav-versioning")]
+mod versioning_advanced;
 
 use std::fmt;
 
-use whitetext_core::webdav::xml::{Element, Limits};
+use whitetext_core::webdav::xml::{Element, Limits, Name};
 use whitetext_core::webdav::{
     Bind, BodyError, ComplianceClass, Condition, Depth, IfCondition, IfGroup, IfHeader, IfState,
-    LockDiscovery, LockInfo, MultiStatus, Outcome, PropFind, PropPatch, Resource, Timeout,
-    is_segment, lock_token_value, overwrite_value, parse_dav, parse_destination, parse_lock_token,
-    unbind_element,
+    LockDiscovery, LockInfo, MultiStatus, Outcome, PropFind, PropPatch, PropStat, Resource,
+    Timeout, is_segment, lock_token_value, overwrite_value, parse_dav, parse_destination,
+    parse_lock_token, unbind_element,
 };
 
 use crate::client::Client;
@@ -43,6 +70,16 @@ pub enum DavError {
     /// all (RFC 4918 §9.2, §9.6.1, §9.8.5, RFC 4791 §5.3.1.1). The body
     /// says which.
     Partial(MultiStatus),
+    /// The server refused a request that sets properties as it creates a
+    /// resource, such as an extended `MKCOL` (RFC 5689 §3), and said for
+    /// each property why: the ones that failed and those that would
+    /// otherwise have been set, with 424 (Failed Dependency).
+    Properties {
+        /// The status of the response.
+        status: StatusCode,
+        /// The properties, grouped by status, with their errors.
+        propstats: Vec<PropStat>,
+    },
     /// The response body is not the XML the method answers with.
     Body(BodyError),
     /// An argument or a response field is invalid: the text names it.
@@ -55,6 +92,9 @@ impl fmt::Display for DavError {
             Self::Http(error) => write!(f, "WebDAV request failed: {error}"),
             Self::Status { status, .. } => write!(f, "WebDAV request failed with {status}"),
             Self::Partial(_) => f.write_str("WebDAV request failed for some resources"),
+            Self::Properties { status, .. } => {
+                write!(f, "WebDAV request failed with {status} for its properties")
+            }
             Self::Body(error) => write!(f, "invalid WebDAV response body: {error}"),
             Self::Invalid(what) => write!(f, "invalid WebDAV {what}"),
         }
@@ -146,6 +186,12 @@ pub struct DavClient {
     client: Client,
     limits: Limits,
     max_body: usize,
+    /// Whether requests carry `Apply-To-Redirect-Ref: T` (RFC 4437).
+    #[cfg(feature = "webdav-redirectref")]
+    apply_to_redirect_refs: bool,
+    /// The `Label` field of every request (RFC 3253 §8.3).
+    #[cfg(feature = "webdav-versioning")]
+    label: Option<HeaderValue>,
 }
 
 impl DavClient {
@@ -155,6 +201,10 @@ impl DavClient {
             client,
             limits: Limits::DEFAULT,
             max_body: MAX_BODY,
+            #[cfg(feature = "webdav-redirectref")]
+            apply_to_redirect_refs: false,
+            #[cfg(feature = "webdav-versioning")]
+            label: None,
         }
     }
 
@@ -224,6 +274,45 @@ impl DavClient {
         Ok(Resource::list(&answer))
     }
 
+    /// The properties `names` of the resource at `uri` that the server
+    /// found: a `PROPFIND` of `Depth: 0` (RFC 4918 §9.1), whose 200 (OK)
+    /// property elements are returned in the order of the answer. A
+    /// property the server does not report, such as one answered with
+    /// 404 (Not Found) or 403 (Forbidden), is left out. A response with a
+    /// status instead of properties is an error with that status.
+    pub async fn properties(&self, uri: &str, names: &[Name]) -> Result<Vec<Element>, DavError> {
+        self.found_properties(uri, names, HeaderMap::new()).await
+    }
+
+    /// [`DavClient::properties`] with the fields `headers`.
+    async fn found_properties(
+        &self,
+        uri: &str,
+        names: &[Name],
+        mut headers: HeaderMap,
+    ) -> Result<Vec<Element>, DavError> {
+        headers.insert(HeaderName::DEPTH, HeaderValue::from_static("0"));
+        let request = PropFind::Prop(names.to_vec()).to_element();
+        let response = self
+            .send(Method::PROPFIND, uri, headers, Some(request))
+            .await?;
+        let answer = self.multistatus(response).await?;
+        let Some(response) = answer.responses.into_iter().next() else {
+            return Err(DavError::Invalid("PROPFIND answer without a response"));
+        };
+        match response.outcome {
+            Outcome::PropStat(propstats) => Ok(propstats
+                .into_iter()
+                .filter(|p| p.status == StatusCode::OK)
+                .flat_map(|p| p.properties)
+                .collect()),
+            Outcome::Status(status) => Err(DavError::Status {
+                status,
+                conditions: response.error,
+            }),
+        }
+    }
+
     /// `PROPPATCH` (RFC 4918 §9.2): sets and removes properties, all or
     /// none. A property that fails makes them all fail, and the answer,
     /// which the server sends with 207 either way, becomes
@@ -240,17 +329,7 @@ impl DavClient {
             .send(Method::PROPPATCH, uri, headers, Some(body))
             .await?;
         let answer = self.multistatus(response).await?;
-        let failed = answer
-            .responses
-            .iter()
-            .any(|response| match &response.outcome {
-                Outcome::PropStat(propstats) => propstats.iter().any(|p| !p.status.is_success()),
-                Outcome::Status(status) => !status.is_success(),
-            });
-        if failed {
-            return Err(DavError::Partial(answer));
-        }
-        Ok(answer)
+        proppatch_answer(answer)
     }
 
     /// `MKCOL` (RFC 4918 §9.3): creates a collection.
@@ -285,12 +364,12 @@ impl DavClient {
             return Err(DavError::Invalid("COPY depth"));
         }
         self.transfer(
+            if_headers(condition)?,
             Method::COPY,
             uri,
             destination,
             Some(depth),
             overwrite,
-            condition,
         )
         .await
     }
@@ -303,8 +382,15 @@ impl DavClient {
         overwrite: bool,
         condition: Option<&IfHeader>,
     ) -> Result<Transfer, DavError> {
-        self.transfer(Method::MOVE, uri, destination, None, overwrite, condition)
-            .await
+        self.transfer(
+            if_headers(condition)?,
+            Method::MOVE,
+            uri,
+            destination,
+            None,
+            overwrite,
+        )
+        .await
     }
 
     /// `LOCK` (RFC 4918 §9.10): asks for a new lock of `depth` (0 or
@@ -432,16 +518,17 @@ impl DavClient {
         Ok(created_or_replaced(&response))
     }
 
+    /// `COPY` or `MOVE` with the fields `headers` and those of the
+    /// transfer.
     async fn transfer(
         &self,
+        mut headers: HeaderMap,
         method: Method,
         uri: &str,
         destination: &str,
         depth: Option<Depth>,
         overwrite: bool,
-        condition: Option<&IfHeader>,
     ) -> Result<Transfer, DavError> {
-        let mut headers = if_headers(condition)?;
         let destination = parse_destination(destination.as_bytes())
             .map_err(|_| DavError::Invalid("destination"))?;
         headers.insert(
@@ -480,8 +567,7 @@ impl DavClient {
         self.send_body(method, uri, headers, body).await
     }
 
-    /// Sends a request with `body` as it is, its `Content-Type` in
-    /// `headers`.
+    /// Sends a request with `body` as it is; `headers` describe it.
     pub(crate) async fn send_body(
         &self,
         method: Method,
@@ -491,6 +577,10 @@ impl DavClient {
     ) -> Result<Response<Body>, DavError> {
         let uri = Uri::from_bytes(uri.as_bytes())
             .map_err(|_| DavError::Http(Error::new(ErrorKind::InvalidUri)))?;
+        #[cfg(feature = "webdav-redirectref")]
+        let headers = redirectref::apply(headers, self.apply_to_redirect_refs);
+        #[cfg(feature = "webdav-versioning")]
+        let headers = versioning::label(headers, self.label.as_ref(), &method)?;
         let mut head = RequestHead::from_uri(method, uri);
         head.headers = headers;
         Ok(self.client.request(Request::new(head, body)).await?)
@@ -501,7 +591,7 @@ impl DavClient {
     /// read up to the size limit; other statuses are errors as for
     /// [`expect`](Self::expect).
     #[cfg(any(feature = "webdav-sync", feature = "caldav", feature = "carddav"))]
-    pub(crate) async fn report(
+    pub(crate) async fn report_body(
         &self,
         uri: &str,
         depth: Option<Depth>,
@@ -583,6 +673,48 @@ fn if_headers(condition: Option<&IfHeader>) -> Result<HeaderMap, DavError> {
         headers.insert(HeaderName::IF, header_value(condition.to_string())?);
     }
     Ok(headers)
+}
+
+/// A `PROPPATCH` answer, or [`DavError::Partial`] if some property
+/// failed.
+fn proppatch_answer(answer: MultiStatus) -> Result<MultiStatus, DavError> {
+    let failed = answer
+        .responses
+        .iter()
+        .any(|response| match &response.outcome {
+            Outcome::PropStat(propstats) => propstats.iter().any(|p| !p.status.is_success()),
+            Outcome::Status(status) => !status.is_success(),
+        });
+    if failed {
+        return Err(DavError::Partial(answer));
+    }
+    Ok(answer)
+}
+
+/// The `Location` field of `response`, resolved against the absolute URI
+/// `base`.
+#[cfg(any(feature = "webdav-add-member", feature = "webdav-versioning"))]
+fn location(response: &Response<Body>, base: &str) -> Result<String, DavError> {
+    let location = response
+        .headers()
+        .get(HeaderName::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or(DavError::Invalid("Location field"))?;
+    resolve(base, location)
+}
+
+/// `reference` resolved against the absolute URI `base`.
+#[cfg(any(feature = "webdav-add-member", feature = "webdav-versioning"))]
+fn resolve(base: &str, reference: &str) -> Result<String, DavError> {
+    use whitetext_core::uri::Reference;
+
+    let base = Reference::parse(base.as_bytes()).map_err(|_| DavError::Invalid("URI"))?;
+    let reference =
+        Reference::parse(reference.as_bytes()).map_err(|_| DavError::Invalid("URI reference"))?;
+    let target = reference
+        .resolve(&base)
+        .map_err(|_| DavError::Invalid("URI reference"))?;
+    Ok(target.to_string())
 }
 
 fn created_or_replaced(response: &Response<Body>) -> Transfer {

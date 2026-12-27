@@ -6,6 +6,44 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext` (`webdav-versioning`, with `h1`): `DavClient::mkworkspace`,
+  `mkactivity`, `merge`, `baseline_control`, `merge_preview`,
+  `compare_baseline` and `latest_activity_version` for the advanced
+  versioning packages of RFC 3253.
+- `whitetext` (`webdav-versioning`, with `h1`): `DavClient::labeled`,
+  `version_control`, `checkout`, `checkin`, `uncheckout`, `update`,
+  `label`, `version_tree`, `locate_by_history` and `versioning_options`
+  for the basic versioning packages of RFC 3253.
+- `whitetext` (`webdav-acl`, with `h1`): `DavClient::read_acl`, `set_acl`,
+  `supported_privileges`, `current_user_privileges`,
+  `principal_collections` and the principal reports
+  `acl_principal_prop_set`, `principal_match`,
+  `principal_property_search` and `principal_search_property_set` (RFC
+  3744).
+- `whitetext` (`webdav-search`, with `h1`): `DavClient::search_grammars`
+  (`DASL`), `supported_query_grammars`, `search`, `basic_search` and
+  `query_schema` (RFC 5323).
+- `whitetext` (`webdav-redirectref`, with `h1`): `DavClient::mkredirectref`,
+  `update_redirectref`, `redirect_target` and `apply_to_redirect_refs`,
+  a client whose requests apply to redirect references themselves (RFC
+  4437).
+- `whitetext` (`webdav-ordering`, with `h1`): `DavClient::ordering_type`,
+  `mkcol_ordered`, `orderpatch`, `copy_to_position` and
+  `move_to_position` for ordered collections (RFC 3648).
+- `whitetext` (with `h1`): `DavClient::mkcol_extended` (`webdav-mkcol`,
+  RFC 5689), with the new `DavError::Properties` for refusals that list
+  the properties; `add_member_uri`, `post_member` and `add_member`
+  (`webdav-add-member`, RFC 5995); and `quota` (`webdav-quota`, RFC 4331).
+- `whitetext` (`webdav-prefer`, with `h1`): `DavClient::propfind_minimal`,
+  `report_minimal` and `proppatch_minimal` prefer minimal answers (RFC
+  8144 §2), `depth-noroot` on request (§4); the client minimizes the
+  answers itself too, and takes 204 (No Content) or 200 (OK) for a
+  `PROPPATCH`.
+- `whitetext` (`webdav`, with `h1`): `webdav::DavClient::report` for any
+  `REPORT` answered with 207 (Multi-Status), `report_document` for one
+  answered with a body of its own, `expand_property` (RFC 3253 §3.8),
+  `supported_reports` (`DAV:supported-report-set`) and `properties`, the
+  found properties of one resource.
 - `whitetext`: `client::MemoryCache` freshens a stored `GET` response with a
   `200` to the `HEAD` request that revalidated it (RFC 9111 §4.3.5): when it
   describes the same representation, the stored response takes its fields

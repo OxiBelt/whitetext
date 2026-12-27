@@ -171,6 +171,20 @@
 //! | `webdav-search` | `whitetext::webdav_search` | `SEARCH` with `DAV:basicsearch` (RFC 5323) |
 //! | `webdav-versioning` | `whitetext::webdav_versioning` | Versioning (RFC 3253) |
 //!
+//! With `h1`, `webdav::DavClient` sends the requests of the extensions:
+//! any `REPORT` (`report`, `report_document`), the expand-property report
+//! and `DAV:supported-report-set` with `webdav`, and the named properties
+//! of a resource (`properties`); minimal `PROPFIND`, `REPORT` and
+//! `PROPPATCH` answers with `webdav-prefer`; extended `MKCOL` with
+//! `webdav-mkcol`; `POST` of new members with `webdav-add-member`; and
+//! quotas with `webdav-quota`; ordering types, `ORDERPATCH` and
+//! positioned `MKCOL`, `COPY` and `MOVE` with `webdav-ordering`; and
+//! redirect references with `webdav-redirectref`; `SEARCH` with
+//! `webdav-search`; and access control lists, privileges and the
+//! principal reports with `webdav-acl`; and version control, checkout,
+//! checkin, labels, updates, workspaces, activities, merges, baselines
+//! and their reports with `webdav-versioning`.
+//!
 //! The content codings are features as well, off by default. Any of them
 //! turns on `compression`, which adds `whitetext::compression`: the
 //! decoders, the encoders and the choice of a response's coding of
