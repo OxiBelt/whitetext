@@ -162,7 +162,14 @@ impl Uploader<'_> {
 
     /// Sends `head` with `body` without following redirects (§4), passing
     /// interim responses to the upload state.
-    async fn send(&self, head: RequestHead, body: Body) -> Result<Response<Body>, Error> {
+    async fn send(
+        &self,
+        #[cfg_attr(not(feature = "hsts"), allow(unused_mut))] mut head: RequestHead,
+        body: Body,
+    ) -> Result<Response<Body>, Error> {
+        // The server names the upload resource, maybe with an `http` URI.
+        #[cfg(feature = "hsts")]
+        self.client.upgrade(&mut head);
         let state = Arc::clone(&self.state);
         let failure = Arc::clone(&self.interim_failure);
         let on_informational: super::OnInformational = Arc::new(move |head: ResponseHead| {
@@ -371,10 +378,13 @@ impl Client {
     /// authenticator's protection spaces keep apart.
     pub async fn upload(
         &self,
-        head: RequestHead,
+        #[cfg_attr(not(feature = "hsts"), allow(unused_mut))] mut head: RequestHead,
         data: impl Into<Vec<u8>>,
         options: &UploadOptions,
     ) -> Result<Response<Body>, Error> {
+        // Relative references to the upload resource resolve against it.
+        #[cfg(feature = "hsts")]
+        self.upgrade(&mut head);
         let base = match (&head.scheme, &head.authority, &head.path) {
             (Some(scheme), Some(authority), Some(path)) => Reference::from(&Uri::from_parts(
                 Some(scheme.clone()),
