@@ -61,8 +61,16 @@ fn serve_on(listener: TcpListener, mut config: ServerConfig, alpn: &[&str]) -> A
             counter.fetch_add(1, Ordering::SeqCst);
             let acceptor = acceptor.clone();
             tokio::spawn(async move {
-                let Ok(stream) = acceptor.accept(tcp).await else {
-                    return;
+                let stream = match acceptor.accept(tcp).into_fallible().await {
+                    Ok(stream) => stream,
+                    Err((_, mut tcp)) => {
+                        // Closing with unread input resets the connection,
+                        // and Windows then drops the alert that the client
+                        // has not read yet.
+                        let _ = tcp.shutdown().await;
+                        let _ = tcp.read_to_end(&mut Vec::new()).await;
+                        return;
+                    }
                 };
                 let config = Server::builder().config();
                 let _ = serve_tls_connection(stream, &echo, &config).await;
@@ -108,6 +116,15 @@ fn builder() -> Builder {
 
 fn post(port: u16, body: impl Into<Body>) -> Request<Body> {
     let uri = format!("https://localhost:{port}/");
+    let uri = Uri::from_bytes(uri.as_bytes()).unwrap();
+    Request::new(RequestHead::from_uri(Method::POST, uri), body.into())
+}
+
+/// Like [`post`], for tests with short time limits: a client on Windows
+/// may try `::1` first for `localhost`, and takes two seconds to learn that
+/// nothing listens there.
+fn post_to_address(port: u16, body: impl Into<Body>) -> Request<Body> {
+    let uri = format!("https://127.0.0.1:{port}/");
     let uri = Uri::from_bytes(uri.as_bytes()).unwrap();
     Request::new(RequestHead::from_uri(Method::POST, uri), body.into())
 }
@@ -305,8 +322,8 @@ async fn failed_attempts_are_shared() {
         .build();
     // The connection opens, but nobody answers the handshake.
     let (first, second) = tokio::join!(
-        client.request(post(port, "")),
-        client.request(post(port, ""))
+        client.request(post_to_address(port, "")),
+        client.request(post_to_address(port, ""))
     );
     for result in [first, second] {
         assert!(matches!(result.unwrap_err().kind(), ErrorKind::Timeout));
@@ -314,7 +331,7 @@ async fn failed_attempts_are_shared() {
     // The server recovers, and so does the client.
     let config = Pki::new().server_config();
     let served = serve_on(listener, config, &["h2", "http/1.1"]);
-    let response = client.request(post(port, "x")).await.unwrap();
+    let response = client.request(post_to_address(port, "x")).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert!(served.load(Ordering::SeqCst) >= 1);
 }
@@ -328,13 +345,13 @@ async fn attempts_serve_later_requests() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let client = builder().build();
-        let request = client.request(post(port, ""));
+        let request = client.request(post_to_address(port, ""));
         let wait = Duration::from_millis(50);
         assert!(tokio::time::timeout(wait, request).await.is_err());
         let accepted = serve_on(listener, Pki::new().server_config(), &[alpn]);
         // The handshake ends with nobody waiting.
         tokio::time::sleep(Duration::from_millis(300)).await;
-        let response = client.request(post(port, "x")).await.unwrap();
+        let response = client.request(post_to_address(port, "x")).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(accepted.load(Ordering::SeqCst), 1);
     }
@@ -348,17 +365,18 @@ async fn abandoned_attempts_end() {
     let port = listener.local_addr().unwrap().port();
     let client = builder().connect_timeout(None).build();
     let waiting = || {
-        let request = client.request(post(port, ""));
+        let request = client.request(post_to_address(port, ""));
         tokio::time::timeout(Duration::from_millis(100), request)
     };
     let (first, second) = tokio::join!(waiting(), waiting());
     assert!(first.is_err() && second.is_err());
     // It closed its connection.
-    let (mut tcp, _) = listener.accept().await.unwrap();
+    let accepted = tokio::time::timeout(LIMIT, listener.accept()).await;
+    let (mut tcp, _) = accepted.unwrap().unwrap();
     let closed = tokio::time::timeout(LIMIT, tcp.read_to_end(&mut Vec::new())).await;
     closed.unwrap().unwrap();
     serve_on(listener, Pki::new().server_config(), &["h2", "http/1.1"]);
-    let response = client.request(post(port, "x"));
+    let response = client.request(post_to_address(port, "x"));
     let response = tokio::time::timeout(LIMIT, response).await.unwrap();
     assert_eq!(response.unwrap().status(), StatusCode::OK);
 }
@@ -384,7 +402,7 @@ fn attempts_of_other_runtimes() {
         .connect_timeout(Some(Duration::from_millis(500)))
         .build();
     // Polled once, which starts the attempt, and then left alone.
-    let mut parked = Box::pin(client.request(post(port, "")));
+    let mut parked = Box::pin(client.request(post_to_address(port, "")));
     first.block_on(async {
         let wait = Duration::from_millis(50);
         assert!(tokio::time::timeout(wait, &mut parked).await.is_err());
@@ -392,14 +410,14 @@ fn attempts_of_other_runtimes() {
     let config = Pki::new().server_config();
     server.block_on(async { serve_on(listener, config, &["h2", "http/1.1"]) });
     std::thread::spawn(move || server.block_on(std::future::pending::<()>()));
-    let error = second.block_on(client.request(post(port, "")));
+    let error = second.block_on(client.request(post_to_address(port, "")));
     assert!(matches!(error.unwrap_err().kind(), ErrorKind::Timeout));
-    let response = second.block_on(client.request(post(port, "x")));
+    let response = second.block_on(client.request(post_to_address(port, "x")));
     assert_eq!(response.unwrap().status(), StatusCode::OK);
 
     // Dropped with its runtime, it is replaced while a request waits.
     let client = builder().build();
-    let mut parked = Box::pin(client.request(post(port, "")));
+    let mut parked = Box::pin(client.request(post_to_address(port, "")));
     first.block_on(async {
         std::future::poll_fn(|cx| {
             let _ = parked.as_mut().poll(cx);
@@ -407,7 +425,7 @@ fn attempts_of_other_runtimes() {
         })
         .await;
     });
-    let request = client.request(post(port, "x"));
+    let request = client.request(post_to_address(port, "x"));
     let dropping = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));
         drop(first);
