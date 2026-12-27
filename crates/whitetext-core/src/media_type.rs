@@ -14,6 +14,20 @@
 //! assert_eq!(media.charset(), Some("UTF-8"));
 //! assert_eq!(media.to_string(), "text/html;charset=UTF-8");
 //! ```
+//!
+//! The structure of registered names (RFC 6838) is available too: the
+//! registration [`Tree`] of a subtype, and the [`Syntax`] that its suffix
+//! names (RFC 6839), which lets an application process a type that it does
+//! not know as JSON, XML or CBOR:
+//!
+//! ```
+//! use whitetext_core::media_type::{MediaType, Syntax, Tree};
+//!
+//! let media: MediaType = "application/vnd.example+json".parse().unwrap();
+//! assert_eq!(media.suffix(), Some("json"));
+//! assert_eq!(media.syntax(), Some(Syntax::Json));
+//! assert_eq!(media.tree(), Tree::Vendor);
+//! ```
 
 use alloc::borrow::Cow;
 use alloc::string::String;
@@ -23,6 +37,10 @@ use core::str::FromStr;
 
 use crate::field::{self, Cursor, InvalidField, ParamValue, Parameters};
 use crate::header::HeaderValue;
+
+mod names;
+
+pub use names::{MAX_NAME_LEN, Syntax, Tree, is_restricted_name};
 
 /// A media type (RFC 9110 §8.3.1): `type/subtype` and parameters.
 ///
@@ -38,12 +56,18 @@ pub struct MediaType {
 }
 
 impl MediaType {
+    /// `application/cbor` (RFC 8949).
+    pub const APPLICATION_CBOR: &'static str = "application/cbor";
     /// `application/json` (RFC 8259).
     pub const APPLICATION_JSON: &'static str = "application/json";
     /// `application/octet-stream` (RFC 2046).
     pub const APPLICATION_OCTET_STREAM: &'static str = "application/octet-stream";
     /// `application/x-www-form-urlencoded`.
     pub const APPLICATION_FORM_URLENCODED: &'static str = "application/x-www-form-urlencoded";
+    /// `application/xml` (RFC 7303).
+    pub const APPLICATION_XML: &'static str = "application/xml";
+    /// `message/rfc822` (RFC 2046).
+    pub const MESSAGE_RFC822: &'static str = "message/rfc822";
     /// `multipart/byteranges` (RFC 9110 §14.6).
     pub const MULTIPART_BYTERANGES: &'static str = "multipart/byteranges";
     /// `multipart/form-data` (RFC 7578).
@@ -131,6 +155,24 @@ impl MediaType {
     #[cfg(feature = "negotiation")]
     pub(crate) fn truncate_params(&mut self, len: usize) {
         self.params.truncate(len);
+    }
+
+    /// The media type of a constant such as [`Self::TEXT_PLAIN`].
+    #[cfg(feature = "mime")]
+    pub(crate) fn known(essence: &'static str) -> Self {
+        Self {
+            essence: String::from(essence),
+            slash: essence.find('/').unwrap_or(essence.len()),
+            params: Parameters::default(),
+        }
+    }
+
+    /// This media type with `params` in place of its parameters, which must
+    /// have tokens as names and values that a quoted string can carry.
+    #[cfg(feature = "mime")]
+    pub(crate) fn with_parameters(mut self, params: Parameters<'static>) -> Self {
+        self.params = params;
+        self
     }
 
     /// The value of the first parameter named `name`.
