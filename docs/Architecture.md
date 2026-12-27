@@ -874,12 +874,24 @@ attributes are unknown ones. The feature is a sans-I/O module of
 
 Formats of message content that carry structured data. Each is a sans-I/O
 module of `whitetext-core` without dependencies, behind a feature of the
-same name that the `whitetext` crate passes through.
+same name that the `whitetext` crate passes through and extends with
+requests and responses that carry the format as their content.
 
 | Feature | Module | Contents | Status |
 |---|---|---|---|
 | `json` | `json` | JSON (RFC 8259), also the base of problem details and link sets: `Value` with objects in member order, numbers kept as text; `Value::parse` applies the I-JSON rules (RFC 7493 §2.1, §2.3: no surrogates, noncharacters or repeated names), and `ParseOptions` accepts every text of the RFC 8259 grammar where one must be read (a repeated name keeps its first or last member, unpaired surrogates become U+FFFD); nesting is limited to 128 levels; compact serialization | Done |
-| `cbor` | `cbor` | CBOR (RFC 8949, which obsoletes RFC 7049): `Decoder` reads a slice token by token without allocating (definite and indefinite lengths, integers from -2^64 to 2^64-1, binary16, binary32 and binary64 numbers with the bits of a NaN, unknown simple values and tags) and `Decoder::skip` checks that an item is well-formed (Appendix C) within 128 levels of nesting; data that ends early is told from malformed data, so a caller can read more and decode again; `Encoder` writes tokens in preferred serialization (§4.1) and refuses calls that do not make up one item. `Value` holds a whole item; `Value::decode` accepts only valid data (§5.3: UTF-8, no equivalent keys in a map, with bignums as integers, and the content that RFC 8949 asks of its tags; unknown tags and simple values pass), and `DecodeOptions` turns the key and tag checks off, lowers the nesting limit or asks for deterministic encoding; `Value::to_cbor` writes preferred serialization and `Value::to_deterministic` the deterministic encodings (§4.2.1, and §4.2.3 as in RFC 7049); `Display` is the diagnostic notation (§8), and with `json`, `Value::to_json` and `Value::from_json` convert as §6 advises | Done (sans-I/O) |
+| `cbor` | `cbor` | CBOR (RFC 8949, which obsoletes RFC 7049): `Decoder` reads a slice token by token without allocating (definite and indefinite lengths, integers from -2^64 to 2^64-1, binary16, binary32 and binary64 numbers with the bits of a NaN, unknown simple values and tags) and `Decoder::skip` checks that an item is well-formed (Appendix C) within 128 levels of nesting; data that ends early is told from malformed data, so a caller can read more and decode again; `Encoder` writes tokens in preferred serialization (§4.1) and refuses calls that do not make up one item. `Value` holds a whole item; `Value::decode` accepts only valid data (§5.3: UTF-8, no equivalent keys in a map, with bignums as integers, and the content that RFC 8949 asks of its tags; unknown tags and simple values pass), and `DecodeOptions` turns the key and tag checks off, lowers the nesting limit or asks for deterministic encoding; `Value::to_cbor` writes preferred serialization and `Value::to_deterministic` the deterministic encodings (§4.2.1, and §4.2.3 as in RFC 7049); `Display` is the diagnostic notation (§8), and with `json`, `Value::to_json` and `Value::from_json` convert as §6 advises | Done |
+
+In `whitetext`, `json` and `cbor` each add the same functions:
+`request` and `response` make a message with a value as its content and
+set `Content-Type` unless the caller did; `read` and `read_with` take the
+header section and the body of a message, refuse any media type but
+`application/json` or `application/cbor` and those with the `+json` or
+`+cbor` suffix, refuse a content coding, collect the body within a size
+limit that the caller must give, and parse it. `content::ReadError` tells
+these failures apart and gives the 415, 413 or 400 response of a server.
+They need no protocol feature, so they work the same over HTTP/1.1 and
+HTTP/2.
 
 ## MIME and multipart
 

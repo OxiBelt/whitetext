@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: the `json` and `cbor` modules make requests and responses
+  with a value as their content (`request`, `response`) and read the
+  content of messages (`read`, `read_with`) with checks of the media type,
+  content coding and size; `content::ReadError` gives the response with
+  which a server refuses a request (400, 413, 415).
 - `whitetext-core`: CBOR (RFC 8949, which obsoletes RFC 7049) in the `cbor`
   module and the `cbor` feature (passed on by `whitetext`): `Decoder` reads
   data items token by token without allocating, `Decoder::skip` checks
