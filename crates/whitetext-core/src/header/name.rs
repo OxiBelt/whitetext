@@ -306,6 +306,19 @@ header_names! {
     SEC_PURPOSE = "sec-purpose";
 }
 
+// MIME entities (RFC 2045), such as the parts of `multipart` bodies.
+header_names! {
+    /// `content-description` (RFC 2045 §8).
+    CONTENT_DESCRIPTION = "content-description";
+    /// `content-id` (RFC 2045 §7).
+    CONTENT_ID = "content-id";
+    /// `content-transfer-encoding` (RFC 2045 §6): not a field of HTTP
+    /// messages (RFC 9112 Appendix B.5).
+    CONTENT_TRANSFER_ENCODING = "content-transfer-encoding";
+    /// `mime-version` (RFC 2045 §4, RFC 9112 Appendix B.1).
+    MIME_VERSION = "mime-version";
+}
+
 impl HeaderName {
     /// A name from a static string, for constants.
     ///

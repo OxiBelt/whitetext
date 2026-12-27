@@ -179,6 +179,17 @@ pre-denied = ["sf"]
 # itself obsoleting RFC 2965 and RFC 2109): `whitetext_core::cookie`, the
 # `Set-Cookie` and `Cookie` fields and a user agent's cookie store.
 cookie = []
+# HTTP over TLS without I/O (RFC 9110 §4.3.4, RFC 9113 §3.2):
+# `whitetext_core::tls`, the ALPN identifiers of the HTTP versions and the
+# identity a client checks the server's certificate against.
+tls = []
+# MIME entities (RFC 2045): `whitetext_core::mime`, the header fields of body
+# parts and the content transfer encodings.
+mime = []
+# Multipart bodies (RFC 2046): `whitetext_core::multipart`.
+multipart = ["mime"]
+# Forms in `multipart/form-data` (RFC 7578): `whitetext_core::form_data`.
+form-data = ["multipart", "content-disposition"]
 
 [[test]]
 name = "sf_suite"

@@ -1,7 +1,7 @@
 """HTTP authentication scenarios of the Docker end-to-end matrix.
 
 They run the authentication schemes of `whitetext-security` through the
-Tokio client and server, for the cleartext protocols whitetext has:
+Tokio client and server, over TCP and TLS:
 
 - `curl -> <suite>` and `whitetext -> <suite>`: the schemes the suite's
   server has (`SUITE_SCHEMES`), on `PATHS` (`peer/nginx-auth.conf`,
@@ -20,7 +20,7 @@ prints). The whitetext client is `whitetext-e2e auth-client`, whose
 authenticator answers the challenges itself: a request that it cannot
 authenticate ends with the server's 401, not an error. The credentials
 are test values on a Docker network of the run; `allow_insecure_http`
-lets the client send them over `http`, which TLS will replace.
+lets the client send them over `http`, and is not set over TLS.
 
 `e2e.py run` calls `run()` after the semantics scenarios.
 """
@@ -44,8 +44,8 @@ TOKEN = "e2e-token"
 WRONG = "e2e-wrong"
 # The port of the whitetext authentication server.
 PORT = 8091
-# Protocols over TLS wait for the TLS integration.
-CLEARTEXT = ("http1", "h2c")
+# The HTTP protocols, which run the scenarios.
+HTTP = ("http1", "h2c", "http1-tls", "h2")
 # How long the whitetext server may take to answer, in seconds.
 READY_TIMEOUT = 60
 
@@ -95,7 +95,7 @@ def scenarios(suite: str, protocols: list[str]) -> list[Scenario]:
     protocol, the suite's server first."""
     result = []
     for protocol in protocols:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         for server in ("peer", "whitetext"):
             schemes = SUITE_SCHEMES[suite] if server == "peer" else SCHEMES
@@ -214,7 +214,7 @@ def run(
             failures += 1
 
     for protocol in ports:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         spec = protocols[protocol]
         own = scenarios(suite, [protocol])
