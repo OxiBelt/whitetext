@@ -210,7 +210,8 @@ impl ClientHandshake {
 
     /// Offers `permessage-deflate` (RFC 7692) with `config`. Read the
     /// response with [`accepted`](Self::accepted) to learn whether the
-    /// server accepted it.
+    /// server accepted it. [`conn`](crate::conn) does not compress
+    /// messages yet ([`deflate`]).
     #[cfg(feature = "permessage-deflate")]
     pub fn with_deflate(mut self, config: deflate::Config) -> Self {
         self.deflate = Some(config);
@@ -483,6 +484,8 @@ impl ServerHandshake {
     /// The parameters with which to accept `permessage-deflate` (RFC 7692)
     /// with `config`, if the client offered it acceptably; add them to the
     /// response with [`deflate::Params::apply`]. `None` declines it.
+    /// [`conn`](crate::conn) does not compress messages yet
+    /// ([`deflate`]).
     #[cfg(feature = "permessage-deflate")]
     pub fn accept_deflate(&self, config: &deflate::Config) -> Option<deflate::Params> {
         config.accept(&self.extensions)

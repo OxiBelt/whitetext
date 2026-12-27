@@ -2,7 +2,8 @@
 //! message with DEFLATE (RFC 1951).
 //!
 //! This module negotiates the extension (§5 and §7.1). A client offers it
-//! with [`ClientHandshake::with_deflate`](crate::handshake::ClientHandshake::with_deflate)
+//! with
+//! [`ClientHandshake::with_deflate`](crate::handshake::ClientHandshake::with_deflate)
 //! and learns the outcome from
 //! [`ClientHandshake::accepted`](crate::handshake::ClientHandshake::accepted);
 //! a server picks an offer with
@@ -18,12 +19,14 @@
 //! `client_max_window_bits` from a server), since that saves memory only
 //! for a decompressor that can shrink. Nor does a client offer
 //! `client_max_window_bits`, which would let the server limit the client's
-//! own window. When the peer limits the window of this endpoint anyway (a
-//! client that offers `server_max_window_bits`, which a server must then
-//! accept or decline, §7.1.2.1, or a server that answers with it), the
-//! endpoint accepts and sends its messages uncompressed where the limit
-//! could be exceeded: compression is per message, and an uncompressed
-//! message never refers to the window.
+//! own window. Only a client can limit the window of its peer, by offering
+//! `server_max_window_bits`, which a server must then accept or decline
+//! (§7.1.2.1); a server here accepts it as offered and sends its messages
+//! uncompressed where the limit could be exceeded: compression is per
+//! message, and an uncompressed message never refers to the window. That
+//! keeps the compression of what the client sends. A server may also name
+//! `server_max_window_bits` unasked, which only tells the client how large
+//! a window it needs.
 //!
 //! # Context takeover
 //!
@@ -31,9 +34,15 @@
 //! which compresses repeated content across messages. An endpoint can
 //! give that up for itself ([`Config::no_context_takeover`]), to keep no
 //! compression state between messages, and ask its peer to give it up
-//! ([`Config::peer_no_context_takeover`]), which lets it drop the window
-//! of decompression between messages. A server always grants the second
-//! request, and the first one needs no grant.
+//! ([`Config::peer_no_context_takeover`]). A server always grants that
+//! request, but a server may ignore it, and the first needs no grant: what
+//! each end does is in the [`Params`] of the response, so a decompressor
+//! may drop its window between messages only if they say so, while a
+//! compressor also follows its own [`Config`].
+//!
+//! The connection of [`conn`](crate::conn) does not compress messages
+//! yet, so an accepted extension cannot be used so far: compressed frames
+//! set a reserved bit, which it refuses.
 
 use alloc::string::ToString;
 
@@ -150,7 +159,8 @@ enum Side {
 }
 
 impl Params {
-    /// The extension element of the server's response.
+    /// The extension element of the server's response. A window outside
+    /// [`MIN_WINDOW_BITS`] to [`MAX_WINDOW_BITS`] is left out.
     pub fn to_extension(&self) -> Extension {
         let mut e = extension();
         if self.server_no_context_takeover {

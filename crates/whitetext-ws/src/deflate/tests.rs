@@ -135,6 +135,19 @@ fn clients_check_responses() {
         ),
         Ok(params(true, true, Some(12), None))
     );
+    // Case and quotes in a response, and a request for no context
+    // takeover the server ignores.
+    let asking = Config {
+        peer_no_context_takeover: true,
+        ..Config::default()
+    };
+    assert_eq!(
+        check(
+            &asking,
+            r#"permessage-deflate; Client_No_Context_Takeover; server_max_window_bits="15""#
+        ),
+        Ok(params(false, true, Some(15), None))
+    );
     for response in [
         "permessage-deflate; foo",
         "permessage-deflate; server_no_context_takeover; server_no_context_takeover",

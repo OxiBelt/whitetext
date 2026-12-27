@@ -253,6 +253,19 @@ fn clients_refuse_invalid_responses() {
         },
         UnexpectedExtension,
     );
+    // Extensions that cannot be read.
+    check(
+        &|r| field(r, &SEC_WEBSOCKET_EXTENSIONS, "permessage-deflate;"),
+        InvalidExtension,
+    );
+    check(
+        &|r| field(r, &SEC_WEBSOCKET_EXTENSIONS, "a b"),
+        InvalidExtension,
+    );
+    // An empty list names none.
+    let mut response = valid();
+    field(&mut response, &SEC_WEBSOCKET_EXTENSIONS, " , ");
+    assert_eq!(client.check(&response), Ok(None));
     // Case and whitespace in what may vary are fine.
     let mut response = valid();
     response.headers.remove(HeaderName::UPGRADE);

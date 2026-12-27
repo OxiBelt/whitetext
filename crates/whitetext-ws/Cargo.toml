@@ -19,6 +19,7 @@ all-features = true
 
 [features]
 # The `permessage-deflate` extension (RFC 7692): `whitetext_ws::deflate`.
+# Only its negotiation so far; `conn` does not compress messages yet.
 permessage-deflate = []
 
 [dependencies]
