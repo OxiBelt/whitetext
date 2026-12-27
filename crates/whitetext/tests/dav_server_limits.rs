@@ -11,7 +11,6 @@
 mod dav_server;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use dav_server::{Answer, Fixture, start};
@@ -231,8 +230,10 @@ async fn listings_are_bounded() {
     assert!(!fx.dir.0.join("home/big").exists());
 }
 
-/// A lock granted while writes wait for a long one holds for them: each
-/// write that answers after the `LOCK` did honours the lock.
+/// A lock granted while writes wait for a long one holds for them: a write
+/// that had not happened when the `LOCK` was answered honours the lock. The
+/// order of the answers does not tell, since the answer to a write that
+/// happened before the lock can arrive after the lock's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn locks_are_ordered_with_waiting_writes() {
     let fx = Arc::new(calendar(|fs| fs).await);
@@ -246,9 +247,8 @@ async fn locks_are_ordered_with_waiting_writes() {
     fx.put("/dst.txt", "text/plain", "OLD").await;
     fx.mkcol("/coll/").await;
     fx.put("/coll/x.txt", "text/plain", "OLD").await;
-    let answered = Arc::new(AtomicUsize::new(0));
     let send = |method: &'static str, path: &'static str, headers: Vec<(&'static str, String)>| {
-        let (fx, answered) = (fx.clone(), answered.clone());
+        let fx = fx.clone();
         tokio::spawn(async move {
             let headers: Vec<(&str, &str)> =
                 headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
@@ -257,7 +257,10 @@ async fn locks_are_ordered_with_waiting_writes() {
                 _ => b"",
             };
             let status = fx.send(method, path, &headers, body).await.status.as_u16();
-            (status, answered.fetch_add(1, Ordering::SeqCst))
+            // No write changes the file that a lock was granted on.
+            let content = (method == "LOCK")
+                .then(|| std::fs::read_to_string(fx.dir.0.join(&path[1..])).unwrap_or_default());
+            (status, content.unwrap_or_default())
         })
     };
     let slow = send("COPY", "/tree/", vec![("destination", fx.url("/tree2/"))]);
@@ -272,16 +275,18 @@ async fn locks_are_ordered_with_waiting_writes() {
     let (copy, delete) = (copy.await.unwrap(), delete.await.unwrap());
     let (lock_file, lock_member) = (lock_file.await.unwrap(), lock_member.await.unwrap());
     let content = std::fs::read_to_string(fx.dir.0.join("dst.txt")).unwrap();
-    if lock_file.0 == 200 && lock_file.1 < copy.1 {
+    assert_eq!(lock_file.0, 200);
+    if lock_file.1 == "OLD" {
         assert_eq!((copy.0, content.as_str()), (423, "OLD"));
     } else {
         assert_eq!((copy.0, content.as_str()), (204, "NEW"));
     }
+    // After the `DELETE` there is no collection to lock a member of.
     let kept = fx.dir.0.join("coll/x.txt").exists();
-    if lock_member.0 == 200 && lock_member.1 < delete.1 {
+    if lock_member.0 == 200 {
         assert_eq!((delete.0, kept), (423, true));
     } else {
-        assert_eq!((delete.0, kept), (204, false));
+        assert_eq!((lock_member.0, delete.0, kept), (409, 204, false));
     }
 }
 
