@@ -116,6 +116,7 @@ fn servers_answer_each_parameter() {
     let config = Config {
         no_context_takeover: true,
         peer_no_context_takeover: true,
+        ..Config::default()
     };
     assert_eq!(
         accept(&config, "permessage-deflate").unwrap(),

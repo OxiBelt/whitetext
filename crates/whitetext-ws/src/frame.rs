@@ -74,12 +74,17 @@ pub const MAX_CONTROL_PAYLOAD: usize = 125;
 /// The longest frame header: 2 octets, a 64-bit length and a masking key.
 pub const MAX_HEADER_LEN: usize = 14;
 
+/// The bit `RSV1` in [`FrameHeader::rsv`], which `permessage-deflate`
+/// sets on the first frame of a compressed message (RFC 7692 §6).
+pub const RSV1: u8 = 0x4;
+
 /// The header of a frame (§5.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameHeader {
     /// `FIN`: the last fragment of a message.
     pub fin: bool,
-    /// `RSV1`, `RSV2` and `RSV3`, as the three low bits (RSV1 is 0x4).
+    /// `RSV1`, `RSV2` and `RSV3`, as the three low bits (RSV1 is
+    /// [`RSV1`], 0x4).
     /// They are 0 unless an extension defines them.
     pub rsv: u8,
     /// The opcode.

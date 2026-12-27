@@ -16,15 +16,16 @@
 //! - [`uri`]: `ws` and `wss` URIs (§3) and their well-known URIs (RFC
 //!   8307);
 //! - [`extension`]: the `Sec-WebSocket-Extensions` field (§9.1);
-//! - `deflate`, with the `permessage-deflate` feature: the negotiation of
-//!   the compression extension `permessage-deflate` (RFC 7692).
+//! - `deflate`, with the `permessage-deflate` feature: the compression
+//!   extension `permessage-deflate` (RFC 7692), negotiated in the
+//!   handshake and run by [`conn`].
 //!
 //! The `wss` scheme needs TLS, which the `whitetext` crate brings with its
 //! `tls` feature; nothing here depends on the transport.
 //!
-//! The only extension (§9) is `permessage-deflate`, and only its
-//! negotiation so far: [`conn`] does not compress yet, and the reserved
-//! bits of frames stay zero (§5.2). Other extensions are declined.
+//! The only extension (§9) is `permessage-deflate`, which sets RSV1 on
+//! compressed messages; otherwise the reserved bits of frames stay zero
+//! (§5.2). Other extensions are declined.
 //! Subprotocols are tokens chosen by the application; their IANA registry
 //! (§11.5, with the procedures of RFC 7936) has no bearing on the
 //! protocol.

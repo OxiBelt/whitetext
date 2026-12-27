@@ -1174,6 +1174,7 @@ dependencies = [
 name = "whitetext-ws"
 version = "0.0.0-dev"
 dependencies = [
+ "titanium-press",
  "whitetext-core",
 ]
 
