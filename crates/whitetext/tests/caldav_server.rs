@@ -115,8 +115,9 @@ async fn options_and_properties() {
         property(&answer, &property::DISPLAYNAME).unwrap().text(),
         "Work"
     );
+    // The three reports of CalDAV and expand-property.
     let reports = property(&answer, &Name::dav("supported-report-set")).unwrap();
-    assert_eq!(reports.elements().count(), 3);
+    assert_eq!(reports.elements().count(), 4);
     let size = property(&answer, &whitetext::caldav::property::MAX_RESOURCE_SIZE).unwrap();
     assert_eq!(size.text(), "1048576");
     // A plain collection is no calendar.
@@ -872,6 +873,57 @@ async fn calendars_synchronize() {
         )
         .await
         .unwrap();
+    // The three reports of CalDAV, sync-collection and expand-property.
     let reports = property(&answer, &Name::dav("supported-report-set")).unwrap();
-    assert_eq!(reports.elements().count(), 4);
+    assert_eq!(reports.elements().count(), 5);
+}
+
+/// Calendar objects count against the quota like other files.
+#[cfg(feature = "webdav-quota")]
+#[tokio::test]
+async fn objects_keep_to_the_quota() {
+    let (first, data) = APPENDIX_B[0];
+    let (second, more) = APPENDIX_B[1];
+    let limit = (data.len() + more.len() - 1) as u64;
+    let fx = start(|fs| fs.with_caldav().with_quota(limit)).await;
+    fx.mkcol("/bernard/").await;
+    let request = MkCalendar {
+        properties: Vec::new(),
+    };
+    fx.dav
+        .mkcalendar(&fx.url("/bernard/work/"), &request, None)
+        .await
+        .unwrap();
+    let answer = fx.put(&format!("/bernard/work/{first}"), ICS, data).await;
+    assert_eq!(answer.status.as_u16(), 201, "{}", answer.text());
+    let answer = fx.put(&format!("/bernard/work/{second}"), ICS, more).await;
+    assert_eq!(answer.status.as_u16(), 507, "{}", answer.text());
+    assert!(answer.text().contains("quota-not-exceeded"));
+    // Replacing the object frees its own size.
+    let answer = fx.put(&format!("/bernard/work/{first}"), ICS, data).await;
+    assert_eq!(answer.status.as_u16(), 204, "{}", answer.text());
+}
+
+/// `POST` to a calendar would store an object unchecked: 405, with the
+/// methods the calendar allows.
+#[cfg(feature = "webdav-add-member")]
+#[tokio::test]
+async fn post_to_a_calendar_is_not_allowed() {
+    let fx = calendars().await;
+    let (_, data) = APPENDIX_B[0];
+    let answer = fx
+        .send(
+            "POST",
+            "/bernard/work/",
+            &[("content-type", ICS)],
+            data.as_bytes(),
+        )
+        .await;
+    assert_eq!(answer.status.as_u16(), 405, "{}", answer.text());
+    let allow = answer.headers.get("allow").unwrap().to_str().unwrap();
+    assert!(allow.contains("PUT") || allow.contains("REPORT"), "{allow}");
+    assert!(!allow.contains("POST"), "{allow}");
+    // A plain collection takes it.
+    let answer = fx.send("POST", "/bernard/", &[], b"note").await;
+    assert_eq!(answer.status.as_u16(), 201, "{}", answer.text());
 }

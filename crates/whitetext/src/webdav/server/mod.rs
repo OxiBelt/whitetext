@@ -2,6 +2,8 @@
 //! when they are enabled: collection synchronization (RFC 6578), CalDAV
 //! (RFC 4791) with its scheduling (RFC 6638) and CardDAV (RFC 6352).
 
+#[cfg(feature = "webdav-add-member")]
+mod add_member;
 #[cfg(feature = "caldav")]
 mod calendar;
 #[cfg(feature = "carddav")]
@@ -17,6 +19,8 @@ mod files;
 mod implicit;
 mod live;
 mod locks;
+#[cfg(feature = "webdav-mkcol")]
+mod mkcol;
 #[cfg(any(feature = "caldav", feature = "carddav"))]
 mod objects;
 #[cfg(feature = "caldav-scheduling")]
@@ -24,11 +28,15 @@ mod outbox;
 mod path;
 #[cfg(feature = "caldav-scheduling")]
 mod plan;
+mod prefer;
 mod props;
-#[cfg(any(feature = "webdav-sync", feature = "caldav", feature = "carddav"))]
+#[cfg(feature = "webdav-quota")]
+mod quota;
 mod report;
 #[cfg(feature = "caldav-scheduling")]
 mod scheduling;
+#[cfg(feature = "webdav-search")]
+mod search;
 #[cfg(feature = "webdav-sync")]
 mod sync;
 #[cfg(feature = "webdav-sync")]
@@ -64,8 +72,8 @@ const LAST_MODIFIED: HeaderName = HeaderName::from_static("last-modified");
 const CONTENT_RANGE: HeaderName = HeaderName::from_static("content-range");
 
 /// The methods the server answers without extensions, for `Allow`.
-const ALLOW: &str =
-    "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, COPY, MOVE, PROPFIND, PROPPATCH, LOCK, UNLOCK";
+const ALLOW: &str = "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, COPY, MOVE, PROPFIND, PROPPATCH, LOCK, \
+                     UNLOCK, REPORT";
 
 /// A WebDAV server of a directory tree (RFC 4918 classes 1 and 2): a
 /// [`Service`] that maps request paths to files under a root directory.
@@ -131,6 +139,29 @@ const ALLOW: &str =
 /// A `MOVE` across file systems that fails for some members answers 207
 /// and leaves the source and a partial copy, which replaced the
 /// destination (RFC 4918 §9.9.4).
+///
+/// `REPORT` answers the expand-property report (RFC 3253 §3.8) at depth 0
+/// or 1, and every resource lists it in `DAV:supported-report-set`. The
+/// `DAV:href`s in property values that the report expands are resolved
+/// against the request URI; those of other servers, and paths the server
+/// refuses, are reported as not found, and an expansion that would read
+/// more than 100 000 properties, or copy more than 16 MiB of property
+/// values, in all gets 507 (Insufficient Storage).
+///
+/// With the `webdav-prefer` feature the server applies the preferences of
+/// RFC 8144: `return=minimal` leaves the 404 propstats out of `PROPFIND`
+/// and expand-property `REPORT` answers and answers a `PROPPATCH` that
+/// fully succeeded with 204 (No Content), `depth-noroot` leaves the
+/// request's collection out of those `Depth: 1` answers, and
+/// `return=representation` answers a `PUT` of a file outside calendars
+/// and address books with the stored file; `Preference-Applied` names
+/// what it applied.
+///
+/// With the `webdav-mkcol` feature `MKCOL` takes a `DAV:mkcol` body (RFC
+/// 5689) and sets its dead properties on the new collection, all or none;
+/// without calendars or address books served it creates plain
+/// collections only, so another resource type is refused with 403
+/// (Forbidden) and `DAV:valid-resourcetype`.
 ///
 /// # Extensions
 ///
@@ -212,7 +243,7 @@ const ALLOW: &str =
 /// and deletes the messages of an Inbox. Access control is not
 /// served: no `DAV:acl`, privileges or `DAV:current-user-privilege-set`,
 /// and the scheduling privileges (RFC 6638 §6) are granted to all; an
-/// Inbox and Outbox answer no report.
+/// Inbox and Outbox answer no report but expand-property.
 ///
 /// Implicit scheduling (RFC 6638 §3.2) runs on the `PUT`, `DELETE`,
 /// `COPY` and `MOVE` of the objects of the calendars of a calendar user,
@@ -295,6 +326,20 @@ const ALLOW: &str =
 /// `PROPFIND` that names `CALDAV:schedule-tag` reads its objects within
 /// [`with_max_report_input`](Self::with_max_report_input).
 ///
+/// With the `webdav-quota` feature collections report the size of the
+/// tree's files in `DAV:quota-used-bytes` (RFC 4331), and a quota set
+/// with [`FileSystem::with_quota`] limits it.
+///
+/// With the `webdav-add-member` feature a `POST` to a plain collection
+/// stores a new member (RFC 5995), named after the `Slug` field when that
+/// makes a usable, free name and by the server otherwise, and answers 201
+/// (Created) with its `Location`; such collections report
+/// `DAV:add-member`, and every resource `DAV:supported-live-property-set`.
+///
+/// With the `webdav-search` feature `SEARCH` evaluates `DAV:basicsearch`
+/// queries (RFC 5323) over the properties `DAV:allprop` reports of the
+/// resources in their scopes, reading at most 100 000 resources.
+///
 /// ```no_run
 /// # async fn run() -> std::io::Result<()> {
 /// use whitetext::server::Server;
@@ -320,6 +365,14 @@ struct Inner {
     max_lock_timeout: u32,
     dead: Mutex<DeadProperties>,
     locks: Mutex<LockTable>,
+    /// The most bytes the files of the tree may hold together.
+    #[cfg(feature = "webdav-quota")]
+    quota: Option<u64>,
+    #[cfg(feature = "webdav-quota")]
+    walks: quota::Walks,
+    /// How many requests that may change the tree the server answered.
+    #[cfg(feature = "webdav-quota")]
+    writes: AtomicU64,
     /// The start of the lock clock, which only moves forward.
     epoch: Instant,
     /// Whether old files of the staging directory were looked for.
@@ -350,6 +403,12 @@ impl FileSystem {
                 max_lock_timeout: 3600,
                 dead: Mutex::new(DeadProperties::new(16 * 1024 * 1024)),
                 locks: Mutex::new(LockTable::new(10_000)),
+                #[cfg(feature = "webdav-quota")]
+                quota: None,
+                #[cfg(feature = "webdav-quota")]
+                walks: quota::Walks::default(),
+                #[cfg(feature = "webdav-quota")]
+                writes: AtomicU64::new(0),
                 epoch: Instant::now(),
                 staging_swept: std::sync::atomic::AtomicBool::new(false),
                 staging_ready: std::sync::atomic::AtomicBool::new(false),
@@ -415,6 +474,28 @@ impl FileSystem {
     /// infinite one, gets this.
     pub fn with_max_lock_timeout(mut self, max: Duration) -> Self {
         self.inner_mut().max_lock_timeout = u32::try_from(max.as_secs()).unwrap_or(u32::MAX).max(1);
+        self
+    }
+
+    /// Sets a quota (RFC 4331): the most bytes the files of the tree may
+    /// hold together, none by default. A `PUT` or `COPY` that would go
+    /// beyond it gets 507 (Insufficient Storage) with
+    /// `DAV:quota-not-exceeded`, and collections report the space left in
+    /// `DAV:quota-available-bytes`.
+    ///
+    /// The usage is the size of the files under the root, so it includes
+    /// changes made outside the server. Each write counts it anew; the
+    /// properties report a count up to a second old. Counts run one at a
+    /// time. A tree of more than a million entries cannot be counted, and
+    /// writes to it get 507. Writes that run at the same time are each
+    /// checked against the usage before them, so together they can go
+    /// beyond the quota by their sizes. The objects of calendars and
+    /// address books count like other files; the deliveries of scheduling
+    /// to other principals' inboxes are not checked against it, though
+    /// their files count in the usage.
+    #[cfg(feature = "webdav-quota")]
+    pub fn with_quota(mut self, max: u64) -> Self {
+        self.inner_mut().quota = Some(max);
         self
     }
 
@@ -512,6 +593,9 @@ impl Inner {
             body,
         };
         let method = exchange.method.clone();
+        #[cfg(feature = "webdav-quota")]
+        let safe = method.is_safe();
+        let asked = method.clone();
         let result = match method {
             m if m == Method::OPTIONS => Ok(self.options()),
             m if m == Method::GET => self.get(exchange, true).await,
@@ -521,28 +605,44 @@ impl Inner {
             m if m == Method::MKCOL => self.mkcol(exchange).await,
             #[cfg(feature = "caldav")]
             m if m == Method::MKCALENDAR && self.calendars() => self.mkcalendar(exchange).await,
-            #[cfg(any(feature = "webdav-sync", feature = "caldav", feature = "carddav"))]
-            m if m == Method::REPORT && self.reports() => self.report(exchange).await,
+            m if m == Method::REPORT => self.clone().report(exchange).await,
             m if m == Method::COPY || m == Method::MOVE => self.transfer(exchange).await,
+            #[cfg(feature = "webdav-add-member")]
+            m if m == Method::POST => self.add_member(exchange).await,
             #[cfg(feature = "caldav-scheduling")]
             m if m == Method::POST && self.schedules() => self.post(exchange).await,
+            #[cfg(feature = "webdav-search")]
+            m if m == Method::SEARCH => self.clone().search(exchange).await,
             m if m == Method::PROPFIND => self.propfind(exchange).await,
             m if m == Method::PROPPATCH => self.proppatch(exchange).await,
             m if m == Method::LOCK => self.lock(exchange).await,
             m if m == Method::UNLOCK => self.unlock(exchange).await,
-            _ => {
-                let mut response = status(StatusCode::METHOD_NOT_ALLOWED);
-                response.headers_mut().insert(ALLOW_FIELD, self.allow());
-                Ok(response)
-            }
+            _ => Err(status(StatusCode::METHOD_NOT_ALLOWED)),
         };
-        result.unwrap_or_else(|response| response)
+        #[cfg(feature = "webdav-quota")]
+        if !safe {
+            self.changed();
+        }
+        let mut response = result.unwrap_or_else(|response| response);
+        // Every 405 says what the resource allows (RFC 9110 §15.5.6):
+        // what the server answers, but the method it refused.
+        if response.status() == StatusCode::METHOD_NOT_ALLOWED {
+            response
+                .headers_mut()
+                .insert(ALLOW_FIELD, self.allow_except(&asked));
+        }
+        response
     }
 
     fn options(&self) -> Response<Body> {
         let mut response = status(StatusCode::OK);
         let headers = response.headers_mut();
         headers.insert(HeaderName::DAV, self.compliance());
+        #[cfg(feature = "webdav-search")]
+        headers.insert(
+            HeaderName::DASL,
+            HeaderValue::from_static("<DAV:basicsearch>"),
+        );
         headers.insert(ALLOW_FIELD, self.allow());
         response
     }

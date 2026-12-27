@@ -12,6 +12,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use whitetext_core::webdav::{IfHeader, Write};
 
 use super::path::{self, DavPath, TEMPORARY};
+use super::prefer::{self, Wanted};
 use super::{
     CONTENT_RANGE, ETAG_FIELD, Exchange, Found, Inner, LAST_MODIFIED, Writing, etag, io_error,
     status,
@@ -123,6 +124,7 @@ impl Inner {
             return Err(status(StatusCode::CONTENT_TOO_LARGE));
         }
         let found = self.find(&exchange.path).await?;
+        let replaced = found.metadata().map_or(0, Metadata::len);
         let created = match found {
             Found::Collection(_) => return Err(status(StatusCode::METHOD_NOT_ALLOWED)),
             Found::Orphan => return Err(status(StatusCode::CONFLICT)),
@@ -134,6 +136,7 @@ impl Inner {
         }
         #[cfg(feature = "caldav-scheduling")]
         self.check_mailbox_write(&exchange.path, false)?;
+        let wanted = Wanted::of(&exchange.head, None);
         let conditions = self.check_if(&exchange).await?;
         let write = if created {
             Write::Create
@@ -141,9 +144,12 @@ impl Inner {
             Write::Content
         };
         self.check_locks(conditions.as_ref(), &[(&exchange.path, write)])?;
+        let allowance = self.allowance_for(replaced, declared).await?;
         #[cfg(any(feature = "caldav", feature = "carddav"))]
         if let Some(collection) = self.parent_collection(&exchange.path).await? {
-            return self.put_object(exchange, collection, conditions).await;
+            return self
+                .put_object(exchange, collection, conditions, allowance)
+                .await;
         }
         self.replace_file(
             &exchange.path,
@@ -151,6 +157,7 @@ impl Inner {
             conditions.as_ref(),
             write,
             Place::Plain,
+            allowance,
         )
         .await?;
         if created {
@@ -158,23 +165,67 @@ impl Inner {
             self.dead().remove_tree(&exchange.path);
         }
         self.record_changed(&exchange.path);
+        Ok(self.stored(&exchange.path, created, wanted).await)
+    }
+
+    /// The answer to a write that stored the file of `path`: 201
+    /// (Created) or 204 (No Content) with its entity tag, or the file
+    /// itself if the request prefers `return=representation`.
+    pub(super) async fn stored(
+        &self,
+        path: &DavPath,
+        created: bool,
+        wanted: Wanted,
+    ) -> Response<Body> {
+        let target = path.file(&self.root);
+        if wanted.representation
+            && let Some(response) = representation(&target, path, created).await
+        {
+            return response;
+        }
         let code = if created {
             StatusCode::CREATED
         } else {
             StatusCode::NO_CONTENT
         };
         let mut response = status(code);
-        if let Ok(metadata) = tokio::fs::metadata(exchange.path.file(&self.root)).await {
+        if let Ok(metadata) = tokio::fs::metadata(&target).await {
             response
                 .headers_mut()
                 .insert(ETAG_FIELD, header(etag(&metadata)));
         }
-        Ok(response)
+        response
+    }
+
+    /// How many bytes a write that replaces `replaced` bytes may store
+    /// under the quota, `None` without one; 507 (Insufficient Storage)
+    /// with `DAV:quota-not-exceeded` if the `declared` length is more.
+    pub(super) async fn allowance_for(
+        &self,
+        replaced: u64,
+        declared: Option<u64>,
+    ) -> Result<Option<u64>, Response<Body>> {
+        #[cfg(feature = "webdav-quota")]
+        let allowance = self.allowance(replaced).await?;
+        #[cfg(not(feature = "webdav-quota"))]
+        let allowance = {
+            let _ = replaced;
+            None
+        };
+        if declared
+            .zip(allowance)
+            .is_some_and(|(length, allowance)| length > allowance)
+        {
+            return Err(quota_exceeded());
+        }
+        Ok(allowance)
     }
 
     /// Writes `body` to a staged file and renames it over `path` if the
     /// locks still let the request make the `write` and, for a file
-    /// going into a plain collection, if it is still plain.
+    /// going into a plain collection, if it is still plain. A body
+    /// beyond `allowance`, the room a quota leaves, gets 507 (Insufficient
+    /// Storage).
     pub(super) async fn replace_file(
         &self,
         path: &DavPath,
@@ -182,15 +233,21 @@ impl Inner {
         conditions: Option<&IfHeader>,
         write: Write,
         place: Place,
+        allowance: Option<u64>,
     ) -> Result<(), Response<Body>> {
-        let staged = self.stage(path, body).await?;
+        let staged = self.stage(path, body, allowance).await?;
         self.commit(staged, path, conditions, write, place).await
     }
 
     /// Writes `body`, the new content of `path`, to a new file of the
     /// staging directory (see [`staging_file`](Self::staging_file)), up
     /// to the `PUT` limit, and syncs it, without holding other writes.
-    pub(super) async fn stage(&self, path: &DavPath, body: Body) -> Result<Staged, Response<Body>> {
+    pub(super) async fn stage(
+        &self,
+        path: &DavPath,
+        body: Body,
+        allowance: Option<u64>,
+    ) -> Result<Staged, Response<Body>> {
         let target = path.file(&self.root);
         let mut file = self.staging_file(&target).await;
         // A new file only, so that nothing planted at the name is followed.
@@ -216,7 +273,7 @@ impl Inner {
         let out = out.map_err(io_error)?;
         // Removed if the request fails or is dropped before the rename.
         let staged = Staged(Temporary(Some(file)));
-        if let Err(response) = self.write(out, body).await {
+        if let Err(response) = self.write(out, body, allowance).await {
             staged.discard().await;
             return Err(response);
         }
@@ -356,13 +413,24 @@ impl Inner {
         temporary_name(&dir.join("file"))
     }
 
-    async fn write(&self, mut out: tokio::fs::File, mut body: Body) -> Result<(), Response<Body>> {
+    /// Writes `body` to `out`: 413 (Content Too Large) beyond the largest
+    /// `PUT`, 507 (Insufficient Storage) beyond `allowance`, the room the
+    /// quota leaves.
+    async fn write(
+        &self,
+        mut out: tokio::fs::File,
+        mut body: Body,
+        allowance: Option<u64>,
+    ) -> Result<(), Response<Body>> {
         let mut written: u64 = 0;
         while let Some(data) = body.data().await {
             let data = data.map_err(|_| status(StatusCode::BAD_REQUEST))?;
             written = written.saturating_add(data.len() as u64);
             if written > self.max_put {
                 return Err(status(StatusCode::CONTENT_TOO_LARGE));
+            }
+            if allowance.is_some_and(|allowance| written > allowance) {
+                return Err(quota_exceeded());
             }
             out.write_all(&data).await.map_err(io_error)?;
         }
@@ -471,15 +539,29 @@ impl Inner {
             return self.make_collection(&exchange.path).await;
         }
         self.check_mkcol(&exchange).await?;
-        let body = exchange
-            .take_body()
-            .collect_limited(0)
-            .await
-            .map_err(|_| status(StatusCode::UNSUPPORTED_MEDIA_TYPE))?;
-        if !body.is_empty() {
-            return Err(status(StatusCode::UNSUPPORTED_MEDIA_TYPE));
+        #[cfg(feature = "webdav-mkcol")]
+        {
+            let body = exchange.take_body();
+            let request = self.plain_mkcol_request(&exchange.head, body).await?;
+            let made = self.make_collection(&exchange.path).await?;
+            match request {
+                Some(request) => self.set_mkcol_properties(&exchange.path, request).await,
+                None => Ok(made),
+            }
         }
-        self.make_collection(&exchange.path).await
+        // RFC 4918 defines no request body for MKCOL (§9.3.1).
+        #[cfg(not(feature = "webdav-mkcol"))]
+        {
+            let body = exchange
+                .take_body()
+                .collect_limited(0)
+                .await
+                .map_err(|_| status(StatusCode::UNSUPPORTED_MEDIA_TYPE))?;
+            if !body.is_empty() {
+                return Err(status(StatusCode::UNSUPPORTED_MEDIA_TYPE));
+            }
+            self.make_collection(&exchange.path).await
+        }
     }
 
     /// Checks a `MKCOL`: nothing at its path, the parent a collection,
@@ -592,7 +674,7 @@ enum Committed {
 }
 
 impl Staged {
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         self.0.0.as_deref().unwrap_or(Path::new(""))
     }
 
@@ -739,6 +821,37 @@ pub(super) fn temporary_name(target: &Path) -> PathBuf {
         .map_or(0, |d| d.as_nanos());
     let unique = super::unique();
     target.with_file_name(format!("{TEMPORARY}{nanos:x}-{unique:x}"))
+}
+
+/// The answer to a `PUT` that prefers `return=representation` (RFC 8144
+/// §3.1): 201 (Created) or 200 (OK) with the file as it is now, or `None`
+/// if it cannot be read.
+async fn representation(target: &Path, path: &DavPath, created: bool) -> Option<Response<Body>> {
+    let file = tokio::fs::File::open(target).await.ok()?;
+    let metadata = file.metadata().await.ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let code = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    let body = stream(file).with_length(metadata.len());
+    let mut response = Response::new(ResponseHead::new(code), body);
+    let headers = response.headers_mut();
+    headers.insert(HeaderName::CONTENT_LOCATION, header(path.href(false)));
+    insert_validators(headers, &metadata);
+    prefer::applied(&mut response, &[("return", Some("representation"))]);
+    Some(response)
+}
+
+/// The refusal of a write beyond the quota.
+pub(super) fn quota_exceeded() -> Response<Body> {
+    #[cfg(feature = "webdav-quota")]
+    return super::quota::exceeded();
+    #[cfg(not(feature = "webdav-quota"))]
+    status(StatusCode::INSUFFICIENT_STORAGE)
 }
 
 fn header(value: String) -> HeaderValue {

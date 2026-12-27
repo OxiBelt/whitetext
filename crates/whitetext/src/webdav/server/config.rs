@@ -368,11 +368,6 @@ impl Inner {
         false
     }
 
-    /// Whether the server answers `REPORT`.
-    pub(super) fn reports(&self) -> bool {
-        self.synchronizes() || self.calendars() || self.address_books()
-    }
-
     /// The `DAV` field of `OPTIONS` (RFC 4918 §10.1, RFC 4791 §5.1, RFC
     /// 6352 §6.1, RFC 5689 §3).
     pub(super) fn compliance(&self) -> HeaderValue {
@@ -383,7 +378,7 @@ impl Inner {
         if self.address_books() {
             value.push_str(", addressbook");
         }
-        if self.calendars() || self.address_books() {
+        if cfg!(feature = "webdav-mkcol") || self.calendars() || self.address_books() {
             value.push_str(", extended-mkcol");
         }
         if self.schedules() {
@@ -398,12 +393,27 @@ impl Inner {
         if self.calendars() {
             value.push_str(", MKCALENDAR");
         }
-        if self.reports() {
-            value.push_str(", REPORT");
-        }
-        if self.schedules() {
+        if cfg!(feature = "webdav-add-member") || self.schedules() {
             value.push_str(", POST");
         }
+        if cfg!(feature = "webdav-search") {
+            value.push_str(", SEARCH");
+        }
+        HeaderValue::from_vec(value.into_bytes()).unwrap_or(HeaderValue::from_static(ALLOW))
+    }
+
+    /// The `Allow` field of a 405 (Method Not Allowed) answer to
+    /// `refused`: the methods the server answers, but that one.
+    pub(super) fn allow_except(&self, refused: &crate::Method) -> HeaderValue {
+        let all = self.allow();
+        let Ok(all) = all.to_str() else {
+            return all;
+        };
+        let value = all
+            .split(", ")
+            .filter(|method| *method != refused.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
         HeaderValue::from_vec(value.into_bytes()).unwrap_or(HeaderValue::from_static(ALLOW))
     }
 

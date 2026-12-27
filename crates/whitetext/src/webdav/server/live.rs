@@ -3,6 +3,7 @@
 //! `DAV:sync-token` (RFC 6578 §4) and those of the principal (RFC 5397,
 //! RFC 3744, RFC 4791 §6.2.1, RFC 6352 §7.1.1).
 
+use whitetext_core::webdav::report::{EXPAND_PROPERTY, SUPPORTED_REPORT_SET, SupportedReportSet};
 use whitetext_core::webdav::xml::{Element, Name, Node};
 use whitetext_core::webdav::{PropFind, property};
 
@@ -14,8 +15,6 @@ use crate::Response;
 const CURRENT_USER_PRINCIPAL: Name = Name::dav("current-user-principal");
 /// `DAV:principal-URL` (RFC 3744 §4.2).
 const PRINCIPAL_URL: Name = Name::dav("principal-URL");
-/// `DAV:supported-report-set` (RFC 3253 §3.1.5).
-const SUPPORTED_REPORT_SET: Name = Name::dav("supported-report-set");
 /// `DAV:sync-token` (RFC 6578 §4).
 const SYNC_TOKEN: Name = Name::dav("sync-token");
 
@@ -38,6 +37,11 @@ pub(super) struct Facts {
     /// calendar (RFC 6638 §9.2), which is none.
     #[cfg(feature = "caldav-scheduling")]
     pub(super) default_calendar: bool,
+    /// For a collection, the total size of the files of the tree when
+    /// the request asks for a quota property and it could be counted
+    /// (RFC 4331).
+    #[cfg(feature = "webdav-quota")]
+    pub(super) usage: Option<u64>,
 }
 
 /// The kinds of the collections a request looked up, so that the
@@ -50,6 +54,10 @@ pub(super) struct Parents {
     /// against the input limit of reports.
     #[cfg(feature = "caldav-scheduling")]
     pub(super) read: u64,
+    /// The usage of the tree, counted at most once for a request: `None`
+    /// until counted, `Some(None)` for a tree too large to count.
+    #[cfg(feature = "webdav-quota")]
+    usage: Option<Option<u64>>,
 }
 
 impl Parents {
@@ -122,6 +130,13 @@ impl Inner {
             };
             facts.parent = kind;
         }
+        #[cfg(feature = "webdav-quota")]
+        if collection && super::quota::asks_usage(request) {
+            if parents.usage.is_none() {
+                parents.usage = Some(self.usage(false).await);
+            }
+            facts.usage = parents.usage.flatten();
+        }
         let _ = (path, collection, request, parents);
         Ok(facts)
     }
@@ -136,7 +151,9 @@ impl Inner {
         live: &mut Live,
     ) {
         let mut types = Vec::new();
-        let mut reports = Vec::new();
+        // Every resource answers the expand-property report (RFC 3253
+        // §3.8).
+        let mut reports = vec![EXPAND_PROPERTY];
         #[cfg(any(feature = "caldav", feature = "carddav"))]
         if let Some(typed) = &facts.collection {
             types.push(typed.kind.resource_type());
@@ -152,6 +169,21 @@ impl Inner {
         self.scheduling_properties(path, facts, live, &mut types);
         #[cfg(not(any(feature = "caldav", feature = "carddav")))]
         let _ = facts;
+        #[cfg(feature = "webdav-quota")]
+        if collection {
+            self.quota_properties(facts.usage, request, live);
+        }
+        #[cfg(feature = "webdav-search")]
+        if collection {
+            use whitetext_core::webdav_search::{BASICSEARCH, SupportedQueryGrammarSet};
+            live.named
+                .push(SupportedQueryGrammarSet(vec![BASICSEARCH]).to_element());
+        }
+        #[cfg(feature = "webdav-add-member")]
+        if collection && self.adds_members(path, facts) {
+            live.named
+                .push(super::add_member::add_member_property(path));
+        }
         if collection && self.synchronizes() {
             reports.push(Name::dav("sync-collection"));
             // Only when asked for: finding it takes a lookup in the log.
@@ -161,15 +193,7 @@ impl Inner {
                 live.named.push(Element::new(SYNC_TOKEN).with_text(token));
             }
         }
-        if !reports.is_empty() {
-            let mut set = Element::new(SUPPORTED_REPORT_SET);
-            for report in reports {
-                let report = Element::new(Name::dav("supported-report"))
-                    .with_child(Element::new(Name::dav("report")).with_child(Element::new(report)));
-                set.children.push(Node::Element(report));
-            }
-            live.named.push(set);
-        }
+        live.named.push(SupportedReportSet(reports).to_element());
         if let Some(principal) = &self.ext.principal {
             let href = principal.href(true);
             live.named
@@ -192,6 +216,60 @@ impl Inner {
                     .push(Node::Element(Element::new(name)));
             }
         }
+        #[cfg(feature = "webdav-add-member")]
+        self.live_property_set(collection, request, live);
+    }
+
+    /// Whether the collection `path` takes new members by `POST` (RFC
+    /// 5995): a plain one, not a scheduling Inbox or Outbox.
+    #[cfg(feature = "webdav-add-member")]
+    fn adds_members(&self, path: &DavPath, facts: &Facts) -> bool {
+        #[cfg(any(feature = "caldav", feature = "carddav"))]
+        if facts.collection.is_some() {
+            return false;
+        }
+        #[cfg(feature = "caldav-scheduling")]
+        if self.schedules() && self.scheduling().mailbox(path).is_some() {
+            return false;
+        }
+        let _ = (path, facts);
+        true
+    }
+
+    /// Adds `DAV:supported-live-property-set` (RFC 3253 §3.1.4), which
+    /// RFC 5995 §3.2.1 asks servers of `DAV:add-member` to report, if
+    /// `request` asks for it: the live properties of the resource,
+    /// including those reported only when named.
+    #[cfg(feature = "webdav-add-member")]
+    fn live_property_set(&self, collection: bool, request: &PropFind, live: &mut Live) {
+        use super::add_member::{SUPPORTED_LIVE_PROPERTY_SET, supported_live_property_set};
+        if !wants(request, &SUPPORTED_LIVE_PROPERTY_SET) {
+            return;
+        }
+        if matches!(request, PropFind::PropName) {
+            live.named.push(Element::new(SUPPORTED_LIVE_PROPERTY_SET));
+            return;
+        }
+        let mut names: Vec<Name> = Vec::new();
+        let mut add = |name: &Name| {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        };
+        live.all
+            .iter()
+            .chain(&live.named)
+            .for_each(|p| add(&p.name));
+        // Those computed only when named.
+        #[cfg(feature = "webdav-quota")]
+        if collection {
+            self.quota_names().iter().for_each(&mut add);
+        }
+        if collection && self.synchronizes() {
+            add(&SYNC_TOKEN);
+        }
+        add(&SUPPORTED_LIVE_PROPERTY_SET);
+        live.named.push(supported_live_property_set(&names));
     }
 
     /// The homes of the principal.
@@ -272,7 +350,19 @@ impl Inner {
         {
             return true;
         }
-        if self.reports() && *name == SUPPORTED_REPORT_SET {
+        if *name == SUPPORTED_REPORT_SET {
+            return true;
+        }
+        #[cfg(feature = "webdav-quota")]
+        if super::quota::is_quota_property(name) {
+            return true;
+        }
+        #[cfg(feature = "webdav-add-member")]
+        if super::add_member::is_add_member_property(name) {
+            return true;
+        }
+        #[cfg(feature = "webdav-search")]
+        if *name == whitetext_core::webdav_search::SUPPORTED_QUERY_GRAMMAR_SET {
             return true;
         }
         if self.synchronizes() && *name == SYNC_TOKEN {

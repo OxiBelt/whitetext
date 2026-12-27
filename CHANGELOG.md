@@ -6,6 +6,30 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext` (`webdav-search`): `webdav::FileSystem` answers `SEARCH`
+  with `DAV:basicsearch` over its tree and the query schema of the
+  grammar (RFC 5323), and advertises it in `DASL` and
+  `DAV:supported-query-grammar-set`.
+- `whitetext` (`webdav-add-member`): `webdav::FileSystem` answers `POST`
+  to a collection by storing a new member named after the `Slug` field
+  (RFC 5995), and reports `DAV:add-member` and
+  `DAV:supported-live-property-set`. Every 405 answer of the server now
+  carries `Allow`.
+- `whitetext` (`webdav-quota`): `webdav::FileSystem::with_quota` limits the
+  total size of the tree's files, refusing `PUT` and `COPY` beyond it with
+  507 and `DAV:quota-not-exceeded`, and collections report
+  `DAV:quota-used-bytes` and `DAV:quota-available-bytes` (RFC 4331).
+- `whitetext` (`webdav-mkcol`): `webdav::FileSystem` supports extended
+  `MKCOL` (RFC 5689), setting dead properties on the new collection all or
+  none, and lists `extended-mkcol` in its `DAV` field.
+- `whitetext` (`webdav-prefer`): `webdav::FileSystem` applies the
+  preferences of RFC 8144: `return=minimal` for `PROPFIND`, `REPORT` and
+  `PROPPATCH`, `depth-noroot` at `Depth: 1` and `return=representation`
+  for `PUT`, and names them in `Preference-Applied`.
+- `whitetext` (`webdav`): `webdav::FileSystem` answers `REPORT` with the
+  expand-property report (RFC 3253 §3.8) at `Depth` 0 or 1, expanding the
+  `DAV:href`s of its own resources in property values within a budget,
+  and reports `DAV:supported-report-set` (RFC 3253 §3.1.5).
 - Fuzzing: the targets `webdav_ext_xml` (the bodies and property values of
   the WebDAV extensions: reports, extended `MKCOL`, Add-Member, quotas,
   ordered collections, redirect references, `SEARCH`, access control and

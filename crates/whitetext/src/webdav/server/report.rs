@@ -1,24 +1,70 @@
-//! `REPORT` (RFC 3253 §3.6): the reports of the extensions, chosen by
-//! the root element of the request body, and what they share.
+//! `REPORT` (RFC 3253 §3.6): the reports the server answers, chosen by
+//! the root element of the request body, and what they share; the
+//! expand-property report (RFC 3253 §3.8) on every resource.
 
-#[cfg(any(feature = "caldav", feature = "carddav"))]
 use std::fs::Metadata;
+use std::sync::Arc;
 
-#[cfg(feature = "carddav")]
-use whitetext_core::webdav::xml::Element;
-use whitetext_core::webdav::xml::{self, Name};
-use whitetext_core::webdav::{Condition, Depth, Response as DavResponse};
-#[cfg(feature = "carddav")]
-use whitetext_core::webdav::{Outcome, PropStat};
+#[cfg(any(feature = "webdav-sync", feature = "caldav", feature = "carddav"))]
+use whitetext_core::webdav::Response as DavResponse;
+use whitetext_core::webdav::report::{
+    EXPAND_PROPERTY, ExpandProperty, PropertySource, SUPPORTED_REPORT, parse_request,
+};
+use whitetext_core::webdav::xml::{Element, Name, Node};
+use whitetext_core::webdav::{Condition, Depth, MultiStatus, Outcome, PropFind, PropStat};
 
-use super::path::DavPath;
+use super::live::Parents;
+use super::path::{Base, DavPath};
+use super::prefer::{self, Wanted};
+use super::props::multistatus;
 use super::{Exchange, Found, Inner, error, status};
 use crate::{Body, HeaderName, Response, StatusCode};
 
-/// `DAV:supported-report` (RFC 3253 §3.6): the resource does not
-/// support the report the request asks for.
-const SUPPORTED_REPORT: Name = Name::dav("supported-report");
+/// How many properties an expand-property answer may read in all, nested
+/// ones included, plus one for each resource read: shared out evenly
+/// among the resources of a `Depth: 1` request.
+const EXPAND_BUDGET: usize = 100_000;
 
+/// How large the property values an expand-property answer copies may be
+/// in all, in bytes of names and text: a value that names a resource many
+/// times is copied for each, so the number of reads alone does not bound
+/// the answer.
+const EXPAND_MAX_OUTPUT: usize = 16 * 1024 * 1024;
+
+/// How many requests may read the tree at once on threads of their own
+/// ([`read_tree`]); the others wait for one to finish.
+const MAX_TREE_READERS: usize = 4;
+
+/// The permits of [`read_tree`], shared by every server of the process.
+static TREE_READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(MAX_TREE_READERS);
+
+/// Runs `work` on a thread of its own, which may wait on the runtime
+/// (with the handle it gets) for work that reads the tree, and returns its
+/// result; `None` if no thread could be started or `work` panicked. At
+/// most [`MAX_TREE_READERS`] run at once.
+///
+/// Not on the runtime's blocking threads: the descriptions of resources
+/// read files through [`tokio::fs`], which needs those threads, so a
+/// blocking thread waiting for a description could wait forever once
+/// every blocking thread did the same.
+pub(super) async fn read_tree<T, F>(work: F) -> Option<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&tokio::runtime::Handle) -> T + Send + 'static,
+{
+    let _permit = TREE_READERS.acquire().await.ok()?;
+    let runtime = tokio::runtime::Handle::current();
+    let (send, receive) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("whitetext-webdav-tree".to_owned())
+        .spawn(move || {
+            let _ = send.send(work(&runtime));
+        })
+        .ok()?;
+    receive.await.ok()
+}
+
+#[cfg(any(feature = "webdav-sync", feature = "caldav", feature = "carddav"))]
 /// `DAV:number-of-matches-within-limits` (RFC 3744 §9.2, RFC 4791 §7.8,
 /// RFC 6352 §8.6.2, RFC 6578 §3.6).
 const NUMBER_OF_MATCHES_WITHIN_LIMITS: Name = Name::dav("number-of-matches-within-limits");
@@ -32,7 +78,6 @@ pub(super) struct Target {
     pub(super) depth: Option<Depth>,
     /// The request's authority, which absolute `DAV:href`s of this
     /// server name.
-    #[cfg(any(feature = "caldav", feature = "carddav"))]
     pub(super) authority: Option<String>,
 }
 
@@ -66,7 +111,7 @@ impl Inner {
     /// server serves it; 403 (Forbidden) with `DAV:supported-report`
     /// otherwise.
     pub(super) async fn report(
-        &self,
+        self: Arc<Self>,
         exchange: Exchange,
     ) -> Result<Response<Body>, Response<Body>> {
         let depth = match exchange.single(HeaderName::DEPTH)? {
@@ -80,15 +125,19 @@ impl Inner {
             return Err(status(StatusCode::NOT_FOUND));
         }
         self.check_if(&exchange).await?;
+        let wanted = Wanted::of(&exchange.head, Some(depth.unwrap_or(Depth::Zero)));
         let target = Target {
             path: exchange.path.clone(),
             found,
             depth,
-            #[cfg(any(feature = "caldav", feature = "carddav"))]
             authority: exchange.authority(),
         };
         let body = self.xml_body(exchange.body).await?;
-        let root = xml::parse(&body, &self.limits).map_err(|_| status(StatusCode::BAD_REQUEST))?;
+        let root =
+            parse_request(&body, &self.limits).map_err(|_| status(StatusCode::BAD_REQUEST))?;
+        if root.name == EXPAND_PROPERTY {
+            return self.expand_property(target, &root, wanted).await;
+        }
         #[cfg(feature = "webdav-sync")]
         if self.synchronizes() && root.name == whitetext_core::webdav_sync::SYNC_COLLECTION {
             return self.sync_collection(&target, &root).await;
@@ -223,6 +272,7 @@ pub(super) fn unsupported_report() -> Response<Body> {
     error(StatusCode::FORBIDDEN, &[Condition::new(SUPPORTED_REPORT)])
 }
 
+#[cfg(any(feature = "webdav-sync", feature = "caldav", feature = "carddav"))]
 /// 507 (Insufficient Storage) with
 /// `DAV:number-of-matches-within-limits`, for a report the server
 /// cannot answer within its limits.
@@ -231,6 +281,7 @@ pub(super) fn too_many() -> Response<Body> {
     error(StatusCode::INSUFFICIENT_STORAGE, &[condition])
 }
 
+#[cfg(any(feature = "webdav-sync", feature = "caldav", feature = "carddav"))]
 /// The responses of a report, within the server's limits.
 pub(super) struct Answer {
     pub(super) responses: Vec<DavResponse>,
@@ -239,6 +290,7 @@ pub(super) struct Answer {
     max_bytes: usize,
 }
 
+#[cfg(any(feature = "webdav-sync", feature = "caldav", feature = "carddav"))]
 impl Answer {
     pub(super) fn new(inner: &Inner) -> Self {
         Self {
@@ -287,14 +339,10 @@ impl Answer {
     /// The 207 (Multi-Status) response.
     #[cfg(any(feature = "caldav", feature = "carddav"))]
     pub(super) fn into_response(self) -> Result<Response<Body>, Response<Body>> {
-        let answer = whitetext_core::webdav::MultiStatus {
+        multistatus(&MultiStatus {
             responses: self.responses,
             description: None,
-        };
-        match answer.to_element() {
-            Ok(element) => Ok(super::xml(StatusCode::MULTI_STATUS, &element)),
-            Err(_) => Err(status(StatusCode::INTERNAL_SERVER_ERROR)),
-        }
+        })
     }
 }
 
@@ -321,16 +369,171 @@ pub(super) fn fail_property(
 
 /// Whether a report's properties name `name`.
 #[cfg(any(feature = "caldav", feature = "carddav"))]
-pub(super) fn names(properties: Option<&whitetext_core::webdav::PropFind>, name: &Name) -> bool {
-    matches!(properties, Some(whitetext_core::webdav::PropFind::Prop(names)) if names.contains(name))
+pub(super) fn names(properties: Option<&PropFind>, name: &Name) -> bool {
+    matches!(properties, Some(PropFind::Prop(names)) if names.contains(name))
 }
 
 /// The properties a report asks for: those it names, or none.
 #[cfg(any(feature = "caldav", feature = "carddav"))]
-pub(super) fn properties(
-    properties: Option<&whitetext_core::webdav::PropFind>,
-) -> whitetext_core::webdav::PropFind {
-    properties
-        .cloned()
-        .unwrap_or(whitetext_core::webdav::PropFind::Prop(Vec::new()))
+pub(super) fn properties(properties: Option<&PropFind>) -> PropFind {
+    properties.cloned().unwrap_or(PropFind::Prop(Vec::new()))
+}
+
+impl Inner {
+    /// The expand-property report (RFC 3253 §3.8) of the request's
+    /// resource and, with `Depth: 1`, of the members of its collection;
+    /// `Depth: infinity` gets 403 (Forbidden).
+    async fn expand_property(
+        self: Arc<Self>,
+        target: Target,
+        root: &Element,
+        wanted: Wanted,
+    ) -> Result<Response<Body>, Response<Body>> {
+        let depth = target.depth.unwrap_or(Depth::Zero);
+        if depth == Depth::Infinity {
+            return Err(status(StatusCode::FORBIDDEN));
+        }
+        let request = ExpandProperty::from_element(root, &self.limits)
+            .map_err(|_| status(StatusCode::BAD_REQUEST))?;
+        let base = target.href();
+        let mut hrefs = Vec::new();
+        if !wanted.noroot {
+            hrefs.push(base.clone());
+        }
+        if depth == Depth::One && matches!(target.found, Found::Collection(_)) {
+            for member in self.members(&target.path, true).await?.members {
+                hrefs.push(
+                    target
+                        .path
+                        .join(&member.name)
+                        .href(member.metadata.is_dir()),
+                );
+            }
+        }
+        let authority = target.authority;
+        // Property values can name any resource, so the expansion reads
+        // the tree as it goes, off the runtime's threads.
+        let inner = self.clone();
+        let answer = read_tree(move |runtime| {
+            let mut source = Source::new(&inner, runtime, authority.as_deref(), &base);
+            let share = (EXPAND_BUDGET / hrefs.len().max(1)).max(1);
+            let responses = hrefs
+                .iter()
+                .map(|href| request.expand(href, &mut source, share))
+                .collect::<Result<Vec<_>, _>>();
+            (responses, source.output > EXPAND_MAX_OUTPUT)
+        })
+        .await;
+        let responses = match answer {
+            Some((_, true)) => return Err(status(StatusCode::INSUFFICIENT_STORAGE)),
+            Some((Ok(responses), false)) => responses,
+            // Too much to build in memory.
+            Some((Err(_), false)) => return Err(status(StatusCode::INSUFFICIENT_STORAGE)),
+            None => return Err(status(StatusCode::INTERNAL_SERVER_ERROR)),
+        };
+        let mut answer = MultiStatus {
+            responses,
+            description: None,
+        };
+        wanted.minimize(&mut answer);
+        let mut response = multistatus(&answer)?;
+        prefer::applied(&mut response, &prefer::applied_to_multistatus(wanted));
+        Ok(response)
+    }
+
+    /// The metadata of the file or collection `path` names, read without
+    /// the runtime, or `None` when there is none or a symbolic link is on
+    /// the way, as with [`Inner::find`].
+    fn metadata_blocking(&self, path: &DavPath) -> Option<Metadata> {
+        let mut file = self.root.clone();
+        let mut metadata = std::fs::metadata(&file).ok()?;
+        for segment in path.segments() {
+            if !metadata.is_dir() {
+                return None;
+            }
+            file.push(segment);
+            metadata = std::fs::symlink_metadata(&file).ok()?;
+            if metadata.file_type().is_symlink() {
+                return None;
+            }
+        }
+        (metadata.is_dir() || metadata.is_file()).then_some(metadata)
+    }
+}
+
+/// The properties of the server's resources, for an expand-property
+/// answer.
+struct Source<'a> {
+    inner: &'a Inner,
+    /// The runtime, on which the thread that reads the tree
+    /// ([`read_tree`]) waits for the descriptions of resources.
+    runtime: &'a tokio::runtime::Handle,
+    /// The kinds of the collections looked up so far.
+    parents: Parents,
+    /// The request URI, against which references resolve.
+    base: Base,
+    /// The size of the property values read so far, as [`size`] counts
+    /// it; once past [`EXPAND_MAX_OUTPUT`], nothing more is read.
+    output: usize,
+}
+
+impl<'a> Source<'a> {
+    fn new(
+        inner: &'a Inner,
+        runtime: &'a tokio::runtime::Handle,
+        authority: Option<&str>,
+        href: &str,
+    ) -> Self {
+        Self {
+            inner,
+            runtime,
+            parents: Parents::default(),
+            base: Base::new(authority, href),
+            output: 0,
+        }
+    }
+}
+
+impl PropertySource for Source<'_> {
+    fn properties(&mut self, href: &str, names: &[Name]) -> Option<Vec<PropStat>> {
+        if self.output > EXPAND_MAX_OUTPUT {
+            return None;
+        }
+        let path = self.base.resolve(href)?;
+        let metadata = self.inner.metadata_blocking(&path)?;
+        let request = PropFind::Prop(names.to_vec());
+        let described = self.runtime.block_on(self.inner.describe(
+            &path,
+            &metadata,
+            &request,
+            Vec::new(),
+            &mut self.parents,
+        ));
+        let response = described.ok()?;
+        match response.outcome {
+            Outcome::PropStat(propstats) => {
+                let read: usize = propstats.iter().flat_map(|p| &p.properties).map(size).sum();
+                self.output = self.output.saturating_add(read);
+                Some(propstats)
+            }
+            Outcome::Status(_) => None,
+        }
+    }
+}
+
+/// The size of `element`: the bytes of its names and text, plus a few for
+/// each node, so that empty elements count too.
+fn size(element: &Element) -> usize {
+    let mut total = 0usize;
+    let mut pending = vec![element];
+    while let Some(element) = pending.pop() {
+        total = total.saturating_add(element.name.local.len() + 8);
+        for node in &element.children {
+            match node {
+                Node::Element(child) => pending.push(child),
+                Node::Text(text) => total = total.saturating_add(text.len()),
+            }
+        }
+    }
+    total
 }
