@@ -91,6 +91,8 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,resumable-upload --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features resumable-upload --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,cookie --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features hsts --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,hsts --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features json --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features cbor --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,json,cbor --locked -- -D warnings

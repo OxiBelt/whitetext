@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: new `hsts` feature (enables `tls`), HTTP Strict Transport
+  Security in the client (RFC 6797): `client::Hsts` with
+  `client::Builder::hsts` notes the hosts whose responses over TLS carry
+  `Strict-Transport-Security`, and sends every `http` and `ws` request to
+  them over TLS, redirect hops, WebSocket handshakes and tunnels included.
+  `Hsts::save` and `Hsts::load` keep the hosts in a file.
+- `whitetext` (`memento`): `Client::get_memento` follows the way to a
+  Memento to `https` URIs too when the client has a TLS configuration.
 - `whitetext-core`: new `hsts` feature, HTTP Strict Transport Security (RFC
   6797) without I/O: `hsts::Policy` reads and writes
   `Strict-Transport-Security`, `hsts::KnownHosts` keeps the hosts that a

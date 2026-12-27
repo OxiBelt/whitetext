@@ -252,6 +252,7 @@ Keeping requests and credentials out of cleartext connections
 | Step | Scope | Status |
 |---|---|---|
 | HSTS | RFC 6797: the `Strict-Transport-Security` field and the Known HSTS Hosts of a user agent, `hsts` module (sans-I/O) | Done |
+| HSTS in the client | RFC 6797 §8: `client::Hsts` and `client::Builder::hsts`, with the hosts kept in a file | Done |
 
 ## Data formats
 
