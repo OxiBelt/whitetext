@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: CBOR (RFC 8949, which obsoletes RFC 7049) in the `cbor`
+  module and the `cbor` feature (passed on by `whitetext`): `Decoder` reads
+  data items token by token without allocating, `Decoder::skip` checks
+  that an item is well-formed, and `Encoder` writes one in preferred
+  serialization.
 - `whitetext-core`: `json::Value::parse_with` and `json::ParseOptions`:
   JSON texts that RFC 8259 allows and the I-JSON rules of `Value::parse`
   (RFC 7493) refuse can be read, each rule by its own option

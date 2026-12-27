@@ -50,6 +50,7 @@
 //! | `deprecation` | [`deprecation`] | The `Deprecation` field (RFC 9745); enables `sf` |
 //! | `sunset` | [`sunset`] | The `Sunset` field (RFC 8594) |
 //! | `json` | [`json`] | JSON (RFC 8259), by default with the I-JSON rules |
+//! | `cbor` | [`cbor`] | CBOR (RFC 8949, obsoleting RFC 7049) |
 //! | `problem-details` | [`problem_details`] | Problem Details for HTTP APIs (RFC 9457); enables `json` |
 //! | `linkset` | [`linkset`] | Link sets (RFC 9264); enables `link` and `json` |
 //! | `query` | [`query`] | The QUERY method's fields and checks (RFC 10008) |
@@ -165,6 +166,8 @@ pub mod caldav_scheduling;
 pub mod capsule;
 #[cfg(feature = "carddav")]
 pub mod carddav;
+#[cfg(feature = "cbor")]
+pub mod cbor;
 #[cfg(feature = "cdn-loop")]
 pub mod cdn_loop;
 #[cfg(feature = "client-hints")]

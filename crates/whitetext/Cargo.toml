@@ -103,6 +103,8 @@ deprecation = ["sf", "whitetext-core/deprecation"]
 sunset = ["whitetext-core/sunset"]
 # JSON (RFC 8259): `whitetext::json`.
 json = ["whitetext-core/json"]
+# CBOR (RFC 8949): `whitetext::cbor`.
+cbor = ["whitetext-core/cbor"]
 # Problem Details for HTTP APIs (RFC 9457): `whitetext::problem_details`.
 problem-details = ["json", "whitetext-core/problem-details"]
 # Link sets (RFC 9264): `whitetext::linkset`.

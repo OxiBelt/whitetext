@@ -879,6 +879,7 @@ same name that the `whitetext` crate passes through.
 | Feature | Module | Contents | Status |
 |---|---|---|---|
 | `json` | `json` | JSON (RFC 8259), also the base of problem details and link sets: `Value` with objects in member order, numbers kept as text; `Value::parse` applies the I-JSON rules (RFC 7493 §2.1, §2.3: no surrogates, noncharacters or repeated names), and `ParseOptions` accepts every text of the RFC 8259 grammar where one must be read (a repeated name keeps its first or last member, unpaired surrogates become U+FFFD); nesting is limited to 128 levels; compact serialization | Done |
+| `cbor` | `cbor` | CBOR (RFC 8949, which obsoletes RFC 7049): `Decoder` reads a slice token by token without allocating (definite and indefinite lengths, integers from -2^64 to 2^64-1, binary16, binary32 and binary64 numbers with the bits of a NaN, unknown simple values and tags) and `Decoder::skip` checks that an item is well-formed (Appendix C) within 128 levels of nesting; data that ends early is told from malformed data, so a caller can read more and decode again; `Encoder` writes tokens in preferred serialization (§4.1) and refuses calls that do not make up one item | Tokens done |
 
 ## MIME and multipart
 
