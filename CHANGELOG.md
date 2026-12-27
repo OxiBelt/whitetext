@@ -20,6 +20,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
   and a smallest message to compress (`deflate::Config`), the message
   limit on decompressed sizes, and a new stream on the same window after
   a final block. The new `ws_deflate` fuzz target runs it.
+- `whitetext` (`permessage-deflate`, which enables `ws`): WebSocket
+  compression (RFC 7692) in `whitetext::websocket`. A client offers it
+  with `Options::deflate`, a server accepts it with `Accept::deflate`,
+  each with a `DeflateConfig`, and `WebSocket::deflate` reports the
+  agreed `DeflateParams`; over HTTP/1.1, `ws` and `wss`, and HTTP/2
+  extended `CONNECT`. Off unless asked for. `Accept::extensions` lists
+  the extensions a client offered.
 - Docker end-to-end tests: groupware scenarios (`tests/e2e/groupware.py`)
   of CalDAV, CardDAV, collection synchronization and CalDAV scheduling,
   in the jobs of the nginx suite. A Python client on the `caldav` library

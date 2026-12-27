@@ -10,6 +10,8 @@ use whitetext_ws::conn::Connection;
 use whitetext_ws::handshake::ServerHandshake;
 
 use super::{Config, Io, Transport, WebSocket};
+#[cfg(feature = "permessage-deflate")]
+use super::{DeflateConfig, DeflateParams};
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
 
@@ -31,6 +33,8 @@ pub struct Accept {
     head: RequestHead,
     body: Body,
     config: Config,
+    #[cfg(feature = "permessage-deflate")]
+    deflate: Option<DeflateConfig>,
 }
 
 impl fmt::Debug for Accept {
@@ -64,6 +68,8 @@ impl Accept {
                 head,
                 body,
                 config: Config::default(),
+                #[cfg(feature = "permessage-deflate")]
+                deflate: None,
             }),
             Err(error) => Err(Response::new(error.response(), Body::empty())),
         }
@@ -85,6 +91,21 @@ impl Accept {
         self
     }
 
+    /// The extensions the client offered, in its order of preference
+    /// (§9.1).
+    pub fn extensions(&self) -> &[whitetext_ws::extension::Extension] {
+        self.handshake.extensions()
+    }
+
+    /// Accepts `permessage-deflate` (RFC 7692) with `config` if the client
+    /// offered it acceptably, to compress messages; it is declined
+    /// otherwise.
+    #[cfg(feature = "permessage-deflate")]
+    pub fn deflate(mut self, config: DeflateConfig) -> Self {
+        self.deflate = Some(config);
+        self
+    }
+
     /// Accepts the connection with `protocol`, one of the subprotocols the
     /// client offered, or none: the response to answer with (101 over
     /// HTTP/1.1, 200 over HTTP/2, §4.2.2) and the [`Upgrade`] that yields
@@ -92,7 +113,14 @@ impl Accept {
     /// before sending it. Fails with [`ErrorKind::WebSocketHandshake`] for
     /// a protocol the client did not offer.
     pub fn accept(self, protocol: Option<&str>) -> Result<(Response<Body>, Upgrade), Error> {
-        let head = self.handshake.response(protocol)?;
+        #[cfg_attr(not(feature = "permessage-deflate"), allow(unused_mut))]
+        let mut head = self.handshake.response(protocol)?;
+        #[cfg(feature = "permessage-deflate")]
+        let deflate = self.deflate.and_then(|config| {
+            let params = self.handshake.accept_deflate(&config)?;
+            params.apply(&mut head);
+            Some((params, config))
+        });
         let (body, inner) = if self.handshake.is_extended_connect() {
             let (sender, out) = Body::channel(TUNNEL_CHANNEL);
             (out, Inner::Ready(Transport::Tunnel(self.body, sender)))
@@ -104,6 +132,8 @@ impl Accept {
             inner,
             protocol: protocol.map(String::from),
             config: self.config,
+            #[cfg(feature = "permessage-deflate")]
+            deflate,
         };
         Ok((Response::new(head, body), upgrade))
     }
@@ -116,6 +146,8 @@ pub struct Upgrade {
     inner: Inner,
     protocol: Option<String>,
     config: Config,
+    #[cfg(feature = "permessage-deflate")]
+    deflate: Option<(DeflateParams, DeflateConfig)>,
 }
 
 enum Inner {
@@ -155,6 +187,13 @@ impl IntoFuture for Upgrade {
                 Inner::Ready(transport) => transport,
             };
             let conn = Connection::server(self.config);
+            #[cfg(feature = "permessage-deflate")]
+            if let Some((params, config)) = self.deflate {
+                let conn = conn.with_deflate(&params, &config);
+                return Ok(
+                    WebSocket::start(conn, transport, self.protocol).with_deflate(Some(params))
+                );
+            }
             Ok(WebSocket::start(conn, transport, self.protocol))
         })
     }

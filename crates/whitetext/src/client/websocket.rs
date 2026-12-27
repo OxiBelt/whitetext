@@ -9,7 +9,7 @@ use tokio::net::TcpStream;
 use tokio::sync::OwnedMutexGuard;
 use whitetext_core::{HeaderMap, Method, RequestHead, ResponseHead, Scheme, Uri};
 use whitetext_h1::conn::ClientEvent;
-use whitetext_ws::handshake::ClientHandshake;
+use whitetext_ws::handshake::{Accepted, ClientHandshake};
 use whitetext_ws::uri::WebSocketUri;
 
 use super::stream::Stream;
@@ -100,22 +100,28 @@ impl Client {
         let protocols = options.protocols.iter().map(String::as_str);
         #[cfg(feature = "h2")]
         if self.tunnels_over_http2(head.scheme.as_ref()) {
-            let handshake = ClientHandshake::http2().with_protocols(protocols)?;
+            let handshake = offer(
+                ClientHandshake::http2().with_protocols(protocols)?,
+                &options,
+            );
             handshake.apply(&mut head);
             // No key to draw over HTTP/2: the first masks show that the
             // source works before the request goes out.
-            let conn = client_connection(options.config)?;
+            let conn = client_connection(options.config.clone())?;
             let (sender, body) = Body::channel(TUNNEL_CHANNEL);
             let response = self
                 .request(whitetext_core::Request::new(head, body))
                 .await?;
             let (head, incoming) = response.into_parts();
-            let protocol = handshake.check(&head)?;
+            let accepted = handshake.accepted(&head)?;
             let transport = Transport::Tunnel(incoming, sender);
-            return Ok((WebSocket::start(conn, transport, protocol), head));
+            return Ok((start(conn, transport, accepted, &options), head));
         }
-        let handshake = ClientHandshake::http1(key_nonce()?).with_protocols(protocols)?;
-        let conn = client_connection(options.config)?;
+        let handshake = offer(
+            ClientHandshake::http1(key_nonce()?).with_protocols(protocols)?,
+            &options,
+        );
+        let conn = client_connection(options.config.clone())?;
         handshake.apply(&mut head);
         #[cfg(feature = "cookie")]
         self.add_cookies(&mut head);
@@ -147,14 +153,14 @@ impl Client {
                 },
             }
         };
-        let checked = handshake.check(&response);
+        let checked = handshake.accepted(&response);
         // A 101 sets cookies only once the handshake is valid (RFC 6455
         // §4.1); a refusal's final response sets them as any response.
         #[cfg(feature = "cookie")]
         if checked.is_ok() || response.status != whitetext_core::StatusCode::SWITCHING_PROTOCOLS {
             self.store_cookies(cookie_target.as_ref(), &response);
         }
-        let protocol = checked?;
+        let accepted = checked?;
         let upgraded = pooled
             .conn
             .take_upgraded()
@@ -162,8 +168,34 @@ impl Client {
         pooled.io.write_all(&upgraded.output).await?;
         pooled.io.flush().await?;
         let transport = Transport::Io(pooled.io.into_io(), upgraded.input);
-        Ok((WebSocket::start(conn, transport, protocol), response))
+        Ok((start(conn, transport, accepted, &options), response))
     }
+}
+
+/// Adds the extensions of `options` to the offer.
+fn offer(handshake: ClientHandshake, options: &Options) -> ClientHandshake {
+    #[cfg(feature = "permessage-deflate")]
+    if let Some(config) = &options.deflate {
+        return handshake.with_deflate(config.clone());
+    }
+    let _ = options;
+    handshake
+}
+
+/// Starts the connection with what the handshake agreed.
+fn start(
+    conn: whitetext_ws::conn::Connection,
+    transport: Transport,
+    accepted: Accepted,
+    options: &Options,
+) -> WebSocket {
+    #[cfg(feature = "permessage-deflate")]
+    if let (Some(params), Some(config)) = (accepted.deflate, &options.deflate) {
+        let conn = conn.with_deflate(&params, config);
+        return WebSocket::start(conn, transport, accepted.protocol).with_deflate(Some(params));
+    }
+    let _ = options;
+    WebSocket::start(conn, transport, accepted.protocol)
 }
 
 impl Client {

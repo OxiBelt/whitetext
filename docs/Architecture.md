@@ -814,6 +814,13 @@ room.
   the `on_upgrade` hook sees other switches. The `Upgrade` the service
   got resolves to the `WebSocket` then. Over `h2c` the bodies are the
   transport at once.
+- With the `permessage-deflate` feature, a client offers compression
+  (RFC 7692) with `Options::deflate` and a server accepts it with
+  `Accept::deflate`, each with a `DeflateConfig`; `WebSocket::deflate`
+  gives the agreed `DeflateParams`, and the task's `whitetext-ws`
+  connection compresses and decompresses. Neither end does by default:
+  the compressor that keeps its window takes about 640 KiB a connection.
+  `Accept::extensions` lists what the client offered.
 
 ## Header fields
 
