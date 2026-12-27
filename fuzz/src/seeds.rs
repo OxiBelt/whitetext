@@ -192,6 +192,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_compression::compression_decode,
     ),
     (
+        "compression_dictionary_encode",
+        crate::compression_dictionary_encode,
+        crate::seeds_compression::compression_dictionary_encode,
+    ),
+    (
         "compression_dictionary",
         crate::compression_dictionary,
         crate::seeds_compression::compression_dictionary,

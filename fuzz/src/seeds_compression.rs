@@ -77,6 +77,29 @@ pub(crate) fn compression_encode() -> Vec<Vec<u8>> {
     seeds
 }
 
+pub(crate) fn compression_dictionary_encode() -> Vec<Vec<u8>> {
+    let mut seeds = Vec::new();
+    for coding in 0..2 {
+        for level in [1, 5, 9, 11, 0x80] {
+            let mut seed = vec![coding, level];
+            put_short_field(&mut seed, b"a line of the dictionary\n");
+            seed.push(200);
+            put_short_field(&mut seed, b"changes to the dictionary");
+            put_short_field(&mut seed, &[40, 1, 0]);
+            // Parts of the dictionary, a new line and a flush.
+            seed.extend_from_slice(&[0x40, 0, 100, 8, 0]);
+            seed.push(0);
+            put_short_field(&mut seed, b"a new line\n");
+            seed.push(3);
+            seed.extend_from_slice(&[0x40, 8, 100, 9, 0]);
+            seed.push(2 | 16);
+            put_short_field(&mut seed, b"more ");
+            seeds.push(seed);
+        }
+    }
+    seeds
+}
+
 pub(crate) fn compression_negotiation() -> Vec<Vec<u8>> {
     let mut seeds = Vec::new();
     for (method, status, accept) in [
@@ -86,8 +109,11 @@ pub(crate) fn compression_negotiation() -> Vec<Vec<u8>> {
         (2, 4, b"x-gzip, deflate"),
         (0, 1, b"*"),
         (0, 3, b"br"),
+        (0, 0, b"br;q=0.5, dcz;q=0.6, dcb;q=0.6"),
+        (0, 0, b"br, dcb;q=0.6"),
     ] {
-        let mut seed = vec![method, status, 200, 0];
+        // Bit 4 offers a dictionary.
+        let mut seed = vec![method, status, 200, u8::from(accept.contains(&b'd')) << 4];
         put_short_field(&mut seed, accept);
         seed.push(1);
         put_short_field(&mut seed, b"identity;q=0");

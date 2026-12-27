@@ -97,7 +97,7 @@ pub use carddav::carddav;
 pub use cbor::{cbor, cbor_encoder};
 pub use compression_decode::compression_decode;
 pub use compression_dictionary::compression_dictionary;
-pub use compression_encode::compression_encode;
+pub use compression_encode::{compression_dictionary_encode, compression_encode};
 pub use compression_negotiation::compression_negotiation;
 pub use connect_ip_packets::connect_ip_packets;
 pub use connect_tcp_stream::connect_tcp_stream;
