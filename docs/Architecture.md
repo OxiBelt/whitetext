@@ -1017,7 +1017,7 @@ project's compression library; the crate wraps them, so that no type of
 | `gzip` | `gzip`, and `x-gzip` when read | RFC 1952: one or more members, each checked against its CRC-32 and length |
 | `deflate` | `deflate` | RFC 1950 around RFC 1951, checked against its Adler-32. `DecodeOptions::raw_deflate` also reads the bare RFC 1951 data that some servers send (RFC 9110 §8.4.1.2); off by default |
 | `brotli` | `br` | RFC 7932: windows of at most 16 MiB, no large-window extension |
-| `dictionary` (`compression-dictionary` in `whitetext`) | `dcz`, and `dcb` with `brotli`; decoding only | RFC 9842 ([Dictionaries](#compression-dictionaries-rfc-9842)) |
+| `dictionary` (`compression-dictionary` in `whitetext`) | `dcz`, and `dcb` with `brotli` | RFC 9842 ([Dictionaries](#compression-dictionaries-rfc-9842)) |
 | `zstd` | `zstd` | RFC 8878, as updated by RFC 9659: a frame whose window is over 8 MB is refused, and the encoder's levels stop at 19, the last one without a larger window |
 
 - **Decoding.** A `Decoder` is one streaming state machine for all of a
@@ -1070,6 +1070,14 @@ Dictionary Transport without I/O.
   is decoded. The window of `dcb` is at most 16 MB (§4), and that of `dcz` 8
   MB or 1.25 times the dictionary, whichever is greater, and 128 MB in all
   (§5).
+- `Encoder::with_dictionary` encodes both, with the level of `br` for `dcb`
+  and that of `zstd` for `dcz`. It takes a `PreparedDictionary`: the
+  dictionary with an index of at most 16 MiB, which a server makes once and
+  all its encoders share.
+- `ResponsePolicy::apply_with_dictionary` chooses the coding of a response:
+  the client's weights decide, and between equal ones a dictionary that the
+  server finds. It uses none if `is_readable` says that the client may not
+  read the response, and adds `Available-Dictionary` to `Vary`.
 - `Store` keeps the dictionaries of a client while their responses are fresh
   and chooses the one for a request (§2.2): at most 32 for each origin and
   1024 in all, with a limit on their bytes, URLs and patterns included.
@@ -1083,8 +1091,8 @@ and kept at its end; nothing is fetched only for its use as a dictionary.
 Dictionaries are used for `https`, `localhost` and loopback addresses, and
 for origins that the application names (§8).
 
-Encoding is not implemented yet. A server can send content that another
-tool compressed, after `DictionaryCoding::header`.
+A server can also send content that another tool compressed, after
+`DictionaryCoding::header`.
 
 In `whitetext`, a coded body wraps another one and codes its data as it is
 read, in the reader's task: there is no task or queue in between, so

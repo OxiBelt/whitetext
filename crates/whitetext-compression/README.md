@@ -20,8 +20,8 @@ changes to the response's fields that follow from it.
 
 The feature `dictionary`, off by default, adds Compression Dictionary
 Transport (RFC 9842): the fields that negotiate a dictionary, a client's
-store of dictionaries and the decoders of the codings `dcz` and, with
-`brotli`, `dcb`. Encoding them is not supported.
+store of dictionaries, a server's choice of a response's coding, and the
+codings `dcz` and, with `brotli`, `dcb`.
 
 The codings are on by default, and so is `std`, which finds the processor's
 instructions at run time. Without `std` the crate is `no_std` with `alloc`.

@@ -25,7 +25,7 @@ pub fn compression_encode(data: &[u8]) {
     let options = options.level(coding, level).unwrap_or(options);
     let sizes = input.short_field();
     let mut encoder = Encoder::new(coding, &options).unwrap();
-    assert_eq!(encoder.coding(), coding);
+    assert_eq!(encoder.coding(), coding.name());
 
     let mut plain = Vec::new();
     let mut content = Vec::new();

@@ -14,9 +14,9 @@
 //! | `zstd` | `zstd` | RFC 8878, windows of at most 8 MB (RFC 9659) |
 //!
 //! All are on by default. The feature `dictionary`, which is not, adds
-//! `dictionary`: compression dictionaries and the decoders of the codings
-//! `dcz` and, with `brotli`, `dcb` (RFC 9842). The `compress` coding (LZW,
-//! RFC 9110 §8.4.1.1) is not supported.
+//! `dictionary`: compression dictionaries and the codings `dcz` and, with
+//! `brotli`, `dcb` (RFC 9842). The `compress` coding (LZW, RFC 9110
+//! §8.4.1.1) is not supported.
 //!
 //! - [`ContentCoding`]: the codings, and those of a message
 //!   ([`content_codings`]);

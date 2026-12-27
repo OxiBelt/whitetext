@@ -24,8 +24,8 @@ const ZSTD_MAX_LEVEL: i32 = 19;
 pub struct EncodeOptions {
     deflate: deflate::Level,
     gzip: deflate::Level,
-    brotli: brotli::Level,
-    zstd: zstd::Level,
+    pub(crate) brotli: brotli::Level,
+    pub(crate) zstd: zstd::Level,
 }
 
 /// The level of `br` for content that is compressed while it is sent.
@@ -49,6 +49,9 @@ impl EncodeOptions {
     /// `deflate`, from 0 to 11 for `br`, and up to 19 for `zstd`, below 0
     /// for faster levels than 1, but not 0. The Zstandard levels above 19
     /// use windows of more than the 8 MB that RFC 9659 allows.
+    ///
+    /// The codings with a dictionary (RFC 9842) have the levels of the ones
+    /// without: `dcb` that of `br`, and `dcz` that of `zstd`.
     pub fn level(mut self, coding: ContentCoding, level: i32) -> Result<Self, InvalidLevel> {
         let invalid = InvalidLevel { coding, level };
         let small = u8::try_from(level);
@@ -97,7 +100,7 @@ impl fmt::Display for InvalidLevel {
 impl core::error::Error for InvalidLevel {}
 
 /// A streaming encoder of the formats, whose last call takes a box.
-trait Codec: Encode + Send + Sync {
+pub(crate) trait Codec: Encode + Send + Sync {
     fn finish_boxed(self: Box<Self>, output: &mut Vec<u8>);
 }
 
@@ -112,7 +115,7 @@ impl<E: Encode + Send + Sync> Codec for E {
 /// The output does not depend on how the input is split between calls, only
 /// on the [`flush`](Self::flush) calls between them.
 pub struct Encoder {
-    coding: ContentCoding,
+    name: &'static str,
     codec: Box<dyn Codec>,
 }
 
@@ -141,12 +144,30 @@ impl Encoder {
             ContentCoding::Zstd => Box::new(zstd::Encoder::new(options.zstd)),
             _ => return Err(UnsupportedCoding::new(coding.name())),
         };
-        Ok(Self { coding, codec })
+        Ok(Self {
+            name: coding.name(),
+            codec,
+        })
     }
 
-    /// The coding.
-    pub fn coding(&self) -> ContentCoding {
-        self.coding
+    /// An encoder of `coding` with `dictionary` (RFC 9842), which the
+    /// recipient must have too. Fails if the build does not have the coding.
+    #[cfg(feature = "dictionary")]
+    pub fn with_dictionary(
+        coding: crate::dictionary::DictionaryCoding,
+        dictionary: &crate::dictionary::PreparedDictionary,
+        options: &EncodeOptions,
+    ) -> Result<Self, UnsupportedCoding> {
+        let name = coding.name();
+        match coding.encoder(dictionary, options) {
+            Some(codec) => Ok(Self { name, codec }),
+            None => Err(UnsupportedCoding::new(name)),
+        }
+    }
+
+    /// The name of the coding.
+    pub fn coding(&self) -> &'static str {
+        self.name
     }
 
     /// Encodes `input`, appending what is complete to `output`. The encoder
@@ -176,7 +197,7 @@ impl Encoder {
 impl fmt::Debug for Encoder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Encoder")
-            .field("coding", &self.coding)
+            .field("coding", &self.name)
             .field("total_in", &self.total_in())
             .finish_non_exhaustive()
     }
@@ -184,4 +205,4 @@ impl fmt::Debug for Encoder {
 
 #[cfg(test)]
 #[path = "encode_tests.rs"]
-mod tests;
+pub(crate) mod tests;

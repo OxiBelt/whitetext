@@ -10,8 +10,9 @@ use titanium_press::dcz;
 use whitetext_core::HeaderValue;
 use whitetext_core::negotiation::same_coding;
 
-use super::{Dictionary, DictionaryHash};
+use super::{Dictionary, DictionaryHash, PreparedDictionary};
 use crate::decode::{Codec, ZSTD_MAX_WINDOW};
+use crate::encode::{self, EncodeOptions};
 
 /// The largest `dcz` window whatever the dictionary is: 128 MB.
 const MAX_WINDOW: u64 = 128 << 20;
@@ -112,6 +113,36 @@ impl DictionaryCoding {
                 };
                 let decoder = dcz::Decoder::new(dictionary, options).ok()?;
                 Some(Box::new(decoder))
+            }
+        }
+    }
+
+    /// The encoder of the coding; `None` if the build does not have it.
+    pub(crate) fn encoder(
+        self,
+        dictionary: &PreparedDictionary,
+        options: &EncodeOptions,
+    ) -> Option<Box<dyn encode::Codec>> {
+        let dictionary = dictionary.index.clone();
+        match self {
+            #[cfg(feature = "brotli")]
+            Self::Dcb => {
+                let options = dcb::EncodeOptions {
+                    level: options.brotli,
+                };
+                let encoder = dcb::Encoder::new(dictionary, options).ok()?;
+                Some(Box::new(encoder))
+            }
+            #[cfg(not(feature = "brotli"))]
+            Self::Dcb => None,
+            Self::Dcz => {
+                // The window is that of §5 without a limit of our own.
+                let options = dcz::EncodeOptions {
+                    level: options.zstd,
+                    ..dcz::EncodeOptions::default()
+                };
+                let encoder = dcz::Encoder::new(dictionary, options).ok()?;
+                Some(Box::new(encoder))
             }
         }
     }
