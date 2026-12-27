@@ -575,6 +575,24 @@ impl Client {
         self.request(Request::new(head, content.into())).await
     }
 
+    /// Submits `form` to `uri` in a `POST` request with
+    /// `multipart/form-data` (RFC 7578).
+    ///
+    /// The form is held in memory. To stream files, or to submit with
+    /// another method, see [`form_data`](crate::form_data).
+    #[cfg(feature = "form-data")]
+    pub async fn post_form(
+        &self,
+        uri: &str,
+        form: &crate::form_data::Form,
+    ) -> Result<Response<Body>, Error> {
+        let uri = Uri::from_bytes(uri.as_bytes()).map_err(|_| ErrorKind::InvalidUri)?;
+        let (content_type, content) = crate::form_data::encode(form)?;
+        let mut head = RequestHead::from_uri(Method::POST, uri);
+        head.headers.insert(HeaderName::CONTENT_TYPE, content_type);
+        self.request(Request::new(head, content.into())).await
+    }
+
     /// Sends `request` and returns the response once its head arrives; its
     /// body streams in as it is read.
     ///

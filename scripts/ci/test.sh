@@ -46,6 +46,8 @@ run -p whitetext --no-default-features --features h1,tls --locked
 run -p whitetext --features tls --locked
 run -p whitetext --no-default-features --features h1,multipart --locked
 run -p whitetext --no-default-features --features multipart --locked
+run -p whitetext --no-default-features --features h1,form-data --locked
+run -p whitetext --no-default-features --features form-data --locked
 run -p whitetext --no-default-features --features h1,basic --locked
 run -p whitetext --no-default-features --features h1,bearer --locked
 run -p whitetext --no-default-features --features h1,digest-auth,rustcrypto --locked

@@ -107,6 +107,9 @@ pub(crate) struct Pump<P> {
     body: Body,
     parser: P,
     done: bool,
+    /// How many bytes of the body may still be read.
+    #[cfg(feature = "form-data")]
+    left: usize,
 }
 
 impl<P: Parse> Pump<P> {
@@ -115,7 +118,20 @@ impl<P: Parse> Pump<P> {
             body,
             parser,
             done: false,
+            #[cfg(feature = "form-data")]
+            left: usize::MAX,
         }
+    }
+
+    /// Fails with [`ErrorKind::BodyTooLarge`] once more than `limit` bytes
+    /// of the body are read, and now if it is known to be longer.
+    #[cfg(feature = "form-data")]
+    pub(crate) fn limit(&mut self, limit: usize) -> Result<(), BodyError> {
+        if self.body.length().is_some_and(|len| len > limit as u64) {
+            return Err(ErrorKind::BodyTooLarge.into());
+        }
+        self.left = limit;
+        Ok(())
     }
 
     /// The next event, or `None` at the end of the body. Cancel safe: a
@@ -126,7 +142,15 @@ impl<P: Parse> Pump<P> {
                 return Ok(Some(event));
             }
             match self.body.data().await {
-                Some(data) => self.parser.push(&data?),
+                Some(data) => {
+                    let data = data?;
+                    #[cfg(feature = "form-data")]
+                    {
+                        let left = self.left.checked_sub(data.len());
+                        self.left = left.ok_or(ErrorKind::BodyTooLarge)?;
+                    }
+                    self.parser.push(&data);
+                }
                 None => {
                     self.parser.finish()?;
                     self.done = true;
