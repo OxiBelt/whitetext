@@ -144,7 +144,8 @@
 //! and a client that discards the content of 419 responses;
 //! `mime` adds `whitetext::mime`, the header fields of MIME entities and
 //! their content transfer encodings (RFC 2045); `multipart` adds
-//! `whitetext::multipart`, `multipart` bodies (RFC 2046).
+//! `whitetext::multipart`, `multipart` bodies (RFC 2046); `form-data` adds
+//! `whitetext::form_data`, forms in `multipart/form-data` (RFC 7578).
 //!
 //! Preferences and the WebDAV extensions are features too; so far each
 //! brings its sans-I/O module, re-exported from `whitetext-core`:

@@ -95,6 +95,7 @@
 //! | `tls` | [`tls`] | HTTP over TLS: ALPN identifiers and the server's reference identity (RFC 9110 §4.3.4, RFC 9113 §3.2) |
 //! | `mime` | [`mime`] | MIME entities: header fields and content transfer encodings (RFC 2045) |
 //! | `multipart` | [`multipart`] | `multipart` bodies (RFC 2046); enables `mime` |
+//! | `form-data` | [`form_data`] | Forms in `multipart/form-data` (RFC 7578); enables `multipart` and `content-disposition` |
 //!
 //! Without a feature, since it needs no more than a status code and a
 //! link, [`legal`] builds 451 (Unavailable For Legal Reasons) answers
@@ -194,6 +195,8 @@ pub mod etag;
 #[cfg(feature = "ext-value")]
 pub mod ext_value;
 pub mod field;
+#[cfg(feature = "form-data")]
+pub mod form_data;
 #[cfg(feature = "forwarded")]
 pub mod forwarded;
 pub mod header;
