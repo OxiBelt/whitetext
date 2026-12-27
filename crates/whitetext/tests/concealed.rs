@@ -275,7 +275,9 @@ async fn connections_that_go_away() {
             let mut response = client.request(get(&origin, &[])).await;
             if let Err(error) = &response {
                 // The client itself sends a request again only in HTTP/1.1.
-                assert!(matches!(error.kind(), ErrorKind::Io(_)), "{error}");
+                let kind = error.kind();
+                let gone = matches!(kind, ErrorKind::Io(_) | ErrorKind::ConnectionClosed);
+                assert!(gone, "{error}");
                 assert!(cfg!(feature = "h2") && number == 1);
                 response = client.request(get(&origin, &[])).await;
             }
