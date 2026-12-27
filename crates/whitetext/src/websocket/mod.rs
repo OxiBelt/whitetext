@@ -5,19 +5,21 @@
 //! opening handshake:
 //!
 //! - HTTP/1.1: a `GET` with `Upgrade: websocket`, after whose 101 response
-//!   the TCP connection carries the frames;
-//! - HTTP/2 over cleartext (`h2c`) with the `extended-connect` feature: an
-//!   extended `CONNECT` with the `websocket` protocol (RFC 8441), whose
-//!   stream carries the frames in its request and response bodies.
+//!   the TCP or TLS connection carries the frames;
+//! - HTTP/2, over TLS or in cleartext (`h2c`), with the
+//!   `extended-connect` feature: an extended `CONNECT` with the `websocket`
+//!   protocol (RFC 8441), whose stream carries the frames in its request and
+//!   response bodies.
 //!
 //! The client opens connections with
 //! [`Client::websocket`](crate::client::Client::websocket) and
 //! [`Client::websocket_with`](crate::client::Client::websocket_with),
-//! over HTTP/2 when the client uses HTTP/2 with prior knowledge. A server
+//! over HTTP/2 when the client uses HTTP/2 with prior knowledge, or for
+//! `wss` with `Builder::https_extended_connect`. A server
 //! [`Service`](crate::server::Service) accepts them with [`Accept`]: it
 //! answers with the response that [`Accept::accept`] makes and spawns a
 //! task that awaits the [`Upgrade`], which yields the `WebSocket` once the
-//! response is sent. `wss://` waits for the TLS integration.
+//! response is sent. `wss://` needs the `tls` feature.
 //!
 //! The task answers pings and the closing handshake, and fails the
 //! connection when the peer breaks the protocol (§7.1.7). Messages are
