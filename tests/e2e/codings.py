@@ -1,7 +1,7 @@
 """Content coding scenarios of the Docker end-to-end matrix: `gzip`
 (RFC 1952), `deflate` (RFC 1950, RFC 1951), `br` (RFC 7932), `zstd`
-(RFC 8878, RFC 9659) and compression dictionaries (RFC 9842), for the
-cleartext protocols whitetext has.
+(RFC 8878, RFC 9659) and compression dictionaries (RFC 9842), over TCP
+and TLS.
 
 The suites' servers (`peer/nginx-compression.conf`, `peer/httpd.conf`)
 and `whitetext-e2e compression-server`
@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 PORT = 8094
-CLEARTEXT = ("http1", "h2c")
+HTTP = ("http1", "h2c", "http1-tls", "h2")
 READY_TIMEOUT = 60
 
 FIRST = "/compression/v1"
@@ -123,7 +123,7 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
     """The names of the scenarios that `run()` runs, in order."""
     names = []
     for protocol in protocols:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         names += [
             f"curl -> {suite} ({protocol}, codings)",
@@ -164,8 +164,9 @@ def run(
 
     def curl(spec: Any, url: str, *args: str, data: bytes = b"") -> Answer:
         done = subprocess.run(
-            ["docker", "run", "--rm", "-i", "--network", current.network, client_image,
-             "--silent", "--show-error", "--max-time", "10", *spec.curl_flags,
+            ["docker", "run", "--rm", "-i", *current.options, client_image,
+             "--silent", "--show-error", "--max-time", "10",
+             "--cacert", "/pki/ca.crt", *spec.curl_flags,
              "--write-out", WRITE_OUT, *args, url],
             input=data, capture_output=True, check=False,
         )
@@ -225,7 +226,7 @@ def run(
             result(name, str(error))
 
     for protocol in ports:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         spec = protocols[protocol]
         names = scenario_names(suite, [protocol])

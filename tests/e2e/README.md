@@ -80,7 +80,7 @@ Dependabot.
   item, a quoted value and a nameless cookie must come back parsed by the
   whitetext server (`x-cookie-names`).
 - **Content codings and dictionaries** (`codings.py`): for the
-  cleartext protocols whitetext has. The suites' servers
+  same protocols. The suites' servers
   (`peer/nginx-compression.conf`, `peer/httpd.conf`) and the whitetext
   compression server (`compression-server`, reachable as
   `compression-<protocol>` on port 8094) serve two versions of a text,

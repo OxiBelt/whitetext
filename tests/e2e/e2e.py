@@ -178,7 +178,7 @@ PROTOCOLS: dict[str, Protocol] = {
 # speak. The certificate of the run names the TLS ones.
 ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
-    "semantics-{}", "cookies-{}", "auth-{}",
+    "semantics-{}", "cookies-{}", "auth-{}", "compression-{}",
 )
 
 
