@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: JSON Pointer (RFC 6901) in the `json_pointer` module,
+  behind the `json-pointer` feature (passed on by `whitetext`):
+  `JsonPointer` is read from text, a URI fragment or tokens and names a
+  value within a `json::Value`.
 - Docker end-to-end tests: groupware scenarios (`tests/e2e/groupware.py`)
   of CalDAV, CardDAV, collection synchronization and CalDAV scheduling,
   in the jobs of the nginx suite. A Python client on the `caldav` library
