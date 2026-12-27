@@ -29,6 +29,9 @@
 //! looped back through a CDN (RFC 8586) and adds the CDN's `CDN-Loop`
 //! entry to the others.
 //!
+//! With the `hsts` feature, [`StrictTransport`] redirects cleartext requests
+//! to `https` and tells clients to stay there (RFC 6797).
+//!
 //! With the `well-known` feature, [`WellKnownRoutes`] serves well-known
 //! URIs (RFC 8615) with documents or handlers of their own.
 //!
@@ -103,6 +106,8 @@ mod basic;
 mod bearer;
 #[cfg(feature = "cdn-loop")]
 mod cdn_loop;
+#[cfg(feature = "hsts")]
+mod channel;
 #[cfg(feature = "compression")]
 mod compression;
 #[cfg(feature = "conditional")]
@@ -124,6 +129,8 @@ pub mod form_data;
 mod forwarded;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(feature = "hsts")]
+mod hsts;
 mod informational;
 #[cfg(feature = "live-ranges")]
 mod live;
@@ -192,6 +199,8 @@ pub use digest::{DEFAULT_MAX_NONCES, NONCE_COUNT_WINDOW, RequireDigest};
 pub use early_data::RejectEarlyData;
 #[cfg(feature = "forwarded")]
 pub use forwarded::{Disclose, Forwarding, Incoming};
+#[cfg(feature = "hsts")]
+pub use hsts::StrictTransport;
 pub use informational::Informational;
 #[cfg(feature = "live-ranges")]
 pub use live::LiveContent;

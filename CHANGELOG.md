@@ -12,6 +12,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `Strict-Transport-Security`, and sends every `http` and `ws` request to
   them over TLS, redirect hops, WebSocket handshakes and tunnels included.
   `Hsts::save` and `Hsts::load` keep the hosts in a file.
+- `whitetext` (`hsts`): `server::StrictTransport` wraps a service so that
+  clients use it over TLS only: responses over TLS carry the policy, and
+  cleartext requests are redirected to `https` with 308.
 - `whitetext` (`memento`): `Client::get_memento` follows the way to a
   Memento to `https` URIs too when the client has a TLS configuration.
 - `whitetext-core`: new `hsts` feature, HTTP Strict Transport Security (RFC
