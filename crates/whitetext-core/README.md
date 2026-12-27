@@ -34,8 +34,11 @@ identifiers of HTTP and the server identity of `https` URIs (RFC 9110 §4.3.4);
 `multipart`, `multipart` bodies (RFC 2046); `form-data`, forms in
 `multipart/form-data` (RFC 7578).
 Extensions of the `cache` module (RFC 9111) come by feature as well:
-`immutable` (RFC 8246), `stale-content` (RFC 5861), and so does the
-`Cache-Status` field, `cache-status` (RFC 9211).
+`immutable` (RFC 8246), `stale-content` (RFC 5861), `targeted-cache-control`
+(RFC 9213), `cache-groups` (RFC 9875), and so does the `Cache-Status` field,
+`cache-status` (RFC 9211); `live-ranges` adds ranges of live content to the
+`range` module (RFC 8673), and `memento` time-based access to past states of
+resources (RFC 7089).
 The crate is `no_std` (it needs `alloc`) and has no dependencies. See the
 [project
 README](https://github.com/OxiBelt/whitetext#readme).
