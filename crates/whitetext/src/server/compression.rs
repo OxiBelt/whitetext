@@ -13,7 +13,7 @@ use crate::body::Body;
 use crate::compression::{decode_with, encode_body};
 
 /// The most bytes that the content of a request may decode to unless
-/// [`Decompress::options`] says otherwise: 64 MiB.
+/// [`Decompress::max_decoded`] says otherwise: 64 MiB.
 pub const DEFAULT_MAX_DECODED: u64 = 64 << 20;
 
 /// Wraps a [`Service`] so that its responses are encoded for clients that
@@ -178,10 +178,19 @@ impl<S> Decompress<S> {
         self
     }
 
-    /// The settings of the decoders, which replace the default limit:
-    /// without one here, there is none.
-    pub fn options(mut self, options: DecodeOptions) -> Self {
-        self.options = options;
+    /// The most bytes that the content of a request may decode to, instead
+    /// of [`DEFAULT_MAX_DECODED`]; `None` for no limit. A service that keeps
+    /// all of the content should choose what it can keep for as many requests
+    /// as there may be at once, or limit what it reads itself.
+    pub fn max_decoded(mut self, max: Option<u64>) -> Self {
+        self.options = self.options.max_output(max);
+        self
+    }
+
+    /// Whether `deflate` content may also be without the zlib format
+    /// ([`DecodeOptions::raw_deflate`], default no).
+    pub fn raw_deflate(mut self, accept: bool) -> Self {
+        self.options = self.options.raw_deflate(accept);
         self
     }
 

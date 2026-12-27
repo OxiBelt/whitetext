@@ -26,6 +26,11 @@ const BETWEEN: usize = 16 * 1024;
 /// [`Decoder::decode`] while it only feeds the next one.
 const MAX_ROUNDS: usize = 64;
 
+/// How much of the encoded data between two codings a decoder reads at
+/// least, and for each byte that it decodes to. More only comes from content
+/// that is made to keep the decoder busy, such as empty `gzip` members.
+const MAX_UNPRODUCTIVE: (u64, u64) = (8 << 20, 16);
+
 /// The settings of a [`Decoder`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DecodeOptions {
@@ -45,6 +50,11 @@ impl DecodeOptions {
     /// The most bytes that the content may decode to; more is
     /// [`DecodeError::OutputLimit`]. `None`, the default, is unlimited,
     /// for callers that bound what they keep of the output.
+    ///
+    /// With several codings, the encoded data between them may have twice as
+    /// many bytes and 64 KiB more, which is enough unless the content was
+    /// flushed very often. Without a limit, it may still not be out of all
+    /// proportion to the output: that is `OutputLimit` too.
     pub const fn max_output(mut self, max: Option<u64>) -> Self {
         self.max_output = max;
         self
@@ -78,6 +88,14 @@ pub enum DecodeError {
     /// the decoder has.
     #[cfg(feature = "dictionary")]
     OtherDictionary,
+    /// The build cannot decode a coding of the content.
+    Unsupported(UnsupportedCoding),
+}
+
+impl From<UnsupportedCoding> for DecodeError {
+    fn from(coding: UnsupportedCoding) -> Self {
+        Self::Unsupported(coding)
+    }
 }
 
 impl DecodeError {
@@ -102,6 +120,7 @@ impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Malformed(malformed) => return malformed.fmt(f),
+            Self::Unsupported(coding) => return coding.fmt(f),
             Self::OutputLimit => "decoded content exceeds the limit",
             Self::WindowTooLarge => "zstd content needs a window over the limit",
             Self::Truncated => "encoded content is truncated",
@@ -209,6 +228,9 @@ struct Layer {
     buffer: Vec<u8>,
     taken: usize,
     filled: usize,
+    /// The bytes that the codec took and gave, for data between codings.
+    consumed: u64,
+    produced: u64,
 }
 
 impl Layer {
@@ -266,6 +288,8 @@ impl Layer {
             buffer: Vec::new(),
             taken: 0,
             filled: 0,
+            consumed: 0,
+            produced: 0,
         }
     }
 
@@ -287,10 +311,13 @@ impl Layer {
 
 /// Decodes content in one coding, or in several on top of each other.
 ///
-/// Any split of the input and output gives the same data and the same result;
-/// only if several codings are invalid at once, which of them the error names
-/// can differ. Once a call fails, every later one returns the same error.
-/// Content is complete only once [`finish`](Self::finish) says so.
+/// Any split of the input and output gives the same data and the same
+/// result, with two exceptions for several codings: if more than one is
+/// invalid, which of them the error names can differ, and so can the point
+/// from which data between them is out of proportion to the output
+/// ([`DecodeOptions::max_output`]). Once a call fails, every later one returns
+/// the same error. Content is complete only once [`finish`](Self::finish) says
+/// so.
 pub struct Decoder {
     /// In the order in which they are decoded.
     layers: Vec<Layer>,
@@ -360,7 +387,7 @@ impl Decoder {
             // can make it a little longer than the content.
             let max = options.max_output.map(|max| match index {
                 0 => max,
-                _ => max.saturating_add(max / 8).saturating_add(4096),
+                _ => max.saturating_mul(2).saturating_add(64 << 10),
             });
             if let Some(layer) = special(name, max) {
                 layers.push(layer);
@@ -491,6 +518,12 @@ fn relay(
         let encoded = &buffer[layer.taken..layer.filled];
         let progress = layer.decompress(encoded, output)?;
         layer.taken += progress.consumed;
+        layer.consumed += progress.consumed as u64;
+        layer.produced += progress.produced as u64;
+        let (least, factor) = MAX_UNPRODUCTIVE;
+        if layer.consumed > least.saturating_add(layer.produced.saturating_mul(factor)) {
+            return Err(DecodeError::OutputLimit);
+        }
         if progress.produced > 0 || progress.status == deflate::Status::NeedsOutput {
             return Ok((progress.produced, true));
         }

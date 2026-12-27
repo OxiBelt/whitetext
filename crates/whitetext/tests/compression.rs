@@ -65,6 +65,33 @@ async fn bodies() {
     assert_eq!(decoded.collect().await.unwrap(), text(5000));
 }
 
+/// A `frame` future that is dropped loses nothing.
+#[tokio::test]
+async fn cancelled_reads() {
+    for coding in ContentCoding::supported() {
+        let mut body = decode(
+            encode(streamed(text(300_000), None), coding),
+            &[coding.name()],
+        );
+        let mut data = Vec::new();
+        loop {
+            let frame = tokio::select! {
+                biased;
+                frame = body.frame() => frame,
+                () = tokio::task::yield_now() => continue,
+            };
+            match frame {
+                Some(frame) => match frame.unwrap() {
+                    Frame::Data(piece) => data.extend_from_slice(&piece),
+                    Frame::Trailers(_) => unreachable!(),
+                },
+                None => break,
+            }
+        }
+        assert!(data == text(300_000), "{coding}");
+    }
+}
+
 #[tokio::test]
 async fn trailers_come_last() {
     let mut trailers = HeaderMap::new();

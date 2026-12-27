@@ -164,6 +164,7 @@ struct Kept {
     source: &'static str,
     destinations: &'static [&'static str],
     data: Vec<u8>,
+    size: usize,
     expires: i64,
 }
 
@@ -174,7 +175,7 @@ fn store(input: &mut Input<'_>) {
     const PATTERNS: &[&str] = &["/*", "/a/*", "/a/b*", "/a/*c", "*", "/a/b/*?*"];
     const PATHS: &[&str] = &["a/b/c", "a/x", "x", "a/b/c?q", ""];
     const DESTINATIONS: &[&[&str]] = &[&[], &["script"], &["style", "script"]];
-    const MAX: usize = 600;
+    const MAX: usize = 3000;
     let start = 1_800_000_000;
     let date = |time: i64| HttpDate::from_unix_secs(start + time).unwrap();
     let mut store = Store::new(MAX);
@@ -204,11 +205,14 @@ fn store(input: &mut Input<'_>) {
                 let policy = CachePolicy::new(&options, &request, &response, date(now), date(now));
                 let field = UseAsDictionary::new(source).destinations(destinations.iter().copied());
                 let dictionary = Dictionary::new(data.clone());
-                let kept = store.insert(&at, &field, dictionary, policy, date(now));
-                assert_eq!(kept, lifetime > 0);
+                let kept = store.insert(&at, &field, dictionary.clone(), &policy, date(now));
+                assert_eq!(kept, lifetime > 0 && !data.is_empty());
                 if !kept {
                     continue;
                 }
+                let mut alone = Store::new(usize::MAX);
+                assert!(alone.insert(&at, &field, dictionary, &policy, date(now)));
+                let size = alone.size();
                 model.retain(|entry| {
                     let same = entry.source == source
                         && entry.destinations == destinations
@@ -221,12 +225,14 @@ fn store(input: &mut Input<'_>) {
                     source,
                     destinations,
                     data,
+                    size,
                     expires: now + lifetime,
                 });
-                while model.iter().map(|entry| entry.data.len()).sum::<usize>() > MAX {
+                while model.iter().map(|entry| entry.size).sum::<usize>() > MAX {
                     model.remove(0);
                 }
                 assert_eq!(store.len(), model.len());
+                assert!(store.size() <= MAX);
             }
             4 => now += i64::from(input.byte()),
             5 if operation & 0x80 != 0 => {

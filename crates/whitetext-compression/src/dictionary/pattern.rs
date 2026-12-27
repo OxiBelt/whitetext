@@ -5,8 +5,9 @@
 //! the components of a URL (its "constructor string parser"), those that
 //! are missing come from the base URL, and each component is a sequence of
 //! parts. A part becomes a few instructions of a small automaton, which
-//! follows all alternatives at once, so that matching takes time in
-//! proportion to the length of the URL whatever the pattern is.
+//! follows all alternatives at once. The time that this takes is at most in
+//! proportion to the length of the URL times that of the pattern, and it has
+//! a limit ([`Budget`]), since both may come from an attacker.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -20,6 +21,31 @@ const MAX_LEN: usize = 1024;
 /// The most wildcards, named groups and `{}` groups of a pattern. Each one
 /// may keep an alternative alive while a URL is read.
 const MAX_GROUPS: usize = 32;
+
+/// The longest component, with what it has from the URL of the dictionary.
+const MAX_COMPONENT: usize = 4096;
+
+/// How many steps a [`Budget`] has. A pattern takes a few steps for each
+/// byte of a URL, unless it is made to take many.
+const MAX_WORK: usize = 1 << 19;
+
+/// The steps that comparing patterns may still take. Without any left, no
+/// pattern matches.
+#[derive(Debug)]
+pub(super) struct Budget(usize);
+
+impl Budget {
+    pub(super) fn new() -> Self {
+        Self(MAX_WORK)
+    }
+
+    /// Takes `steps`; `false` if there are not as many.
+    fn take(&mut self, steps: usize) -> bool {
+        let left = self.0.checked_sub(steps);
+        self.0 = left.unwrap_or(0);
+        left.is_some()
+    }
+}
 
 /// The schemes that the URL Standard calls special, whose URLs have an
 /// authority, with their default ports.
@@ -76,8 +102,8 @@ pub enum InvalidPattern {
     RegularExpression,
     /// The pattern asks for user information, which HTTP URLs do not have.
     UserInformation,
-    /// The pattern is longer or has more groups than this implementation
-    /// accepts.
+    /// The pattern is longer, with what it has from the dictionary's URL,
+    /// or has more groups than this implementation accepts.
     TooLong,
 }
 
@@ -135,6 +161,7 @@ impl MatchPattern {
         parts.inherit(&origin, base);
         let mut groups = 0;
         let mut compile = |kind, component: &Option<String>| match component {
+            Some(source) if source.len() > MAX_COMPONENT => Err(InvalidPattern::TooLong),
             Some(source) => Program::compile(kind, source, &mut groups),
             None => Ok(Program::anything()),
         };
@@ -150,7 +177,7 @@ impl MatchPattern {
             port: compile(Kind::Port, port)?,
             pathname: compile(Kind::Pathname, pathname)?,
             search: compile(Kind::Search, search)?,
-            empty_hash: hash.matches(b""),
+            empty_hash: hash.matches(b"", &mut Budget::new()),
             source: source.to_string(),
             origin,
         })
@@ -163,18 +190,41 @@ impl MatchPattern {
 
     /// Whether the dictionary is for a request for `uri`: the two have the
     /// same origin, and the pattern matches (RFC 9842 §2.2.2).
+    ///
+    /// A very long URL that takes too much time to compare with the pattern
+    /// does not match.
     pub fn matches(&self, uri: &Uri) -> bool {
+        self.matches_within(uri, &mut Budget::new())
+    }
+
+    /// Whether the pattern matches `uri`, as far as `budget` allows.
+    pub(super) fn matches_within(&self, uri: &Uri, budget: &mut Budget) -> bool {
         let Some(origin) = Origin::of(uri) else {
             return false;
         };
         let path = uri.path_and_query();
         origin == self.origin
             && self.empty_hash
-            && self.protocol.matches(origin.scheme.as_bytes())
-            && self.hostname.matches(origin.host.as_bytes())
-            && self.port.matches(origin.port.as_bytes())
-            && self.pathname.matches(path.path().as_bytes())
-            && self.search.matches(path.query().unwrap_or("").as_bytes())
+            && self.protocol.matches(origin.scheme.as_bytes(), budget)
+            && self.hostname.matches(origin.host.as_bytes(), budget)
+            && self.port.matches(origin.port.as_bytes(), budget)
+            && self.pathname.matches(path.path().as_bytes(), budget)
+            && self
+                .search
+                .matches(path.query().unwrap_or("").as_bytes(), budget)
+    }
+
+    /// About how many bytes the pattern takes in memory.
+    pub(super) fn size(&self) -> usize {
+        let programs = [
+            &self.protocol,
+            &self.hostname,
+            &self.port,
+            &self.pathname,
+            &self.search,
+        ];
+        let steps: usize = programs.iter().map(|program| program.steps.len()).sum();
+        self.source.len() + self.origin.host.len() + steps * size_of::<Step>()
     }
 
     /// The origin of the dictionary.
@@ -477,8 +527,8 @@ impl<'a> Constructor<'a> {
         let protocol = Program::compile(Kind::Protocol, self.component(), &mut 0)?;
         Ok(SPECIAL
             .iter()
-            .any(|(scheme, _)| protocol.matches(scheme.as_bytes()))
-            || protocol.matches(b"file"))
+            .any(|(scheme, _)| protocol.matches(scheme.as_bytes(), &mut Budget::new()))
+            || protocol.matches(b"file", &mut Budget::new()))
     }
 
     /// Goes on with the component of `state`, `skip` tokens further on.
@@ -606,7 +656,7 @@ enum Step {
     Any,
     NotByte(u8),
     /// Goes on at both places, given relative to this one.
-    Fork(isize, isize),
+    Fork(i32, i32),
 }
 
 /// The value of a part between its prefix and suffix.
@@ -664,12 +714,15 @@ impl Program {
         Ok(Self { steps })
     }
 
-    fn matches(&self, input: &[u8]) -> bool {
+    fn matches(&self, input: &[u8], budget: &mut Budget) -> bool {
         let mut current = States::new(self.steps.len());
         let mut next = States::new(self.steps.len());
         self.enter(0, &mut current);
         for &byte in input {
             next.clear();
+            if !budget.take(current.list.len()) {
+                return false;
+            }
             for &at in &current.list {
                 let taken = match self.steps.get(at) {
                     Some(Step::Byte(expected)) => byte == *expected,
@@ -691,15 +744,16 @@ impl Program {
 
     /// Adds the state `at` to `states`, and all that it forks to.
     fn enter(&self, at: usize, states: &mut States) {
-        let mut waiting = Vec::from([at]);
-        while let Some(at) = waiting.pop() {
+        states.waiting.push(at);
+        while let Some(at) = states.waiting.pop() {
             if core::mem::replace(&mut states.seen[at], true) {
                 continue;
             }
             states.list.push(at);
             if let Some(&Step::Fork(first, second)) = self.steps.get(at) {
-                waiting.push(at.wrapping_add_signed(second));
-                waiting.push(at.wrapping_add_signed(first));
+                let target = |by: i32| at.wrapping_add_signed(by as isize);
+                states.waiting.push(target(second));
+                states.waiting.push(target(first));
             }
         }
     }
@@ -709,6 +763,8 @@ impl Program {
 struct States {
     list: Vec<usize>,
     seen: Vec<bool>,
+    /// Those that are still to be added.
+    waiting: Vec<usize>,
 }
 
 impl States {
@@ -716,6 +772,7 @@ impl States {
         Self {
             list: Vec::new(),
             seen: alloc::vec![false; steps + 1],
+            waiting: Vec::new(),
         }
     }
 
@@ -881,7 +938,7 @@ impl<'a> Parser<'a> {
         // `(?:prefix((?:value)(?:suffix prefix(?:value))*)suffix)`, which may
         // be optional.
         if matches!(modifier, Modifier::ZeroOrMore | Modifier::OneOrMore) {
-            let len = again.len() as isize;
+            let len = again.len() as i32;
             once.push(Step::Fork(1, len + 2));
             once.append(&mut again);
             once.push(Step::Fork(-len, 1));
@@ -897,7 +954,7 @@ impl<'a> Parser<'a> {
 
     /// Adds `steps`, as often as `modifier` says.
     fn repeat(&mut self, mut steps: Vec<Step>, modifier: Modifier) {
-        let len = steps.len() as isize;
+        let len = steps.len() as i32;
         if matches!(modifier, Modifier::Optional | Modifier::ZeroOrMore) {
             let end = if modifier == Modifier::Optional { 1 } else { 2 };
             self.steps.push(Step::Fork(1, len + end));

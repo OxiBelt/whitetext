@@ -8,13 +8,13 @@ use whitetext_compression::negotiate;
 use whitetext_compression::{DecodeOptions, Decoder, Status, content_codings};
 use whitetext_core::cache::{CacheOptions, CachePolicy};
 use whitetext_core::date::HttpDate;
-use whitetext_core::{HeaderName, Method, RequestHead, Response, ResponseHead, StatusCode, Uri};
+use whitetext_core::{HeaderName, Method, RequestHead, Response, StatusCode, Uri};
 
 use super::loopback::is_loopback;
 use super::{Builder, Client};
 use crate::body::Body;
 use crate::clock;
-use crate::compression::{decode_with, keep, supported_codings};
+use crate::compression::{decode_with, failed, keep, supported_codings};
 
 /// The most bytes of all dictionaries unless
 /// [`Dictionaries::with_limits`] says otherwise: 64 MiB.
@@ -54,6 +54,7 @@ const SEC_FETCH_DEST: HeaderName = HeaderName::from_static("sec-fetch-dest");
 pub struct Dictionaries {
     store: Arc<Mutex<Store>>,
     max_dictionary: usize,
+    /// Origins, as [`origin`] writes them.
     secure: Vec<String>,
 }
 
@@ -65,7 +66,8 @@ impl Dictionaries {
 
     /// No dictionaries yet, and room for `max_bytes` in all and for
     /// `max_dictionary` in each. While a response is read, up to
-    /// `max_dictionary` bytes are held for it.
+    /// `max_dictionary` bytes are held for it, and while a response that was
+    /// compressed with a dictionary is read, another copy of that one.
     pub fn with_limits(max_bytes: usize, max_dictionary: usize) -> Self {
         Self {
             store: Arc::new(Mutex::new(Store::new(max_bytes))),
@@ -76,9 +78,11 @@ impl Dictionaries {
 
     /// Uses dictionaries also for `origin`, such as `http://proxy:8080`,
     /// although it is not a secure context: for tests, or behind a tunnel
-    /// that secures it.
-    pub fn treat_as_secure(mut self, origin: impl Into<String>) -> Self {
-        self.secure.push(origin.into().to_ascii_lowercase());
+    /// that secures it. This is a URL, of which only the scheme, the host and
+    /// the port count; anything else has no effect.
+    pub fn treat_as_secure(mut self, origin: &str) -> Self {
+        let uri = Uri::from_bytes(origin.as_bytes()).ok();
+        self.secure.extend(uri.as_ref().and_then(self::origin));
         self
     }
 
@@ -94,14 +98,13 @@ impl Dictionaries {
     /// The URL of `head` if dictionaries may be used for it.
     fn secure_uri(&self, head: &RequestHead) -> Option<Uri> {
         let (scheme, authority) = (head.scheme.clone()?, head.authority.clone()?);
-        let is_secure = scheme.as_str() == "https"
-            || is_loopback(authority.host())
-            || (!self.secure.is_empty() && {
-                let origin = format!("{}://{}", scheme.as_str(), authority.as_str());
-                self.secure.contains(&origin.to_ascii_lowercase())
-            });
         let path = head.path.clone()?;
-        is_secure.then(|| Uri::from_parts(Some(scheme), Some(authority), path))
+        let is_https = scheme.as_str() == "https";
+        let uri = Uri::from_parts(Some(scheme), Some(authority), path);
+        let is_secure = is_https
+            || uri.authority().is_some_and(|a| is_loopback(a.host()))
+            || origin(&uri).is_some_and(|origin| self.secure.contains(&origin));
+        is_secure.then_some(uri)
     }
 
     /// Offers the best dictionary in the fields of a request, and returns
@@ -147,6 +150,15 @@ impl fmt::Debug for Dictionaries {
     }
 }
 
+/// The origin of a URL (RFC 9110 §4.3.1), with its port.
+fn origin(uri: &Uri) -> Option<String> {
+    let (scheme, authority) = (uri.scheme()?.as_str(), uri.authority()?);
+    let default = if scheme == "https" { 443 } else { 80 };
+    let host = authority.host().to_ascii_lowercase();
+    let port = authority.port().unwrap_or(default);
+    Some(format!("{scheme}://{host}:{port}"))
+}
+
 /// What the dictionary of a response needs of its request.
 pub(super) struct Request {
     head: RequestHead,
@@ -157,50 +169,38 @@ pub(super) struct Request {
 /// A response that is being read and becomes a dictionary at its end.
 pub(crate) struct Keeper {
     dictionaries: Dictionaries,
-    request: Request,
-    response: ResponseHead,
-    time: HttpDate,
+    uri: Uri,
     field: UseAsDictionary,
+    policy: CachePolicy,
     /// Decodes the content, which is hashed without its codings.
     decoder: Decoder,
     data: Vec<u8>,
 }
 
 impl Keeper {
-    /// Takes the next data of the response. `false` if it cannot become a
-    /// dictionary any more.
-    pub(crate) fn push(&mut self, mut input: &[u8]) -> bool {
+    /// Takes some of `input`, the next data of the response: how much, and
+    /// whether there may be more to do. `None` if the response cannot
+    /// become a dictionary any more.
+    pub(crate) fn push(&mut self, input: &[u8]) -> Option<(usize, bool)> {
         let mut buffer = [0; 4096];
-        loop {
-            // The decoder keeps to the limit.
-            let Ok(progress) = self.decoder.decode(input, &mut buffer) else {
-                return false;
-            };
-            self.data.extend_from_slice(&buffer[..progress.produced]);
-            input = &input[progress.consumed..];
-            if progress.status == Status::NeedsInput {
-                return true;
-            }
-        }
+        // The decoder keeps to the limit.
+        let progress = self.decoder.decode(input, &mut buffer).ok()?;
+        self.data.extend_from_slice(&buffer[..progress.produced]);
+        Some((progress.consumed, progress.status == Status::Continue))
     }
 
     /// Keeps the dictionary, now that all of it was read.
     pub(crate) fn finish(self) {
-        if self.decoder.finish().is_err() {
-            return;
+        if self.decoder.finish().is_ok() {
+            let dictionary = Dictionary::new(self.data);
+            self.dictionaries.lock().insert(
+                &self.uri,
+                &self.field,
+                dictionary,
+                &self.policy,
+                clock::now(),
+            );
         }
-        let Request { head, uri, time } = self.request;
-        let policy = CachePolicy::new(
-            &CacheOptions::private(),
-            &head,
-            &self.response,
-            time,
-            self.time,
-        );
-        let dictionary = Dictionary::new(self.data);
-        self.dictionaries
-            .lock()
-            .insert(&uri, &self.field, dictionary, policy, clock::now());
     }
 }
 
@@ -214,7 +214,8 @@ impl Builder {
     /// none. `dcz` responses are decoded before the cache stores them,
     /// whether or not [`decompress`](Self::decompress) is on, whose limit
     /// applies to them too. One for another dictionary than the offered one
-    /// ends the body with `ErrorKind::ContentCoding`.
+    /// ends the body with `ErrorKind::ContentCoding`, and so does one that has
+    /// a coding next to `dcz` that the build does not have.
     pub fn dictionaries(mut self, dictionaries: Dictionaries) -> Self {
         self.config.dictionaries = Some(dictionaries);
         self
@@ -243,10 +244,15 @@ impl Client {
             return response;
         }
         let options = self.inner.config.decompress.unwrap_or_default();
-        if let Ok(decoder) = Decoder::with_dictionary(&codings, &options, dictionary) {
-            response.body = decode_with(response.body, decoder);
-            negotiate::decoded(&mut response.head.headers);
-        }
+        // The rest of the response still counts, such as its cookies, but the
+        // content must not reach the cache.
+        response.body = match Decoder::with_dictionary(&codings, &options, dictionary) {
+            Ok(decoder) => {
+                negotiate::decoded(&mut response.head.headers);
+                decode_with(response.body, decoder)
+            }
+            Err(coding) => failed(response.body, coding.into()),
+        };
         response
     }
 
@@ -280,6 +286,13 @@ impl Client {
         let Some(Ok(field)) = UseAsDictionary::from_headers(response.headers()) else {
             return response;
         };
+        // What the store would refuse is not worth its memory.
+        let now = clock::now();
+        let Request { head, uri, time } = request;
+        let policy = CachePolicy::new(&CacheOptions::private(), &head, &response.head, time, now);
+        if !dictionaries.lock().accepts(&uri, &field, &policy, now) {
+            return response;
+        }
         let max = Some(dictionaries.max_dictionary as u64);
         let options = DecodeOptions::new().max_output(max);
         let codings = content_codings(response.headers());
@@ -290,10 +303,9 @@ impl Client {
             response.body,
             Keeper {
                 dictionaries: dictionaries.clone(),
-                request,
-                response: response.head.clone(),
-                time: clock::now(),
+                uri,
                 field,
+                policy,
                 decoder,
                 data: Vec::new(),
             },
@@ -309,7 +321,10 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn secure_contexts() {
-        let dictionaries = Dictionaries::new().treat_as_secure("http://Proxy.test:8080");
+        let dictionaries = Dictionaries::new()
+            .treat_as_secure("http://Proxy.test:8080")
+            .treat_as_secure("http://tunnel.test/")
+            .treat_as_secure("proxy.test");
         for (uri, secure) in [
             ("https://example.com/", true),
             ("http://example.com/", false),
@@ -317,6 +332,8 @@ mod tests {
             ("http://[::1]/", true),
             ("http://proxy.test:8080/a", true),
             ("http://proxy.test/", false),
+            ("http://TUNNEL.test:80/", true),
+            ("http://tunnel.test/a?b", true),
             ("http://a.proxy.test:8080/", false),
         ] {
             let uri = Uri::from_bytes(uri.as_bytes()).unwrap();

@@ -224,6 +224,17 @@ fn a_call_does_bounded_work_without_output() {
     decoder.finish().unwrap();
     assert!(calls > 1, "{calls}");
 
+    // Nor does it go on for ever.
+    let members = member.repeat(500_000);
+    let encoded = encode(ContentCoding::Gzip, &members);
+    let result = decode(
+        &mut Decoder::for_codings(&["gzip", "gzip"], &DecodeOptions::new()).unwrap(),
+        &encoded,
+        1000,
+        100,
+    );
+    assert_eq!(result, Err(DecodeError::OutputLimit));
+
     // The limit on the output counts what comes between the codings, too.
     let options = DecodeOptions::new().max_output(Some(100_000));
     let mut decoder = Decoder::for_codings(&["gzip", "gzip"], &options).unwrap();

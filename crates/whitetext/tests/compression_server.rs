@@ -176,8 +176,8 @@ async fn echo(request: Request<Body>) -> Response<Body> {
 
 #[tokio::test]
 async fn requests_are_decoded() {
-    let limit = DecodeOptions::new().max_output(Some(page().len() as u64));
-    let addr = spawn(Decompress::new(echo).options(limit)).await;
+    let limit = Some(page().len() as u64);
+    let addr = spawn(Decompress::new(echo).max_decoded(limit)).await;
     for client in clients(|builder| builder) {
         for (coding, extra, status) in [
             (Some(ContentCoding::Gzip), "", 200),
