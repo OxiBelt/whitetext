@@ -92,6 +92,7 @@
 //! | `no-vary-search` | [`no_vary_search`] | The `No-Vary-Search` field (draft-ietf-httpbis-no-vary-search-11); enables `sf` |
 //! | `pre-denied` | [`pre_denied`] | The 419 (Purpose Declined) status code and `Sec-Purpose` (draft-ietf-httpbis-pre-denied-01); enables `sf` |
 //! | `cookie` | [`cookie`] | Cookies: `Set-Cookie`, `Cookie` and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109) |
+//! | `tls` | [`tls`] | HTTP over TLS: ALPN identifiers and the server's reference identity (RFC 9110 §4.3.4, RFC 9113 §3.2) |
 //!
 //! Without a feature, since it needs no more than a status code and a
 //! link, [`legal`] builds 451 (Unavailable For Legal Reasons) answers
@@ -257,6 +258,8 @@ pub mod sunset;
 mod syntax;
 #[cfg(feature = "tcn")]
 pub mod tcn;
+#[cfg(feature = "tls")]
+pub mod tls;
 mod token;
 pub mod uri;
 #[cfg(feature = "uri-template")]

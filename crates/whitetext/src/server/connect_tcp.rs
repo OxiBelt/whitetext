@@ -42,7 +42,7 @@ type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 /// A request for `connect-tcp`, or `connect-tcp-12` of the draft's
 /// interoperability tests (§8.1.1), as an HTTP/1.1 `Upgrade` or, with
 /// [`Builder::extended_connect`](super::Builder::extended_connect), an
-/// `h2c` extended `CONNECT`, must match the proxy's [`Template`]: one that
+/// HTTP/2 extended `CONNECT`, must match the proxy's [`Template`]: one that
 /// breaks §3.2 or §3.3 gets 400, one outside the template 404 (§4.2).
 /// Once a request is accepted, the proxy sends 100 (Continue) (§4.3)
 /// unless [`send_continue`](Self::send_continue) turned it off, resolves
@@ -93,7 +93,7 @@ type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 ///     Response::new(ResponseHead::new(StatusCode::NOT_FOUND), Body::empty())
 /// })
 /// .allow(|addr| addr.port() == 443 && !addr.ip().is_loopback());
-/// // HTTP/1.1 upgrades only; for h2c add `Builder::extended_connect(true)`.
+/// // HTTP/1.1 upgrades only; for HTTP/2 add `Builder::extended_connect(true)`.
 /// Server::bind("0.0.0.0:8080").await?.serve(proxy).await?;
 /// # Ok(())
 /// # }

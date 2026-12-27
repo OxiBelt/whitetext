@@ -20,10 +20,9 @@ use std::time::Duration;
 
 use whitetext::client::{Client, CookieJar};
 use whitetext::cookie::{self, SetCookie};
-use whitetext::server::Server;
 use whitetext::{Body, HeaderName, HeaderValue, Request, Response, ResponseHead, StatusCode};
 
-use crate::{BODY, H2C, MAX_BODY};
+use crate::{BODY, MAX_BODY, transport};
 
 /// Sets the cookies.
 pub(crate) const SET: &str = "/cookies/set";
@@ -40,6 +39,9 @@ pub(crate) const NAMES_FIELD: &str = "x-cookie-names";
 /// What a user agent sends to [`ECHO`] after [`SET`], and after [`CLEAR`].
 const AFTER_SET: &str = "b=2; a=1";
 const AFTER_CLEAR: &str = "b=2";
+/// The `Secure` cookies, which a user agent sends after the others over a
+/// secure connection only, and does not even store over another one.
+const SECURE: &str = "; s=3; __Host-h=4";
 
 /// How long the client waits for all checks.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -47,13 +49,14 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// Runs the client checks against `base` (scheme and authority).
 pub(crate) async fn client(protocol: &str, base: &str) -> Result<(), String> {
     let checks = async {
-        // Loopback hosts would count as secure; the expectations are those
-        // of a connection that is not.
+        // Loopback hosts would count as secure.
         let jar = CookieJar::new().with_loopback_secure(false);
-        let client = Client::builder()
-            .http2_prior_knowledge(protocol == H2C)
-            .cookie_jar(jar.clone())
-            .build();
+        let client = transport::client(protocol)?.cookie_jar(jar.clone()).build();
+        let (stored, secure) = if transport::scheme(protocol) == "https" {
+            (vec!["__Host-h", "a", "b", "s"], SECURE)
+        } else {
+            (vec!["a", "b"], "")
+        };
         let mut failed = Vec::new();
         let mut check = |name: &str, result: Result<(), String>| match result {
             Ok(()) => println!("PASS {name}"),
@@ -63,22 +66,29 @@ pub(crate) async fn client(protocol: &str, base: &str) -> Result<(), String> {
             }
         };
         check("set", get(&client, base, SET).await.map(|_| ()));
-        let names: Vec<String> = jar
+        let mut names: Vec<String> = jar
             .lock()
             .iter()
             .map(|c| String::from_utf8_lossy(c.name()).into_owned())
             .collect();
+        names.sort();
         check(
             "store",
-            if names.len() == 2 && names.iter().all(|n| n == "a" || n == "b") {
+            if names == stored {
                 Ok(())
             } else {
-                Err(format!("stored {names:?}, expected a and b"))
+                Err(format!("stored {names:?}, expected {stored:?}"))
             },
         );
-        check("send", echo(&client, base, AFTER_SET).await);
+        check(
+            "send",
+            echo(&client, base, &format!("{AFTER_SET}{secure}")).await,
+        );
         check("clear", get(&client, base, CLEAR).await.map(|_| ()));
-        check("send-after-clear", echo(&client, base, AFTER_CLEAR).await);
+        check(
+            "send-after-clear",
+            echo(&client, base, &format!("{AFTER_CLEAR}{secure}")).await,
+        );
         if failed.is_empty() {
             Ok(())
         } else {
@@ -131,8 +141,7 @@ async fn echo(client: &Client, base: &str, expected: &str) -> Result<(), String>
 
 /// Serves the cookie paths on `port`.
 pub(crate) async fn server(protocol: &str, port: u16) -> Result<(), String> {
-    let server = Server::builder()
-        .http2(protocol == H2C)
+    let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;

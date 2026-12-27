@@ -111,9 +111,8 @@
 //! RFC 7486 §6 requires TLS for everything but the authentication itself,
 //! and §8.1 strongly recommends TLS for it too, since the `kid` is a
 //! stable identifier; §3 also has the server check that the origin of the
-//! signature is that of its TLS certificates. This phase of whitetext has
-//! no TLS: the caller passes the origin it serves, and enforcing TLS waits
-//! for the TLS integration.
+//! signature is that of its TLS certificates. This crate does not see the
+//! connection: the caller passes the origin it serves, and enforces TLS.
 //!
 //! # Syntax and limits
 //!
