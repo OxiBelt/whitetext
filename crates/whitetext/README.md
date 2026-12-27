@@ -9,7 +9,8 @@ types and the high-level API on Tokio: `client::Client`, with a pool of
 persistent connections, `server::Server`, which answers requests with a
 `server::Service`, and `Body`, in memory or streamed. The high-level API
 speaks HTTP/1.1 and HTTP/2 over cleartext (`h2c`; the client with prior
-knowledge) over TCP; HTTPS waits for the TLS integration.
+knowledge) over TCP, and both over TLS with the `tls` feature
+(`server::Builder::tls` and `client::Builder::tls`, with browntls).
 
 ```rust
 let client = whitetext::client::Client::new();
@@ -27,8 +28,8 @@ for applications that drive the I/O themselves:
 | `ws` | `whitetext::ws` | `whitetext-ws` | WebSocket (RFC 6455) |
 
 With `ws` and `h1`, `whitetext::websocket` adds WebSocket connections to the
-client (`ws://`) and the server, over HTTP/1.1 and, with `extended-connect`,
-over `h2c` (RFC 8441).
+client and the server, over HTTP/1.1 and, with `extended-connect`, over
+HTTP/2 (RFC 8441); `wss://` needs `tls`.
 
 The `security` feature adds the HTTP security mechanisms of
 `whitetext-security` as `whitetext::security`, with the cryptography provider

@@ -14,6 +14,37 @@ published crate of the workspace (docs/Maintenance.md#releases).
   windows over 8 MB (RFC 9659); `Encoder` encodes and flushes;
   `negotiate::ResponsePolicy` chooses a response's coding from
   `Accept-Encoding` and updates its fields.
+- `whitetext`: with the `tls` feature, HTTPS in the client with browntls.
+  `client::Builder::tls` supports `https` requests over HTTP/2 (`h2`) or
+  HTTP/1.1, as ALPN selects (`https_http2` and `https_http2_config` set
+  what is offered), and `tls::TlsInfo::for_response` tells about the
+  connection of a response. Redirects between `http` and `https` are
+  followed, and `proxy_status::error_type` tells TLS errors apart.
+  WebSocket connections to `wss` URIs and the tunnels of `open_tunnel`,
+  `connect_udp` and `connect_tcp` to `https` URIs run over HTTP/1.1, or
+  over HTTP/2 with `https_extended_connect`.
+- Docker end-to-end tests: `whitetext-e2e` runs HTTP/1.1 and HTTP/2 over
+  TLS and `wss` as a client and a server, against nginx, Apache httpd and
+  curl, with the scenarios of semantics, cookies, authentication, WebDAV,
+  proxies, tunnels and Internet-Drafts.
+- `whitetext`: with `follow_redirects`, the client returns a redirect that
+  answers an extended `CONNECT` instead of following it.
+- `whitetext`: the HTTP/1.1 client returns the response of a server that
+  answers and closes the connection while the request is still being sent,
+  instead of the write error.
+- `whitetext`: the `tls` feature: HTTPS in the server with browntls.
+  `server::Builder::tls` serves HTTP/1.1 and HTTP/2 (`h2`), as ALPN
+  selects, `tls_handshake_timeout` and `on_tls_upgrade` go with it, and
+  `server::serve_tls_connection` serves a stream whose handshake the
+  application ran. `tls::TlsInfo::for_request` tells a service about the
+  connection and `TlsInfo::is_for` whether it was made for a host,
+  `server::Forwarding::secure` makes `proto` say `https`, and
+  `ErrorKind::Tls` reports failures. The `tls12` feature adds TLS 1.2.
+- `whitetext-core`: the `tls` feature, `tls`: the ALPN identifiers of HTTP
+  over TLS (`ApplicationProtocol`) and the identity that a client checks a
+  server's certificate against (`ServerIdentity`, RFC 9110 §4.3.4).
+- `whitetext-h2`: the `tls` feature, `tls`: the TLS versions and cipher
+  suites that HTTP/2 allows (RFC 9113 §9.2 and Appendix A).
 - The MSRV is Rust 1.101.0 (was 1.100.0), which the TLS library browntls
   0.1 requires.
 - `whitetext`: with `h1` and the `cookie` feature, `client::CookieJar` and

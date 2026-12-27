@@ -154,8 +154,6 @@ impl ScramAuthenticator {
     /// Whether the credentials may be used with an `http` origin (default
     /// `false`). Without TLS, an eavesdropper who sees an exchange can
     /// run an offline dictionary attack on the password (RFC 7804 §8).
-    /// Until the TLS integration, the client speaks only `http`, so the
-    /// authenticator answers nothing without it.
     pub fn allow_insecure_http(mut self, allowed: bool) -> Self {
         self.allow_insecure_http = allowed;
         self

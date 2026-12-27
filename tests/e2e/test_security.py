@@ -78,7 +78,7 @@ class ScenarioTest(unittest.TestCase):
                 self.assertEqual(len(names), len(set(names)))
                 self.assertIn(f"whitetext -> {suite} (http1, basic)", names)
                 self.assertIn("curl -> whitetext (h2c, bearer, wrong secret)", names)
-                self.assertTrue({s.protocol for s in found} <= set(security.CLEARTEXT))
+                self.assertEqual({s.protocol for s in found}, set(security.HTTP))
                 for scheme in security.SCHEMES:
                     for wrong in (False, True):
                         self.assertTrue(any(

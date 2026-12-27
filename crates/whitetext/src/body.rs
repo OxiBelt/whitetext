@@ -28,7 +28,8 @@ pub enum Frame {
 pub struct Body {
     inner: Inner,
     length: Option<u64>,
-    trailers: Option<HeaderMap>,
+    /// Boxed, being rare, to keep bodies small.
+    trailers: Option<Box<HeaderMap>>,
     /// On a request body the server made: where the service sends interim
     /// responses (`server::Informational`).
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
@@ -36,6 +37,11 @@ pub struct Body {
     /// Where an HTTP/1.1 server connection goes once this body's response
     /// switched protocols.
     upgrade: Option<Claim>,
+    /// On a body that a connection made: the TLS connection the message
+    /// came on (`tls::TlsInfo`).
+    #[cfg(feature = "tls")]
+    #[cfg_attr(not(feature = "h1"), allow(dead_code))]
+    tls: Option<Arc<crate::tls::TlsInfo>>,
 }
 
 /// Takes over a server connection after the 101 response that a
@@ -73,6 +79,8 @@ impl Body {
             trailers: None,
             informational: None,
             upgrade: None,
+            #[cfg(feature = "tls")]
+            tls: None,
         }
     }
 
@@ -134,6 +142,8 @@ impl Body {
             trailers: None,
             informational: None,
             upgrade: None,
+            #[cfg(feature = "tls")]
+            tls: None,
         };
         (sender, body)
     }
@@ -152,6 +162,38 @@ impl Body {
         self.informational.as_ref()
     }
 
+    /// Takes over what was noted on `from`, the body of the same message
+    /// that this one replaces: where interim responses go, and the TLS
+    /// connection.
+    #[cfg(any(
+        feature = "cache",
+        feature = "pre-denied",
+        feature = "resumable-upload",
+        feature = "unencoded-digest"
+    ))]
+    #[cfg_attr(
+        not(any(feature = "h1", feature = "unencoded-digest")),
+        allow(dead_code)
+    )]
+    pub(crate) fn inherit(&mut self, from: &Self) {
+        self.informational.clone_from(&from.informational);
+        #[cfg(feature = "tls")]
+        self.tls.clone_from(&from.tls);
+    }
+
+    /// Notes the TLS connection that this message came on.
+    #[cfg(all(feature = "h1", feature = "tls"))]
+    pub(crate) fn set_tls(&mut self, tls: Arc<crate::tls::TlsInfo>) {
+        self.tls = Some(tls);
+    }
+
+    /// The TLS connection that this message came on, on a body that a
+    /// connection made.
+    #[cfg(feature = "tls")]
+    pub(crate) fn tls(&self) -> Option<&crate::tls::TlsInfo> {
+        self.tls.as_deref()
+    }
+
     /// A copy of a body held in memory, for retrying a request. The data
     /// is shared, not copied.
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
@@ -163,6 +205,8 @@ impl Body {
                 trailers: None,
                 informational: None,
                 upgrade: None,
+                #[cfg(feature = "tls")]
+                tls: None,
             }),
             Inner::Channel { .. } => None,
         }
@@ -200,6 +244,8 @@ impl Body {
             trailers: None,
             informational: None,
             upgrade: None,
+            #[cfg(feature = "tls")]
+            tls: None,
         }
     }
 
@@ -260,7 +306,7 @@ impl Body {
             match self.frame().await? {
                 Ok(Frame::Data(data)) if data.is_empty() => {}
                 Ok(Frame::Data(data)) => return Some(Ok(data)),
-                Ok(Frame::Trailers(trailers)) => self.trailers = Some(trailers),
+                Ok(Frame::Trailers(trailers)) => self.trailers = Some(Box::new(trailers)),
                 Err(error) => return Some(Err(error)),
             }
         }
@@ -268,7 +314,7 @@ impl Body {
 
     /// The trailer section, once [`data`](Self::data) returned `None`.
     pub fn trailers(&self) -> Option<&HeaderMap> {
-        self.trailers.as_ref()
+        self.trailers.as_deref()
     }
 
     /// Reads the whole body into memory.

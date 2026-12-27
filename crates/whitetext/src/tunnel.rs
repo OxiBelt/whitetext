@@ -4,6 +4,7 @@
 //! tunnels run over them.
 
 use std::any::Any;
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
@@ -18,6 +19,9 @@ use crate::error::{Error, ErrorKind};
 const READ_BUF: usize = 16 * 1024;
 /// The most put into one piece of an HTTP/2 tunnel's body.
 const MAX_CHUNK: usize = 16 * 1024;
+/// How long closing a transport may take, since the closure alert of a TLS
+/// stream needs a peer that reads.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A transport that a connection can be handed over in.
 pub(crate) trait Io: AsyncRead + AsyncWrite + Send + Unpin {
@@ -189,12 +193,34 @@ impl Writer {
         }
     }
 
-    /// Closes this end's direction: the TCP write side, or the stream's
-    /// with `END_STREAM`.
+    /// Flushes what was written and closes this end's direction, as
+    /// [`shutdown`](Self::shutdown) does and within the same limit: a
+    /// closure alert that a cancelled call left behind makes the flush
+    /// wait for the peer too.
+    #[cfg_attr(not(feature = "capsule"), allow(dead_code))]
+    pub(crate) async fn finish(&mut self) -> Result<(), Error> {
+        if let Self::Io(io) = self {
+            let close = async {
+                let flushed = io.flush().await;
+                let _ = io.shutdown().await;
+                Ok(flushed?)
+            };
+            return tokio::time::timeout(CLOSE_TIMEOUT, close)
+                .await
+                .unwrap_or(Ok(()));
+        }
+        let flushed = self.flush().await;
+        self.shutdown().await;
+        flushed
+    }
+
+    /// Closes this end's direction: the TCP write side, with a closure
+    /// alert before it over TLS, or the stream's with `END_STREAM`. Never
+    /// waits for longer than [`CLOSE_TIMEOUT`].
     pub(crate) async fn shutdown(&mut self) {
         match self {
             Self::Io(io) => {
-                let _ = io.shutdown().await;
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, io.shutdown()).await;
             }
             Self::Tcp(io) => {
                 if let Some(io) = io {
@@ -212,7 +238,9 @@ impl Writer {
     /// Ends this end's direction abruptly, without waiting: resets a TCP
     /// connection (once the reading half is dropped too, the socket closes
     /// with a TCP RST), or resets an HTTP/2 stream with `CONNECT_ERROR`
-    /// (RFC 9113 §8.5). Another transport is left to close when dropped.
+    /// (RFC 9113 §8.5). Another transport is left to close when dropped:
+    /// a TLS stream does so without a closure alert, which tells the peer
+    /// that it was cut short (RFC 9846 §6.1).
     #[cfg_attr(not(feature = "connect-tcp"), allow(dead_code))]
     pub(crate) fn abort(&mut self) {
         match self {
@@ -232,5 +260,55 @@ impl Writer {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    use tokio::io::ReadBuf;
+
+    use super::*;
+
+    /// A transport whose peer reads nothing more.
+    struct Stuck;
+
+    impl AsyncRead for Stuck {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    impl AsyncWrite for Stuck {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Pending
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closing_has_a_limit() {
+        let (_reader, mut writer, _) = Transport::Io(Box::new(Stuck), Vec::new()).split();
+        let limit = CLOSE_TIMEOUT * 2;
+        assert!(tokio::time::timeout(limit, writer.shutdown()).await.is_ok());
+        assert!(tokio::time::timeout(limit, writer.finish()).await.is_ok());
     }
 }

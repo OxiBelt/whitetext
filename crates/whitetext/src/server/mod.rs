@@ -18,6 +18,9 @@
 //! (RFC 9218): the client's `Priority` field and `PRIORITY_UPDATE` frames,
 //! refined by a `Priority` field the service sets in the response.
 //!
+//! With the `tls` feature, `Builder::tls` serves HTTPS: ALPN selects
+//! HTTP/2 (`h2`) or HTTP/1.1 for each connection.
+//!
 //! With the `forwarded` feature, [`Builder::forwarded`] adds an element
 //! for the connection to the `Forwarded` field of every request (RFC
 //! 7239), as a reverse proxy in front of other servers does.
@@ -119,6 +122,9 @@ pub mod query;
 mod range;
 #[cfg(feature = "scram")]
 mod scram;
+mod security;
+#[cfg(feature = "tls")]
+mod tls;
 #[cfg(feature = "resumable-upload")]
 mod upload;
 #[cfg(feature = "well-known")]
@@ -174,6 +180,8 @@ pub use pre_denied::DeclinePurpose;
 pub use range::{MAX_RANGES, respond_with_ranges};
 #[cfg(feature = "scram")]
 pub use scram::{DEFAULT_MAX_SESSIONS, MAX_CLIENT_FIRST_LEN, RequireScram};
+#[cfg(feature = "tls")]
+pub use tls::serve_tls_connection;
 #[cfg(feature = "resumable-upload")]
 pub use upload::{
     DEFAULT_MAX_UPLOAD_SIZE, DEFAULT_MAX_UPLOADS, DEFAULT_PROGRESS_INTERVAL,
@@ -238,18 +246,38 @@ where
     /// [`on_upgrade`](Builder::on_upgrade) hook: that of a WebSocket
     /// `Accept` (feature `ws`) or a Capsule Protocol `Accept` (feature
     /// `capsule`). Gives the connection back when the response came from
-    /// neither; if its `Upgrade` was dropped, the connection is closed.
-    pub fn deliver(mut self) -> Option<Self> {
-        match self.claim.take() {
-            Some(claim) => {
-                // A connection whose `Upgrade` is gone is dropped: it
-                // switched to that protocol, so no other can take over.
-                let _ = claim.send((Box::new(self.io), self.read_buf));
-                None
-            }
-            None => Some(self),
+    /// neither; if its `Upgrade` was dropped, the connection is dropped, a
+    /// TLS stream without a closure alert.
+    pub fn deliver(self) -> Option<Self> {
+        match self.hand_over() {
+            // A connection whose `Upgrade` is gone is dropped: it switched
+            // to that protocol, so no other can take over.
+            Delivery::Taken | Delivery::Refused(_) => None,
+            Delivery::Unclaimed(upgraded) => Some(upgraded),
         }
     }
+
+    fn hand_over(mut self) -> Delivery<T> {
+        match self.claim.take() {
+            Some(claim) => match claim.send((Box::new(self.io), self.read_buf)) {
+                Ok(()) => Delivery::Taken,
+                Err((io, _)) => Delivery::Refused(io),
+            },
+            None => Delivery::Unclaimed(self),
+        }
+    }
+}
+
+/// Where a connection that switched protocols went.
+#[cfg(any(feature = "ws", feature = "capsule"))]
+enum Delivery<T> {
+    /// To the `Upgrade` of the response that switched.
+    Taken,
+    /// Nowhere: that `Upgrade` was dropped.
+    #[cfg_attr(not(feature = "tls"), allow(dead_code))]
+    Refused(Box<dyn crate::tunnel::Io>),
+    /// The response has no `Upgrade`.
+    Unclaimed(Upgraded<T>),
 }
 
 type UpgradeHook = Arc<dyn Fn(Upgraded<TcpStream>) + Send + Sync>;
@@ -261,7 +289,7 @@ pub struct Config {
     pub(crate) header_read_timeout: Option<Duration>,
     pub(crate) keep_alive_timeout: Option<Duration>,
     pub(crate) date_header: bool,
-    /// The HTTP/2 settings, when `h2c` is accepted.
+    /// The HTTP/2 settings, when HTTP/2 is accepted.
     #[cfg(feature = "h2")]
     pub(crate) http2: Option<whitetext_h2::Config>,
     /// The alternative services advertised, and their field value.
@@ -271,6 +299,8 @@ pub struct Config {
     #[cfg(feature = "forwarded")]
     pub(crate) forwarded: Option<Forwarding>,
     on_upgrade: Option<UpgradeHook>,
+    #[cfg(feature = "tls")]
+    tls: tls::TlsSettings,
 }
 
 impl Default for Config {
@@ -287,6 +317,8 @@ impl Default for Config {
             #[cfg(feature = "forwarded")]
             forwarded: None,
             on_upgrade: None,
+            #[cfg(feature = "tls")]
+            tls: tls::TlsSettings::default(),
         }
     }
 }
@@ -304,6 +336,8 @@ impl std::fmt::Debug for Config {
         f.field("alt_svc", &self.alt_svc.as_ref().map(|(a, _)| a));
         #[cfg(feature = "forwarded")]
         f.field("forwarded", &self.forwarded);
+        #[cfg(feature = "tls")]
+        f.field("tls", &self.tls);
         f.field("on_upgrade", &self.on_upgrade.is_some()).finish()
     }
 }
@@ -342,8 +376,9 @@ impl Builder {
         self
     }
 
-    /// Whether connections may speak HTTP/2 over cleartext (`h2c`), with
-    /// prior knowledge or after an HTTP/1.1 `Upgrade: h2c` (default on).
+    /// Whether connections may speak HTTP/2 (default on): over cleartext
+    /// (`h2c`) with prior knowledge or after an HTTP/1.1 `Upgrade: h2c`,
+    /// and over TLS (`h2`) when ALPN selects it.
     #[cfg(feature = "h2")]
     pub fn http2(mut self, enabled: bool) -> Self {
         let current = self.config.http2.take();
@@ -362,7 +397,7 @@ impl Builder {
         self
     }
 
-    /// Whether `h2c` connections accept extended `CONNECT` requests (RFC
+    /// Whether HTTP/2 connections accept extended `CONNECT` requests (RFC
     /// 8441, default off), and turns HTTP/2 on: the server sends
     /// `SETTINGS_ENABLE_CONNECT_PROTOCOL`, and a request with a `:protocol`
     /// such as `websocket` reaches the service with
@@ -429,7 +464,8 @@ impl Builder {
     }
 
     /// Takes over connections that switched protocols. Without a hook,
-    /// they are closed.
+    /// they are closed. Connections over TLS go to the hook of
+    /// `on_tls_upgrade` instead.
     pub fn on_upgrade(
         mut self,
         hook: impl Fn(Upgraded<TcpStream>) + Send + Sync + 'static,
@@ -438,16 +474,72 @@ impl Builder {
         self
     }
 
+    /// Serves HTTPS instead of cleartext HTTP on the server's connections.
+    ///
+    /// `config` holds the certificates and the TLS policy. The server works
+    /// on a copy of it in which it sets what HTTP depends on:
+    ///
+    /// - the ALPN protocols: `h2` (with HTTP/2 on, see
+    ///   [`http2`](Self::http2)), then `http/1.1`. A client that offers
+    ///   ALPN without either is refused, and one without ALPN gets HTTP/1.1;
+    /// - early data (0-RTT) is off, since requests in it can be replayed
+    ///   (RFC 8470);
+    /// - client certificates, if the configuration asks for them, are
+    ///   asked for during the handshake only (RFC 9113 §9.2.3).
+    ///
+    /// Over TLS, only ALPN selects HTTP/2. A configuration that enables TLS
+    /// 1.2 must offer cipher suites that HTTP/2 allows (RFC 9113 §9.2.2),
+    /// or a client that negotiated `h2` with another one gets a `GOAWAY`
+    /// with `INADEQUATE_SECURITY`.
+    ///
+    /// Requests have the scheme `https` unless the client wrote another,
+    /// and `TlsInfo::for_request` tells a service about the connection.
+    #[cfg(feature = "tls")]
+    pub fn tls(mut self, config: impl Into<Arc<browntls::ServerConfig>>) -> Self {
+        self.config.tls.given = Some(config.into());
+        self
+    }
+
+    /// How long a TLS handshake may take (default 10 s; `None` for no
+    /// limit).
+    #[cfg(feature = "tls")]
+    pub fn tls_handshake_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.config.tls.handshake_timeout = timeout;
+        self
+    }
+
+    /// Takes over TLS connections that switched protocols, as
+    /// [`on_upgrade`](Self::on_upgrade) does cleartext ones. Without a
+    /// hook, they are closed.
+    #[cfg(feature = "tls")]
+    pub fn on_tls_upgrade(
+        mut self,
+        hook: impl Fn(Upgraded<browntls::tokio::server::TlsStream<TcpStream>>) + Send + Sync + 'static,
+    ) -> Self {
+        self.config.tls.on_upgrade = Some(Arc::new(hook));
+        self
+    }
+
     /// The settings, for [`serve_connection`].
     pub fn config(self) -> Config {
-        self.config
+        #[cfg_attr(not(feature = "tls"), allow(unused_mut))]
+        let mut config = self.config;
+        #[cfg(feature = "tls")]
+        {
+            #[cfg(feature = "h2")]
+            let http2 = config.http2.is_some();
+            #[cfg(not(feature = "h2"))]
+            let http2 = false;
+            config.tls.prepare(http2);
+        }
+        config
     }
 
     /// A server that accepts connections from `listener`.
     pub fn listener(self, listener: TcpListener) -> Server {
         Server {
             listener,
-            config: self.config,
+            config: self.config(),
         }
     }
 
@@ -457,7 +549,7 @@ impl Builder {
     }
 }
 
-/// An HTTP server over TCP.
+/// An HTTP server over TCP, or over TLS with `Builder::tls`.
 #[derive(Debug)]
 pub struct Server {
     listener: TcpListener,
@@ -506,11 +598,16 @@ impl Server {
             let service = Arc::clone(&service);
             let config = Arc::clone(&config);
             tokio::spawn(async move {
+                #[cfg(feature = "tls")]
+                if let Some(acceptor) = config.tls.acceptor() {
+                    let _ = tls::serve_accepted(acceptor, stream, peer, service, &config).await;
+                    return;
+                }
                 #[cfg(feature = "forwarded")]
                 let served = match &config.forwarded {
                     Some(forwarding) => {
                         let service = forwarded::Forwarder {
-                            forwarding: forwarding.clone(),
+                            forwarding: forwarding.clone().secure(false),
                             peer: Some(peer),
                             local: stream.local_addr().ok(),
                             inner: service,

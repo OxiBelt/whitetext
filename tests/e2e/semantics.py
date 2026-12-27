@@ -1,8 +1,8 @@
 """HTTP semantics and caching scenarios of the Docker end-to-end matrix.
 
 They cover conditional requests, ranges, redirects, content negotiation,
-HTTP/1.0 requests and the client cache (RFC 9110, RFC 9111, RFC 1945), for
-the cleartext protocols whitetext has:
+HTTP/1.0 requests and the client cache (RFC 9110, RFC 9111, RFC 1945), over
+TCP and TLS:
 
 - `whitetext -> <suite>` and `whitetext -> whitetext`: the `whitetext-e2e
   semantics-client` checks against the suite's server and against the
@@ -28,8 +28,8 @@ BODY = "whitetext-e2e\n"
 PORT = 8090
 ETAG = '"e2e-1"'
 LAST_MODIFIED = "Thu, 01 Jan 2026 00:00:00 GMT"
-# Protocols over TLS wait for the TLS integration.
-CLEARTEXT = ("http1", "h2c")
+# The HTTP protocols, which run the scenarios.
+HTTP = ("http1", "h2c", "http1-tls", "h2")
 # How long the semantics server may take to answer, in seconds.
 READY_TIMEOUT = 60
 
@@ -54,7 +54,7 @@ class CurlCheck:
     contains: tuple[str, ...] = ()
     # The redirects curl followed.
     redirects: int = 0
-    # The protocols it runs for; all cleartext ones when empty.
+    # The protocols it runs for; all of `HTTP` when empty.
     protocols: tuple[str, ...] = field(default=())
 
 
@@ -116,7 +116,7 @@ CURL_CHECKS: tuple[CurlCheck, ...] = (
     CurlCheck(
         "http/1.0", "/e2e.txt", ("--http1.0",), 200, BODY,
         (("content-length", str(len(BODY))),), (("connection", "close"),),
-        absent=("transfer-encoding",), protocols=("http1",),
+        absent=("transfer-encoding",), protocols=("http1", "http1-tls"),
     ),
 )
 
@@ -184,7 +184,7 @@ def check_curl(check: CurlCheck, response: Response | None) -> str | None:
 
 
 def protocols_of(check: CurlCheck) -> tuple[str, ...]:
-    return check.protocols or CLEARTEXT
+    return check.protocols or HTTP
 
 
 def curl_checks(protocol: str) -> list[tuple[str, CurlCheck]]:
@@ -200,7 +200,7 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
     """The names of the scenarios that `run()` runs, in order."""
     names = []
     for protocol in protocols:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         names.append(f"whitetext -> {suite} ({protocol}, semantics)")
         names.append(f"whitetext -> whitetext ({protocol}, semantics)")
@@ -244,15 +244,16 @@ def run(
 
     def curl(spec: Any, host: str, path: str, *args: str) -> subprocess.CompletedProcess:
         return docker(
-            "run", "--rm", "--network", current.network, client_image,
-            "--silent", "--show-error", "--max-time", "10", *spec.curl_flags,
+            "run", "--rm", *current.options, client_image,
+            "--silent", "--show-error", "--max-time", "10",
+            "--cacert", "/pki/ca.crt", *spec.curl_flags,
             "--include", "--write-out", WRITE_OUT, *args,
             f"{spec.scheme}://{host}:{PORT}{path}",
         )
 
     for protocol in ports:
         spec = protocols[protocol]
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         names = scenario_names(suite, [protocol])
         if spec.capability not in capabilities:
@@ -262,7 +263,7 @@ def run(
 
         # whitetext against the suite's server.
         client = docker(
-            "run", "--rm", "--network", current.network, image,
+            "run", "--rm", *current.options, image,
             "semantics-client", spec.capability,
             f"{spec.scheme}://server:{ports[protocol]}",
         )
@@ -288,7 +289,7 @@ def run(
                              f"{READY_TIMEOUT} s: {ready.stderr.strip()}")
             continue
         client = docker(
-            "run", "--rm", "--network", current.network, image,
+            "run", "--rm", *current.options, image,
             "semantics-client", spec.capability, f"{spec.scheme}://{host}:{PORT}",
         )
         result(names[1], None if client.returncode == 0 else
