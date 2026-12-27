@@ -56,6 +56,7 @@
 //! | `json` | [`json`] | JSON (RFC 8259), by default with the I-JSON rules |
 //! | `json-pointer` | [`json_pointer`] | JSON Pointer (RFC 6901); enables `json` |
 //! | `json-patch` | [`json_patch`] | JSON Patch (RFC 6902); enables `json-pointer` and `patch` |
+//! | `json-merge-patch` | [`json_merge_patch`] | JSON Merge Patch (RFC 7396); enables `json` and `patch` |
 //! | `cbor` | [`cbor`] | CBOR (RFC 8949, obsoleting RFC 7049) |
 //! | `problem-details` | [`problem_details`] | Problem Details for HTTP APIs (RFC 9457); enables `json` |
 //! | `linkset` | [`linkset`] | Link sets (RFC 9264); enables `link` and `json` |
@@ -218,6 +219,8 @@ pub mod incremental;
 pub mod iri;
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "json-merge-patch")]
+pub mod json_merge_patch;
 #[cfg(feature = "json-patch")]
 pub mod json_patch;
 #[cfg(feature = "json-pointer")]

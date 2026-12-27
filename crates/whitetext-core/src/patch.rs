@@ -20,10 +20,20 @@
 //! let head = accept.unsupported();
 //! assert_eq!(head.status.as_u16(), 415);
 //! ```
+//!
+//! The formats for JSON resources are the features `json-patch` (RFC 6902)
+//! and `json-merge-patch` (RFC 7396). With both, `JsonPatchFormat` and
+//! `JsonPatchDocument` serve requests in either.
+
+#[cfg(all(feature = "json-patch", feature = "json-merge-patch"))]
+mod json;
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+
+#[cfg(all(feature = "json-patch", feature = "json-merge-patch"))]
+pub use json::{JsonPatchDocument, JsonPatchFormat};
 
 use crate::syntax::{media_type_essence, split_list, trim_ows};
 use crate::{HeaderMap, HeaderName, HeaderValue, ResponseHead, StatusCode};

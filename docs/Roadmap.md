@@ -259,6 +259,7 @@ Structured data as message content
 | Fuzzing and end-to-end tests | Fuzz targets and Docker scenarios for both formats | Done |
 | JSON Pointer | RFC 6901 (`json-pointer`), names a value within a JSON document | Done |
 | JSON Patch | RFC 6902 (`json-patch`): patch documents, applied whole or not at all within limits | Done |
+| JSON Merge Patch | RFC 7396 (`json-merge-patch`); with `json-patch`, patch documents in either format | Done |
 
 ## MIME and multipart
 
