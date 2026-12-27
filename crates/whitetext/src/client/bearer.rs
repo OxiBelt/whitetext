@@ -74,9 +74,7 @@ impl BearerAuthenticator {
     }
 
     /// Whether the token may be sent to an `http` origin, in clear text
-    /// (default `false`). RFC 6750 §5.3 requires TLS; until the TLS
-    /// integration, the client speaks only `http`, so the authenticator
-    /// answers nothing without it.
+    /// (default `false`). RFC 6750 §5.3 requires TLS.
     pub fn allow_insecure_http(mut self, allowed: bool) -> Self {
         self.allow_insecure_http = allowed;
         self

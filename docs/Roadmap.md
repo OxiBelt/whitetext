@@ -4,14 +4,16 @@
 |---|---|---|
 | Foundation | Workspace and crate layout, MSRV, CI, Docker end-to-end matrix, release workflow | In progress |
 | Shared types | `whitetext-core`: RFC 9110 semantics | In progress |
-| HTTP/1.1 | `whitetext-h1`: RFC 9112 low-level layer | Done over TCP, in the Docker end-to-end matrix; TLS waits for browntls |
-| HTTP/2 | `whitetext-h2`: RFC 9113 and RFC 7541, `h2` and `h2c` | `h2c` done, in the Docker end-to-end matrix; `h2` waits for browntls |
+| HTTP/1.1 | `whitetext-h1`: RFC 9112 low-level layer | Done over TCP and TLS, in the Docker end-to-end matrix |
+| HTTP/2 | `whitetext-h2`: RFC 9113 and RFC 7541, `h2` and `h2c` | `h2c` and `h2` done, in the Docker end-to-end matrix |
 | Security mechanisms | `whitetext-security`: HTTP authentication, message signatures, digests, encrypted content coding | In progress |
 | Header fields | Optional field syntaxes of `whitetext-core`: Structured Fields, links, content disposition, origins and related RFCs | In progress |
-| High-level API | `whitetext`: client and server over the low-level layers | In progress (HTTP/1.1 and `h2c` over TCP) |
+| Content codings | `whitetext-compression`: `gzip`, `deflate`, `br` and `zstd` over `titanium-press`, compression dictionaries (RFC 9842) | In progress |
+| High-level API | `whitetext`: client and server over the low-level layers | In progress (HTTP/1.1 and HTTP/2 over TCP and TLS) |
 | HTTP extensions | RFC 8441, RFC 9218, RFC 7838, RFC 8336 as cargo features | In progress |
 | Caching extensions | RFC 8246, RFC 5861, RFC 9211, RFC 9213, RFC 9875 on the RFC 9111 cache; RFC 8673, RFC 7089 | In progress |
-| WebSocket | `whitetext-ws`: RFC 6455 over HTTP/1.1 and HTTP/2 (RFC 8441), and the `whitetext` API | `ws://` done over HTTP/1.1 and `h2c`, in the Docker end-to-end matrix; `wss://` waits for browntls |
+| Internet-Drafts | draft-ietf-httpbis-resumable-upload-16, -unencoded-digest-05, -no-vary-search-11, -pre-denied-01 as cargo features ([Architecture](Architecture.md#internet-drafts)) | In progress |
+| WebSocket | `whitetext-ws`: RFC 6455 over HTTP/1.1 and HTTP/2 (RFC 8441), and the `whitetext` API | `ws://` and `wss://` done over HTTP/1.1 and HTTP/2, in the Docker end-to-end matrix |
 | HTTP/3 | `whitetext-h3`: RFC 9114 and QPACK (RFC 9204) | Blocked on the QUIC library |
 
 ## Foundation
@@ -20,7 +22,7 @@ The foundation milestone sets up the repository only and implements no
 library functionality:
 
 - the Cargo workspace, crate layout and lint policy;
-- Rust 1.100.0 as the MSRV, pinned in `rust-toolchain.toml`;
+- Rust 1.101.0 as the MSRV, pinned in `rust-toolchain.toml`;
 - CI: lint, MSRV check, a unit test matrix over toolchains and hosts,
   packaging and dependency policy;
 - the Docker end-to-end matrix, whose whitetext scenarios are pending until
@@ -40,8 +42,8 @@ and the high-level API defines its own body type.
 
 ## HTTP/2
 
-The HTTP/2 milestone covers `h2c` first, over cleartext TCP; `h2` over TLS
-waits for the TLS integration. The low-level layers of
+The HTTP/2 milestone covered `h2c` first, over cleartext TCP, then `h2` over
+TLS. The low-level layers of
 [`whitetext-h2`](Architecture.md#http2-whitetext-h2) land in this order:
 
 | Step | Scope | Status |
@@ -52,6 +54,9 @@ waits for the TLS integration. The low-level layers of
 | Upgrade | Starting from an HTTP/1.1 `Upgrade: h2c` (RFC 7540 §3.2) | Done |
 | Server | `h2c` in the high-level server: prior knowledge and `Upgrade` | Done |
 | Client | `h2c` in the high-level client, with prior knowledge | Done |
+| TLS requirements | Versions and cipher suites of `h2` (RFC 9113 §9.2), feature `tls` | Done (sans-I/O) |
+| Server over TLS | HTTPS with browntls: HTTP/1.1 and `h2` by ALPN, feature `tls` | Done |
+| Client over TLS | The same in the client, with connections shared per origin | Done |
 | End-to-end | `h2c` both ways in the Docker matrix, against nginx, Apache httpd and curl | Done |
 
 ## Security mechanisms
@@ -70,7 +75,22 @@ then in the high-level API
 | Encrypted content coding | RFC 8188 | Done |
 | Digest Fields | RFC 9530 | Done |
 | Message Signatures | RFC 9421 | Done |
-| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM and Mutual authenticators and server wrappers done | In progress |
+| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM and Mutual authenticators and server wrappers done; the Docker end-to-end matrix runs all five, `Basic` with nginx and httpd and `Digest` with httpd too | In progress |
+
+## Content codings
+
+The content codings live in `whitetext-compression`
+([Architecture](Architecture.md#content-codings-whitetext-compression)):
+
+| Step | Scope | Status |
+|---|---|---|
+| Codings | `gzip` (RFC 1952), `deflate` (RFC 1950, RFC 1951), `br` (RFC 7932), `zstd` (RFC 8878, RFC 9659), sans-I/O | Done |
+| Negotiation | `Accept-Encoding`, `Content-Encoding`, `Vary` and `ETag` (RFC 9110), sans-I/O | Done |
+| Client | Decoded responses (`client::Builder::decompress`), coded bodies and requests (`whitetext::compression`) | Done |
+| Server | Encoded responses (`server::Compress`), decoded requests (`server::Decompress`) | Done |
+| Dictionaries, sans-I/O | RFC 9842: fields, URL Patterns, `dcb` and `dcz`, their negotiation | Done |
+| Dictionaries, client | `client::Dictionaries`: keeps the dictionaries of responses, offers them and decodes `dcb` and `dcz` | Done |
+| Dictionaries, server | `server::Dictionaries`: `server::Compress` encodes `dcb` and `dcz` for clients that offer one of them | Done |
 
 ## Header fields
 
@@ -89,7 +109,6 @@ use in `whitetext` where one is needed:
 | IRIs and origins | RFC 3987 (`iri`), RFC 6454 (`origin`), on the RFC 3986 parser; no IDNA | Done |
 | Client Hints | RFC 8942 (`client-hints`): `Accept-CH`; the client's opt-in store waits for TLS, since only secure transports may opt in | Done |
 | Deprecation and sunset | RFC 9745 (`deprecation`), RFC 8594 (`sunset`) | Done |
-| JSON | RFC 8259 (`json`), the base of the next row | Done |
 | Problem details | RFC 9457 (`problem-details`), JSON format | Done |
 | Link sets | RFC 9264 (`linkset`) | Done |
 | API catalogs | RFC 9727 (`api-catalog`); serving the well-known URI waits for TLS | Done |
@@ -105,8 +124,8 @@ followed: RFC 9113 for RFC 7540, and RFC 9110 for RFC 7230 and RFC 7231.
 |---|---|---|
 | Extended `CONNECT` (RFC 8441) | `SETTINGS_ENABLE_CONNECT_PROTOCOL`, `:protocol`, tunnels over `h2c` streams | Done (sans-I/O and Tokio), in the Docker end-to-end matrix with WebSockets through Apache httpd |
 | Priorities (RFC 9218) | `Priority` field, `PRIORITY_UPDATE`, `SETTINGS_NO_RFC7540_PRIORITIES`, server scheduling | Done (sans-I/O and Tokio `h2c` server) |
-| Alternative services (RFC 7838) | `Alt-Svc` and `Alt-Used` fields, `ALTSVC` frame, client cache | Done (sans-I/O and Tokio); using an alternative needs TLS (§2.1) |
-| `ORIGIN` frame (RFC 8336) | Frame and origin set | Sans-I/O done; the Tokio part waits for `h2` over TLS, since clients ignore the frame over `h2c` (§2.2) |
+| Alternative services (RFC 7838) | `Alt-Svc` and `Alt-Used` fields, `ALTSVC` frame, client cache | Done (sans-I/O and Tokio); the client does not use alternatives yet |
+| `ORIGIN` frame (RFC 8336) | Frame and origin set | Sans-I/O done; the Tokio client uses a connection for one origin only |
 
 ## WebSocket
 
@@ -120,7 +139,7 @@ the `whitetext` crate adds the Tokio API on top. It lands in this order:
 | Connection | Messages, fragments, control frames, UTF-8 checks, the closing handshake, limits | Done (sans-I/O) |
 | URIs | `ws` and `wss` URIs (§3) and their well-known URIs (RFC 8307) | Done (sans-I/O) |
 | Extensions | `permessage-deflate` (RFC 7692) | Not planned yet: compression is left out for now; servers decline it, clients do not offer it |
-| Tokio API | `ws://` client and server over HTTP/1.1 `Upgrade` and `h2c` extended `CONNECT` (`whitetext::websocket`) | Done; `wss://` waits for browntls |
+| Tokio API | `ws://` and `wss://` client and server over HTTP/1.1 `Upgrade` and HTTP/2 extended `CONNECT` (`whitetext::websocket`) | Done |
 | End-to-end tests | WebSocket scenarios in the Docker matrix: curl, and nginx and Apache httpd as proxies; subprotocol negotiation, a well-known URI (RFC 8307) and declined `permessage-deflate` offers (RFC 7692 §5) | Done |
 
 ## HTTP extensions
@@ -162,8 +181,8 @@ sans-I/O part in `whitetext-core` and the Tokio part in `whitetext`
 
 The RFCs that intermediaries and tunnels use, each a cargo feature with a
 sans-I/O module in `whitetext-core` and the Tokio part in `whitetext`
-([proxies and tunnels](Architecture.md#proxies-and-tunnels)). Parts that
-need TLS wait for browntls.
+([proxies and tunnels](Architecture.md#proxies-and-tunnels)). Tunnels
+run in cleartext and over TLS.
 
 | Step | Scope | Status |
 |---|---|---|
@@ -176,14 +195,81 @@ need TLS wait for browntls.
 | Well-known URIs | RFC 8615: names, paths, URIs, `well_known` module (sans-I/O) | Done |
 | Well-known URIs in the client and server | RFC 8615: `server::WellKnownRoutes`, `Client::well_known` | Done |
 | Capsule Protocol | RFC 9297: capsules, `DATAGRAM`, `Capsule-Protocol`, `capsule` module (sans-I/O); HTTP/3 datagrams wait for HTTP/3 | Done |
-| Capsule Protocol tunnels | RFC 9297: `capsule::Tunnel` over HTTP/1.1 `Upgrade` and `h2c` extended `CONNECT`, `capsule::Accept`, `Client::open_tunnel` | Done |
+| Capsule Protocol tunnels | RFC 9297: `capsule::Tunnel` over HTTP/1.1 `Upgrade` and HTTP/2 extended `CONNECT`, `capsule::Accept`, `Client::open_tunnel` | Done |
 | UDP proxying | RFC 9298: URI templates, targets, request and response rules, UDP payloads in HTTP Datagrams, `connect_udp` module (sans-I/O) | Done |
 | UDP proxying in the client and server | RFC 9298: `Client::connect_udp`, `connect_udp::UdpTunnel`, `server::UdpProxy`; setting the IPv4 don't-fragment bit explicitly needs a socket option outside Tokio | Done |
 | IP proxying | RFC 9484: URI templates, scopes, address and route capsules, IP packet checks, `connect_ip` module (sans-I/O) | Done |
-| IP proxying in the client and server | RFC 9484 requires TLS or QUIC (§4), and an IP proxy needs a TUN device or raw sockets | Waits for browntls |
+| IP proxying in the client and server | RFC 9484 requires TLS or QUIC (§4), and an IP proxy needs a TUN device or raw sockets | Planned |
+| TCP proxying (CONNECT-TCP) | draft-ietf-httpbis-connect-tcp-18: URI templates, targets, request and response rules, `DATA` and `FINAL_DATA` capsules, clean and abrupt ends, refusals of classic `CONNECT`, `connect_tcp` module (sans-I/O) | Done |
+| TCP proxying in the client and server | draft-ietf-httpbis-connect-tcp-18: `Client::connect_tcp`, `connect_tcp::TcpTunnel` with `relay`, `server::TcpProxy` (Happy Eyeballs, 100 (Continue), `Proxy-Status`), clean and abrupt closures as `FINAL_DATA`, TCP RST and `CONNECT_ERROR`; not in TLS early data | Done |
 | Binary HTTP messages | RFC 9292: known- and indeterminate-length encoding, strict decoding, `bhttp` module (sans-I/O) | Done |
 | Binary HTTP messages in the client and server | RFC 9292: conversions from and to requests and responses with trailers and interim responses, `Client::send_binary`; Oblivious HTTP (RFC 9458) needs HPKE and is not planned here | Done |
 | Building protocols with HTTP | RFC 9205 (BCP 56): a review of the library and its extensions against the guidance, with gaps, in [Building on HTTP](BuildingOnHttp.md) | Done |
+
+## WebDAV extensions
+
+The extensions of WebDAV (RFC 4918), each a Cargo feature with a sans-I/O
+module in `whitetext-core` and the Tokio part in `whitetext`
+([WebDAV extensions](Architecture.md#webdav-extensions)). CalDAV, CardDAV
+and collection synchronization build on them in their own stack. Where RFCs
+disagree, the newest one is followed (RFC 7237 for the safety and
+idempotence of the methods).
+
+| Step | Scope | Status |
+|---|---|---|
+| Methods and field names | RFC 3253, 3744, 3648, 4437, 5323, 7240 | Done |
+| Reports | RFC 3253 §3.6, §3.8: `REPORT`, `DAV:supported-report-set`, `DAV:expand-property` (`webdav::report`) | Sans-I/O done |
+| Preferences | RFC 7240 and RFC 8144: `prefer`, `webdav_prefer` | Sans-I/O done |
+| Extended `MKCOL` | RFC 5689 | Sans-I/O done |
+| `POST` to collections | RFC 5995 | Sans-I/O done |
+| Quotas | RFC 4331 | Sans-I/O done |
+| Ordered collections | RFC 3648 | Sans-I/O done |
+| Redirect references | RFC 4437 | Sans-I/O done |
+| `SEARCH` | RFC 5323 | Sans-I/O done |
+| Access control | RFC 3744 | Sans-I/O done |
+| Versioning | RFC 3253 | Sans-I/O basic packages done |
+| Client and server | `webdav::DavClient` and `webdav::FileSystem` for the extensions | Planned |
+| Fuzzing and end-to-end tests | Fuzz targets for the new bodies and fields, Docker scenarios | Planned |
+
+## Cookies
+
+HTTP state management after draft-ietf-httpbis-rfc6265bis-22, which
+obsoletes RFC 6265, RFC 2965 and RFC 2109
+([Cookies](Architecture.md#cookies)):
+
+| Step | Scope | Status |
+|---|---|---|
+| Cookie fields | RFC 6265bis: `Set-Cookie` parsing and serialization, `cookie-date`, the `Cookie` field, `cookie` module (sans-I/O) | Sans-I/O done |
+| Cookie store | RFC 6265bis: the storage and retrieval models, `cookie::Jar` (sans-I/O) | Sans-I/O done |
+| Cookies in the client | RFC 6265bis: `client::CookieJar` and `Builder::cookie_jar` store and send cookies over HTTP/1.1, `h2c` and WebSocket handshakes; servers use the sans-I/O `SetCookie` and `request_cookies` | Done |
+| Legacy cookies | RFC 2965 (`Set-Cookie2`, `Cookie2`) and RFC 2109 are obsolete: not supported | Done |
+
+## Data formats
+
+Structured data as message content
+([Data formats](Architecture.md#data-formats)):
+
+| Step | Scope | Status |
+|---|---|---|
+| JSON | RFC 8259 (`json`), strict with the I-JSON rules of RFC 7493 or, by option, the whole grammar; also the base of problem details and link sets | Done |
+| CBOR tokens | RFC 8949 (`cbor`), which obsoletes RFC 7049: a pull decoder and an encoder | Done |
+| CBOR values | RFC 8949 (`cbor`): a tree of values, validity checks, deterministic encoding | Done |
+| CBOR and JSON | Diagnostic notation (RFC 8949 §8), conversion from and to JSON (§6) with `cbor` and `json` | Done |
+| JSON and CBOR content | `whitetext::json` and `whitetext::cbor`: requests and responses with values as content, for the client and the server | Done |
+| Fuzzing and end-to-end tests | Fuzz targets and Docker scenarios for both formats | Done |
+
+## MIME and multipart
+
+MIME entities, multipart bodies and forms
+([MIME and multipart](Architecture.md#mime-and-multipart)):
+
+| Step | Scope | Status |
+|---|---|---|
+| Media type names | RFC 6838 and RFC 6839: structured syntax suffixes, registration trees, restricted names (`media_type`) | Done |
+| MIME entities | RFC 2045: header fields of body parts, `quoted-printable` and `base64` (`mime`, sans-I/O) | Done |
+| Message types | RFC 2046 §5.2: messages, fragments, external bodies (`mime::message`, sans-I/O) | Done |
+| Multipart bodies | RFC 2046 §5.1: streaming parser, writer, boundaries, subtypes (`multipart`, sans-I/O); reader and sender for message bodies (`whitetext::multipart`) | Done |
+| Forms | RFC 7578 (obsoletes RFC 2388): `multipart/form-data` fields, files and default charset (`form_data`, sans-I/O); `Client::post_form`, streaming reader, `server::form_data` | Done |
 
 ## HTTP/3
 

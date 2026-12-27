@@ -1,4 +1,4 @@
-//! Serving one connection in HTTP/2 over cleartext (`h2c`).
+//! Serving one connection in HTTP/2, over cleartext (`h2c`) or TLS (`h2`).
 //!
 //! Each request runs its service call, then streams its response body,
 //! in a future of its own that the connection task polls together with
@@ -23,6 +23,7 @@ use whitetext_h2::frame::{ErrorCode, StreamId};
 use whitetext_h2::priority::{Priority, PriorityParams, Scheduler};
 use whitetext_h2::{Connection, Event};
 
+use super::security::Security;
 use super::{Config, Service};
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
@@ -41,6 +42,7 @@ pub(super) async fn serve<'a, T, S>(
     io: T,
     service: &'a S,
     config: &'a Config,
+    security: Security,
     conn: Connection,
     input: &[u8],
 ) -> Result<(), Error>
@@ -52,6 +54,7 @@ where
         transport: Transport::new(io),
         conn,
         config,
+        security,
         streams: BTreeMap::new(),
         idle: None,
         #[cfg(feature = "priority")]
@@ -71,6 +74,7 @@ struct Driver<'a, T> {
     transport: Transport<T>,
     conn: Connection,
     config: &'a Config,
+    security: Security,
     streams: BTreeMap<StreamId, Exchange<'a>>,
     /// Ends the connection when no request comes for a while.
     idle: Option<Pin<Box<Sleep>>>,
@@ -120,8 +124,9 @@ enum Answer {
     Sending,
     /// The response was sent completely.
     Done,
-    /// The service gave up without an answer.
-    Failed,
+    /// The service gave up without an answer, or its body failed: the
+    /// stream is reset with the code.
+    Failed(ErrorCode),
 }
 
 impl Exchange<'_> {
@@ -137,7 +142,7 @@ impl Exchange<'_> {
                         break;
                     }
                     Err(_) => {
-                        self.response = Answer::Failed;
+                        self.response = Answer::Failed(ErrorCode::INTERNAL_ERROR);
                         break;
                     }
                 }
@@ -233,6 +238,7 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                 .and_then(|v| std::str::from_utf8(v.as_bytes()).ok()?.parse().ok())
         };
         let (sender, mut body) = Body::channel_with_length(BODY_CHANNEL, length);
+        self.security.mark(&mut body);
         let informational = super::informational::channel(&mut body);
         let mut request = Inbox::new(sender);
         if end_stream {
@@ -321,12 +327,10 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
         let mut over = Vec::new();
         for (&id, exchange) in &mut self.streams {
             match exchange.response {
-                Answer::Failed => {
+                Answer::Failed(code) => {
                     // The peer sees the response cut short.
-                    let _ = self.conn.reset_stream(id, ErrorCode::INTERNAL_ERROR);
-                    exchange
-                        .request
-                        .fail(http2::reset_error(ErrorCode::INTERNAL_ERROR));
+                    let _ = self.conn.reset_stream(id, code);
+                    exchange.request.fail(http2::reset_error(code));
                     over.push(id);
                 }
                 Answer::Done if exchange.request.is_done() || exchange.request.is_abandoned() => {
@@ -436,15 +440,16 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                 }
                 exchange.response = match head {
                     Ok(head) => Answer::Ready(head),
-                    Err(_) => Answer::Failed,
+                    Err(_) => Answer::Failed(ErrorCode::INTERNAL_ERROR),
                 };
                 progress = true;
             }
             if let Answer::Sending = exchange.response {
                 match exchange.body.poll_next(cx) {
                     Ok(moved) => progress |= moved,
-                    Err(_) => {
-                        exchange.response = Answer::Failed;
+                    Err(error) => {
+                        let code = http2::reset_code(&error, ErrorCode::INTERNAL_ERROR);
+                        exchange.response = Answer::Failed(code);
                         progress = true;
                     }
                 }
@@ -551,7 +556,7 @@ fn internal_error(conn: &mut Connection, id: StreamId) -> Answer {
         .append(HeaderName::CONTENT_LENGTH, HeaderValue::from_u64(0));
     match conn.send_response(id, &head, true) {
         Ok(()) => Answer::Done,
-        Err(_) => Answer::Failed,
+        Err(_) => Answer::Failed(ErrorCode::INTERNAL_ERROR),
     }
 }
 

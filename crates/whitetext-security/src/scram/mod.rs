@@ -73,13 +73,13 @@
 //!
 //! # Channel binding
 //!
-//! HTTP SCRAM has no channel binding (RFC 7804 §5), and this phase of
-//! whitetext has no TLS to bind to. The client always sends the GS2 header
-//! `n,,` (no channel binding support, no authorization identity). The
-//! server refuses a `p=` flag (the client requires channel binding) with
-//! [`Error::ChannelBindingNotSupported`], and any other flag, `y`
-//! included, as [`Error::Malformed`]: RFC 7804 §5 says that the header
-//! always starts with `n` and that authentication MUST fail otherwise.
+//! HTTP SCRAM has no channel binding (RFC 7804 §5). The client always
+//! sends the GS2 header `n,,` (no channel binding support, no
+//! authorization identity). The server refuses a `p=` flag (the client
+//! requires channel binding) with [`Error::ChannelBindingNotSupported`], and
+//! any other flag, `y` included, as [`Error::Malformed`]: RFC 7804 §5 says
+//! that the header always starts with `n` and that authentication MUST fail
+//! otherwise.
 //! RFC 5802 §5 and §6 let a client that supports channel binding but
 //! thinks that the server does not send `y`; where the two disagree, the
 //! newer RFC 7804 is followed.

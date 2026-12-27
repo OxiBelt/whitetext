@@ -1,9 +1,10 @@
 """Scenarios of proxies and tunnels: Forwarded (RFC 7239), Proxy-Status
 (RFC 9209), CDN-Loop (RFC 8586), well-known URIs (RFC 8615), UDP
-proxying (RFC 9297, RFC 9298) and binary HTTP messages (RFC 9292).
+proxying (RFC 9297, RFC 9298), TCP proxying (CONNECT-TCP,
+draft-ietf-httpbis-connect-tcp-18) and binary HTTP messages (RFC 9292).
 
 `e2e.py` adds them to every suite, as `Scenario.extension`, for the
-cleartext protocols whitetext has (`http1`, `h2c`). The server is
+HTTP protocols whitetext has (`PROTOCOLS`). The server is
 `whitetext-e2e proxy-server` (`crates/whitetext-e2e/src/proxy.rs`),
 reachable as `whitetext-proxy-<protocol>` on port `WHITETEXT_PORT`:
 
@@ -18,15 +19,25 @@ reachable as `whitetext-proxy-<protocol>` on port `WHITETEXT_PORT`:
   response, decoded here, which must be 200 with `BODY`;
 - `connect-udp`: `whitetext-e2e udp-client` opens a UDP tunnel through
   the peer to its own UDP echo and gets `echo:` and `BODY` back;
+- `connect-tcp`: `whitetext-e2e tcp-client` opens a TCP tunnel through
+  the peer to its own TCP echo, sends `BODY` and `FINAL_DATA` (a FIN),
+  reads `echo:` and `BODY` until the echo's `FINAL_DATA`, then asks for a
+  prohibited destination and gets 403 with
+  `Proxy-Status: ...; error=destination_ip_prohibited`;
 - `forwarded`: curl through the suite's server, a reverse proxy on
-  `SUITE_PROXY_PORT` that adds `Forwarded` (`peer/nginx.conf`,
+  `SUITE_PROXY_PORTS` that adds `Forwarded` (`peer/nginx.conf`,
   `peer/httpd.conf`), to `/forwarded`, which the peer answers with the
   field as it parsed it.
 
-`connect-udp` also runs through the suite's proxy with HTTP/1.1, which
-passes the `Upgrade: connect-udp` on (nginx with `$http_upgrade`, httpd
-with `upgrade=connect-udp`). Neither proxy speaks the extended `CONNECT`
-of HTTP/2 to a backend, so `h2c` tunnels go to the peer directly.
+`connect-udp` and `connect-tcp` also run through the suite's proxy with
+HTTP/1.1, over TCP and over TLS that the proxy ends, which passes the
+`Upgrade` on (nginx with `$http_upgrade`, httpd with
+`upgrade=connect-udp` and `upgrade=connect-tcp` on the templates' paths),
+as a CONNECT-TCP gateway must (§5.3). nginx takes a 100 (Continue) for
+the final response, so it sends CONNECT-TCP requests to the peer's proxy
+under `/no-continue`, which sends none. Neither proxy speaks the extended
+`CONNECT` of HTTP/2 to a backend, so HTTP/2 tunnels go to the peer
+directly.
 
 This module builds commands and checks outputs; `e2e.py` runs them.
 """
@@ -38,15 +49,17 @@ import re
 import subprocess
 
 PROXY_EXTENSIONS = (
-    "well-known", "cdn-loop", "proxy-status", "bhttp", "connect-udp", "forwarded",
+    "well-known", "cdn-loop", "proxy-status", "bhttp", "connect-udp", "connect-tcp",
+    "forwarded",
 )
 
 # The protocols of the scenarios.
-PROTOCOLS = ("http1", "h2c")
+PROTOCOLS = ("http1", "h2c", "http1-tls", "h2")
 
 WHITETEXT_PORT = 8080
-# The suites' reverse proxy to `whitetext-proxy-http1` (HTTP/1.1).
-SUITE_PROXY_PORT = 8083
+# The ports of the suites' reverse proxy to `whitetext-proxy-http1`, by
+# the protocol of its clients.
+SUITE_PROXY_PORTS = {"http1": 8083, "http1-tls": 8445}
 BACKEND = "http1"
 
 ID = "whitetext-e2e"
@@ -54,6 +67,11 @@ WELL_KNOWN_PATH = "/.well-known/whitetext-e2e"
 WELL_KNOWN_BODY = "whitetext-e2e well-known\n"
 UDP_TARGET = "127.0.0.1:9000"
 TEMPLATE_PATH = "/.well-known/masque/udp/{target_host}/{target_port}/"
+TCP_TARGET = "127.0.0.1:9001"
+TCP_TEMPLATE_PATH = "/.well-known/masque/tcp/{target_host}/{target_port}/"
+# The status and `Proxy-Status` error of the peer's refusal of a
+# prohibited TCP destination (§4.2).
+TCP_REFUSAL = "403 destination_ip_prohibited"
 # The `by` node each suite's proxy names itself with in `Forwarded`.
 SUITE_BY = {"nginx": "_nginx", "httpd": "_httpd"}
 
@@ -74,16 +92,21 @@ def scenarios(suite: str, protocols: list[str]) -> list[tuple[str, str, str, str
         for client, extension in (
             ("curl", "well-known"), ("whitetext", "well-known"), ("curl", "cdn-loop"),
             ("curl", "proxy-status"), ("curl", "bhttp"), ("whitetext", "connect-udp"),
+            ("whitetext", "connect-tcp"),
         ):
             result.append((
                 f"{client} -> whitetext ({protocol}, {extension})",
                 protocol, client, "whitetext", extension,
             ))
-    if BACKEND in protocols:
-        for client, extension in (("curl", "forwarded"), ("whitetext", "connect-udp")):
+    for protocol in protocols:
+        if protocol not in SUITE_PROXY_PORTS:
+            continue
+        for client, extension in (
+            ("curl", "forwarded"), ("whitetext", "connect-udp"), ("whitetext", "connect-tcp"),
+        ):
             result.append((
-                f"{client} -> {suite} -> whitetext ({BACKEND}, {extension})",
-                BACKEND, client, "peer", extension,
+                f"{client} -> {suite} -> whitetext ({protocol}, {extension})",
+                protocol, client, "peer", extension,
             ))
     return result
 
@@ -177,7 +200,8 @@ def curl_bytes(network: str, volume: str, image: str, flags: tuple[str, ...],
     result = subprocess.run(
         ["docker", "run", "--rm", "-i", "--network", network,
          "--volume", f"{volume}:/pki:ro", image,
-         "--silent", "--show-error", "--max-time", "15", *flags, *args],
+         "--silent", "--show-error", "--max-time", "15",
+         "--cacert", "/pki/ca.crt", *flags, *args],
         input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
     )
     return result.returncode, result.stdout, result.stderr.decode(errors="replace")
@@ -274,16 +298,29 @@ def check_udp(version: str, status: int, output: str, errors: str, body: str) ->
     return None
 
 
+def check_tcp(version: str, status: int, output: str, errors: str, body: str) -> str | None:
+    """The echo of the TCP tunnel, the refusal of the prohibited
+    destination, and the HTTP version."""
+    if status != 0:
+        return f"tcp-client exited with {status}: {errors.strip()}"
+    expected = f"echo:{body}\n{TCP_REFUSAL}\n{version}"
+    if output != expected:
+        return f"read {output!r}, expected {expected!r}"
+    return None
+
+
 FORWARDED_LINE = re.compile(
-    r"for=(?P<for>\d{1,3}(?:\.\d{1,3}){3});by=(?P<by>_[A-Za-z0-9._-]+);proto=http"
+    r"for=(?P<for>\d{1,3}(?:\.\d{1,3}){3});by=(?P<by>_[A-Za-z0-9._-]+);proto=(?P<proto>https?)"
 )
 
 
-def check_forwarded(suite: str, status: int, output: str, errors: str) -> str | None:
+def check_forwarded(
+    suite: str, scheme: str, status: int, output: str, errors: str
+) -> str | None:
     """The peer's answer to `/forwarded` through the suite's proxy: one
     element naming the client by its IPv4 address and the proxy by its
     obfuscated identifier (the peer writes `for`, `by`, `host`, `proto`
-    in that order)."""
+    in that order), and the `scheme` the client used."""
     if status != 0:
         return f"curl exited with {status}: {errors.strip()}"
     body, _, negotiated = output.rpartition("\n")
@@ -291,6 +328,8 @@ def check_forwarded(suite: str, status: int, output: str, errors: str) -> str | 
     if negotiated != "1.1" or len(lines) != 1:
         return f"HTTP/{negotiated} {body!r}, expected HTTP/1.1 and one element"
     match = FORWARDED_LINE.fullmatch(lines[0])
-    if match is None or match["by"] != SUITE_BY[suite]:
-        return f"element {lines[0]!r}, expected for=<IPv4>;by={SUITE_BY[suite]};proto=http"
+    if (match is None or match["by"] != SUITE_BY[suite]
+            or match["proto"] != scheme):
+        return (f"element {lines[0]!r}, expected for=<IPv4>;"
+                f"by={SUITE_BY[suite]};proto={scheme}")
     return None

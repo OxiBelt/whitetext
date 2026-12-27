@@ -9,6 +9,8 @@ use whitetext_core::cache::{
     BeforeRequest, CacheControl, CacheKey, CacheOptions, CachePolicy, Revalidation, invalidated,
 };
 use whitetext_core::date::HttpDate;
+#[cfg(feature = "no-vary-search")]
+use whitetext_core::no_vary_search::VariationConfig;
 use whitetext_core::uri::Reference;
 use whitetext_core::{
     HeaderName, Method, Request, RequestHead, Response, ResponseHead, StatusCode, Uri,
@@ -74,7 +76,7 @@ const OWN_PRECONDITIONS: [HeaderName; 6] = [
 /// immutable` (RFC 8246) answers a reload (a request `max-age`, such as
 /// `max-age=0`) from the cache; a force reload (request `no-cache`) still
 /// revalidates it. As RFC 8246 §3 asks, this holds for `https` targets
-/// and, since whitetext has no TLS yet, for `http` ones only once
+/// and for `http` ones only once
 /// [`CacheOptions::immutable_over_http`] allows them in
 /// [`with_options`](Self::with_options), and only for content whose end
 /// was known (not read until the connection closed).
@@ -98,6 +100,16 @@ const OWN_PRECONDITIONS: [HeaderName; 6] = [
 /// `Cache-Groups`, and a response to an unsafe request invalidates the
 /// groups of its `Cache-Group-Invalidation` for the origin of the
 /// request's target, whatever its status. Neither cascades further.
+///
+/// With the `no-vary-search` feature, a stored response with a
+/// `No-Vary-Search` field (draft-ietf-httpbis-no-vary-search-11) also
+/// serves requests for URIs equivalent to its own modulo the field: the
+/// same URI but for query parameters, or their order, that the field says
+/// the response does not vary on (§6, §7). Among stored responses that can
+/// serve a request, the most recently received one is chosen, whether its
+/// URI is the request's or an equivalent one. A response replaces the
+/// stored ones its request would have been served, and invalidation drops
+/// the equivalent ones too.
 ///
 /// A private cache serves stored responses whatever the request's
 /// credentials: do not share one between users. When the cache holds
@@ -135,6 +147,32 @@ struct Entry {
     body: Arc<Vec<u8>>,
     size: usize,
     used: u64,
+    /// The URL variation config of the stored response, if it has one
+    /// other than the default (draft-ietf-httpbis-no-vary-search-11).
+    #[cfg(feature = "no-vary-search")]
+    variation: Option<VariationConfig>,
+}
+
+impl Entry {
+    /// Whether the entry is stored for `key`: under it, or with the
+    /// `No-Vary-Search` field, under a URI equivalent to its URI modulo
+    /// the stored response's config, for the same request content (§7).
+    fn serves(&self, key: &CacheKey) -> bool {
+        self.key == *key || self.serves_equivalent(key)
+    }
+
+    #[cfg(feature = "no-vary-search")]
+    fn serves_equivalent(&self, key: &CacheKey) -> bool {
+        self.variation.as_ref().is_some_and(|variation| {
+            self.key.content_digest() == key.content_digest()
+                && variation.equivalent_normalized(self.key.uri(), key.uri())
+        })
+    }
+
+    #[cfg(not(feature = "no-vary-search"))]
+    fn serves_equivalent(&self, _key: &CacheKey) -> bool {
+        false
+    }
 }
 
 /// A stored response chosen for a request.
@@ -243,7 +281,7 @@ impl MemoryCache {
         let entry = store
             .entries
             .iter_mut()
-            .filter(|entry| entry.key == *key)
+            .filter(|entry| entry.serves(key))
             .map(|entry| {
                 miss = Miss::Vary;
                 let decision = entry.policy.before_request(request, now);
@@ -271,11 +309,14 @@ impl MemoryCache {
         }
         let now = policy.times().1;
         store.remove_where(|entry| {
-            entry.key == key && entry.policy.before_request(request, now) != BeforeRequest::Mismatch
+            entry.serves(&key)
+                && entry.policy.before_request(request, now) != BeforeRequest::Mismatch
         });
         store.clock += 1;
         let clock = store.clock;
         store.bytes += size;
+        #[cfg(feature = "no-vary-search")]
+        let variation = variation_of(&policy);
         store.entries.push(Entry {
             id: clock,
             key,
@@ -283,6 +324,8 @@ impl MemoryCache {
             body: Arc::new(body),
             size,
             used: clock,
+            #[cfg(feature = "no-vary-search")]
+            variation,
         });
         store.evict();
     }
@@ -295,6 +338,11 @@ impl MemoryCache {
             let size = entry.body.len() + head_size(policy.head()) + key_size(&entry.key);
             grown = size as isize - entry.size as isize;
             entry.size = size;
+            // A 304 may change `No-Vary-Search` too (§7).
+            #[cfg(feature = "no-vary-search")]
+            {
+                entry.variation = variation_of(&policy);
+            }
             entry.policy = policy;
         }
         store.bytes = store.bytes.saturating_add_signed(grown);
@@ -306,19 +354,29 @@ impl MemoryCache {
     }
 
     /// Drops the responses stored for `uri`, whatever their request
-    /// content.
-    /// With `cache-groups`, the responses that share a group with one of
-    /// them go too, without cascading further (RFC 9875 §2.2.1).
+    /// content, and with `No-Vary-Search` those stored for equivalent
+    /// URIs, which draft-ietf-httpbis-no-vary-search-11 §7 allows. With
+    /// `cache-groups`, the responses that share a group with one of them go
+    /// too, without cascading further (RFC 9875 §2.2.1).
     fn invalidate(&self, uri: &Reference) {
+        let matches = |entry: &Entry| {
+            #[cfg(feature = "no-vary-search")]
+            if let Some(variation) = &entry.variation
+                && variation.equivalent(entry.key.uri(), uri)
+            {
+                return true;
+            }
+            entry.key.uri() == uri
+        };
         let mut store = self.lock();
         #[cfg(feature = "cache-groups")]
         let grouped: Vec<(CacheKey, Vec<String>)> = store
             .entries
             .iter()
-            .filter(|entry| entry.key.uri() == uri && !entry.policy.groups().is_empty())
+            .filter(|entry| matches(entry) && !entry.policy.groups().is_empty())
             .map(|entry| (entry.key.clone(), entry.policy.groups().to_vec()))
             .collect();
-        store.remove_where(|entry| entry.key.uri() == uri);
+        store.remove_where(matches);
         #[cfg(feature = "cache-groups")]
         for (key, groups) in grouped {
             store.remove_where(|entry| entry.policy.in_groups(&entry.key, &key, &groups));
@@ -335,6 +393,13 @@ impl MemoryCache {
         self.lock()
             .remove_where(|entry| entry.policy.in_groups(&entry.key, origin, groups));
     }
+}
+
+/// The URL variation config of a stored response, unless the default
+/// (draft-ietf-httpbis-no-vary-search-11).
+#[cfg(feature = "no-vary-search")]
+fn variation_of(policy: &CachePolicy) -> Option<VariationConfig> {
+    Some(VariationConfig::from_headers(&policy.head().headers)).filter(|c| !c.is_default())
 }
 
 impl Store {
@@ -708,6 +773,7 @@ fn store(
     });
     let (head, mut body) = response.into_parts();
     let (mut tx, mut out) = Body::channel(4);
+    out.inherit(&body);
     if let Some(length) = body.length() {
         out = out.with_length(length);
     }

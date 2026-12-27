@@ -70,12 +70,14 @@ sources = [
   "crates/whitetext-core/src/negotiation.rs",
   "crates/whitetext-core/src/negotiation_tests.rs",
   "crates/whitetext-core/src/media_type.rs",
+  "crates/whitetext-core/src/media_type/**",
   "crates/whitetext-core/src/field.rs",
 ]
 
 [targets.core_range]
 topic = "core"
 sources = [
+  "crates/whitetext-core/src/boundary.rs",
   "crates/whitetext-core/src/range.rs",
   "crates/whitetext-core/src/range_tests.rs",
   "crates/whitetext-core/src/field.rs",
@@ -119,6 +121,7 @@ sources = [
   "crates/whitetext-core/src/date.rs",
   "crates/whitetext-core/src/date_tests.rs",
   "crates/whitetext-core/src/media_type.rs",
+  "crates/whitetext-core/src/media_type/**",
   "crates/whitetext-core/src/etag.rs",
   "crates/whitetext-core/src/field.rs",
   "crates/whitetext-core/src/token.rs",
@@ -127,6 +130,10 @@ sources = [
 [targets.core_types]
 topic = "core"
 sources = ["crates/whitetext-core/src/**"]
+
+[targets.core_tls]
+topic = "core"
+sources = ["crates/whitetext-core/src/tls.rs", "crates/whitetext-core/src/uri.rs", "crates/whitetext-core/src/uri/**", "crates/whitetext-h2/src/tls.rs"]
 
 [targets.core_uri]
 topic = "core"
@@ -277,6 +284,61 @@ sources = ["crates/whitetext-core/src/**"]
 topic = "extensions"
 sources = ["crates/whitetext-core/src/**"]
 
+[targets.webdav_sync]
+topic = "dav"
+sources = [
+  "crates/whitetext-core/src/webdav_sync.rs",
+  "crates/whitetext-core/src/webdav_sync/**",
+  "crates/whitetext-core/src/webdav/**",
+  "fuzz/src/webdav_xml.rs",
+]
+
+[targets.icalendar]
+topic = "dav"
+sources = [
+  "crates/whitetext-core/src/icalendar.rs",
+  "crates/whitetext-core/src/icalendar/**",
+  "crates/whitetext-core/src/content_line.rs",
+]
+
+[targets.caldav]
+topic = "dav"
+sources = [
+  "crates/whitetext-core/src/caldav.rs",
+  "crates/whitetext-core/src/caldav/**",
+  "crates/whitetext-core/src/icalendar.rs",
+  "crates/whitetext-core/src/icalendar/**",
+  "crates/whitetext-core/src/content_line.rs",
+  "crates/whitetext-core/src/webdav/**",
+  "fuzz/src/webdav_xml.rs",
+]
+
+[targets.carddav]
+topic = "dav"
+sources = [
+  "crates/whitetext-core/src/vcard.rs",
+  "crates/whitetext-core/src/vcard/**",
+  "crates/whitetext-core/src/carddav.rs",
+  "crates/whitetext-core/src/carddav/**",
+  "crates/whitetext-core/src/content_line.rs",
+  "crates/whitetext-core/src/webdav/**",
+  "fuzz/src/webdav_xml.rs",
+]
+
+[targets.caldav_scheduling]
+topic = "dav"
+sources = [
+  "crates/whitetext-core/src/caldav_scheduling.rs",
+  "crates/whitetext-core/src/caldav_scheduling/**",
+  "crates/whitetext-core/src/caldav.rs",
+  "crates/whitetext-core/src/caldav/**",
+  "crates/whitetext-core/src/icalendar.rs",
+  "crates/whitetext-core/src/icalendar/**",
+  "crates/whitetext-core/src/content_line.rs",
+  "crates/whitetext-core/src/webdav/**",
+  "fuzz/src/webdav_xml.rs",
+]
+
 [targets.negotiation_fields]
 topic = "extensions"
 sources = ["crates/whitetext-core/src/**"]
@@ -332,9 +394,13 @@ sources = ["crates/whitetext-core/src/forwarded/**", "crates/whitetext-core/src/
 topic = "proxy"
 sources = ["crates/whitetext-core/src/capsule/**", "crates/whitetext-core/src/connect_udp/mod.rs", "crates/whitetext-core/src/connect_ip/mod.rs"]
 
+[targets.connect_tcp_stream]
+topic = "proxy"
+sources = ["crates/whitetext-core/src/connect_tcp/stream.rs", "crates/whitetext-core/src/capsule/**"]
+
 [targets.masque_templates]
 topic = "proxy"
-sources = ["crates/whitetext-core/src/masque.rs", "crates/whitetext-core/src/connect_udp/**", "crates/whitetext-core/src/connect_ip/mod.rs", "crates/whitetext-core/src/connect_ip/scope.rs", "crates/whitetext-core/src/uri_template.rs", "crates/whitetext-core/src/uri/percent.rs", "crates/whitetext-core/src/uri.rs"]
+sources = ["crates/whitetext-core/src/masque/**", "crates/whitetext-core/src/connect_udp/**", "crates/whitetext-core/src/connect_tcp/template.rs", "crates/whitetext-core/src/connect_tcp/mod.rs", "crates/whitetext-core/src/connect_ip/mod.rs", "crates/whitetext-core/src/connect_ip/scope.rs", "crates/whitetext-core/src/uri_template.rs", "crates/whitetext-core/src/uri/percent.rs", "crates/whitetext-core/src/uri.rs"]
 
 [targets.connect_ip_packets]
 topic = "proxy"
@@ -343,3 +409,120 @@ sources = ["crates/whitetext-core/src/connect_ip/capsules.rs", "crates/whitetext
 [targets.bhttp_message]
 topic = "proxy"
 sources = ["crates/whitetext-core/src/bhttp/**", "crates/whitetext-core/src/capsule/varint.rs", "crates/whitetext-core/src/header/**", "crates/whitetext-core/src/field.rs", "crates/whitetext-core/src/uri.rs"]
+
+[targets.draft_fields]
+topic = "drafts"
+sources = ["crates/whitetext-core/src/pre_denied/**", "crates/whitetext-core/src/no_vary_search/**", "crates/whitetext-core/src/resumable_upload/fields.rs", "crates/whitetext-core/src/resumable_upload/limits.rs", "crates/whitetext-security/src/digest_fields/unencoded.rs", "crates/whitetext-core/src/sf/**", "crates/whitetext-core/src/uri/**", "crates/whitetext-core/src/field.rs"]
+
+[targets.upload_state]
+topic = "drafts"
+sources = ["crates/whitetext-core/src/resumable_upload/**", "crates/whitetext-core/src/sf/**", "crates/whitetext-core/src/syntax.rs", "crates/whitetext-core/src/problem_details.rs"]
+
+[targets.cookie_fields]
+topic = "cookie"
+sources = ["crates/whitetext-core/src/cookie/set_cookie.rs", "crates/whitetext-core/src/cookie/date.rs", "crates/whitetext-core/src/cookie/cookie_field.rs", "crates/whitetext-core/src/cookie/mod.rs", "crates/whitetext-core/src/date.rs", "crates/whitetext-core/src/token.rs"]
+
+[targets.cookie_jar]
+topic = "cookie"
+sources = ["crates/whitetext-core/src/cookie/**", "crates/whitetext-core/src/date.rs"]
+
+[targets.compression_decode]
+topic = "compression"
+sources = [
+  "crates/whitetext-compression/src/decode.rs",
+  "crates/whitetext-compression/src/raw_deflate.rs",
+  "crates/whitetext-compression/src/coding.rs",
+  "crates/whitetext-compression/src/dictionary/coding.rs",
+]
+harness = ["fuzz/src/compression_decode.rs", "fuzz/src/seeds_compression.rs"]
+
+[targets.compression_dictionary]
+topic = "compression"
+sources = [
+  "crates/whitetext-compression/src/dictionary/**",
+  "crates/whitetext-core/src/sf/**",
+  "crates/whitetext-core/src/cache/**",
+  "crates/whitetext-core/src/cache.rs",
+]
+harness = ["fuzz/src/compression_dictionary.rs", "fuzz/src/seeds_compression.rs"]
+
+[targets.compression_dictionary_encode]
+topic = "compression"
+sources = [
+  "crates/whitetext-compression/src/encode.rs",
+  "crates/whitetext-compression/src/decode.rs",
+  "crates/whitetext-compression/src/dictionary/coding.rs",
+  "crates/whitetext-compression/src/dictionary/mod.rs",
+]
+harness = ["fuzz/src/compression_encode.rs", "fuzz/src/compression_decode.rs", "fuzz/src/seeds_compression.rs"]
+
+[targets.compression_encode]
+topic = "compression"
+sources = [
+  "crates/whitetext-compression/src/encode.rs",
+  "crates/whitetext-compression/src/decode.rs",
+  "crates/whitetext-compression/src/coding.rs",
+]
+harness = ["fuzz/src/compression_encode.rs", "fuzz/src/compression_decode.rs", "fuzz/src/seeds_compression.rs"]
+
+[targets.compression_negotiation]
+topic = "compression"
+sources = [
+  "crates/whitetext-compression/src/negotiate.rs",
+  "crates/whitetext-compression/src/coding.rs",
+  "crates/whitetext-compression/src/dictionary/mod.rs",
+  "crates/whitetext-core/src/negotiation.rs",
+]
+harness = ["fuzz/src/compression_negotiation.rs", "fuzz/src/seeds_compression.rs"]
+
+[targets.mime_entity]
+topic = "mime"
+sources = [
+  "crates/whitetext-core/src/mime/content_id.rs",
+  "crates/whitetext-core/src/mime/encoding.rs",
+  "crates/whitetext-core/src/mime/entity.rs",
+  "crates/whitetext-core/src/mime/headers.rs",
+  "crates/whitetext-core/src/mime/message.rs",
+  "crates/whitetext-core/src/mime/mod.rs",
+  "crates/whitetext-core/src/media_type.rs",
+  "crates/whitetext-core/src/media_type/**",
+  "crates/whitetext-core/src/field.rs",
+]
+
+[targets.mime_encoding]
+topic = "mime"
+sources = [
+  "crates/whitetext-core/src/mime/base64.rs",
+  "crates/whitetext-core/src/mime/encoding.rs",
+  "crates/whitetext-core/src/mime/quoted_printable.rs",
+  "crates/whitetext-core/src/encoding.rs",
+]
+
+[targets.multipart_body]
+topic = "mime"
+sources = [
+  "crates/whitetext-core/src/multipart/**",
+  "crates/whitetext-core/src/boundary.rs",
+  "crates/whitetext-core/src/mime/headers.rs",
+]
+
+[targets.form_data]
+topic = "mime"
+sources = [
+  "crates/whitetext-core/src/form_data/**",
+  "crates/whitetext-core/src/multipart/**",
+  "crates/whitetext-core/src/boundary.rs",
+  "crates/whitetext-core/src/mime/**",
+  "crates/whitetext-core/src/content_disposition.rs",
+]
+harness = ["fuzz/src/form_data.rs", "fuzz/src/multipart_body.rs"]
+
+[targets.cbor]
+harness = ["fuzz/src/cbor.rs", "fuzz/src/seeds_data.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/cbor/**", "crates/whitetext-core/src/json/**", "crates/whitetext-core/src/encoding.rs", "crates/whitetext-core/src/date.rs", "crates/whitetext-core/src/uri.rs", "crates/whitetext-core/src/uri/**"]
+
+[targets.cbor_encoder]
+harness = ["fuzz/src/cbor.rs", "fuzz/src/seeds_data.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/cbor/**"]

@@ -5,7 +5,7 @@
 # PKI is mounted at /pki at run time. The Debian image, not the Alpine one:
 # mod_dav_fs keeps dead properties in a database of the default DBM driver
 # of APR, which the Alpine image does not have.
-FROM httpd:2.4@sha256:4824ff345b79cc64bcbde06c90f01437cd1bf3bb017d50b407080c873a3a95a5
+FROM httpd:2.4@sha256:9cf7522cf82993ba13c53f0a81ff3b4fff5ae2a7e50daaa95421fbf13f8ec82f
 COPY httpd.conf /usr/local/apache2/conf/whitetext-e2e.conf
 COPY e2e.txt /usr/local/apache2/whitetext-e2e/e2e.txt
 COPY e2e.txt /usr/local/apache2/whitetext-e2e/hints
@@ -15,4 +15,16 @@ RUN mkdir /usr/local/apache2/whitetext-e2e/dav /usr/local/apache2/whitetext-e2e-
         /usr/local/apache2/whitetext-e2e-dav-lock
 # The body of the header-field scenarios, served with their fields.
 COPY e2e.txt /usr/local/apache2/whitetext-e2e/fields
+# The texts of the compression scenarios.
+COPY compression /usr/local/apache2/whitetext-e2e/compression
+RUN for coding in dcb dcz; do \
+        base64 -d "/usr/local/apache2/whitetext-e2e/compression/v2.$coding.base64" \
+            > "/usr/local/apache2/whitetext-e2e/compression/v2.$coding" || exit 1; \
+    done
+# The authentication scenarios: `Basic` and `Digest` for the test user (no
+# secret).
+COPY htpasswd /usr/local/apache2/conf/whitetext-e2e.htpasswd
+COPY htdigest /usr/local/apache2/conf/whitetext-e2e.htdigest
+# The form scenarios: a handler for mod_lua.
+COPY forms.lua /usr/local/apache2/conf/whitetext-e2e-forms.lua
 CMD ["httpd-foreground", "-f", "/usr/local/apache2/conf/whitetext-e2e.conf"]

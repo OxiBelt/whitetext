@@ -21,7 +21,7 @@ use whitetext::{
     StatusCode, Uri,
 };
 
-use crate::H2C;
+use crate::transport;
 
 /// The routes of these scenarios start with it.
 pub(crate) const PREFIX: &str = "/caching/";
@@ -187,17 +187,16 @@ fn memento_answer(request: &RequestHead, path: &str) -> Response<Body> {
 
 /// Runs the client checks against the semantics server at `base`.
 pub(crate) async fn client(protocol: &str, base: &str) -> Result<(), Failure> {
-    let h2 = protocol == H2C;
     let checks = async {
         let results = [
-            ("immutable", immutable(h2, base).await),
-            ("stale-while-revalidate", stale(h2, base).await),
-            ("cache-status", cache_status(h2, base).await),
-            ("targeted", targeted(h2, base).await),
-            ("cache-groups", groups(h2, base).await),
-            ("head-freshening", head(h2, base).await),
-            ("live", live_content(h2, base).await),
-            ("memento", find_memento(h2, base).await),
+            ("immutable", immutable(protocol, base).await),
+            ("stale-while-revalidate", stale(protocol, base).await),
+            ("cache-status", cache_status(protocol, base).await),
+            ("targeted", targeted(protocol, base).await),
+            ("cache-groups", groups(protocol, base).await),
+            ("head-freshening", head(protocol, base).await),
+            ("live", live_content(protocol, base).await),
+            ("memento", find_memento(protocol, base).await),
         ];
         let mut failed = Vec::new();
         for (name, result) in results {
@@ -220,11 +219,8 @@ pub(crate) async fn client(protocol: &str, base: &str) -> Result<(), Failure> {
         .map_err(|_| format!("no result within {TIMEOUT:?}"))?
 }
 
-fn cached_client(h2: bool, cache: MemoryCache) -> Client {
-    Client::builder()
-        .http2_prior_knowledge(h2)
-        .cache(cache)
-        .build()
+fn cached_client(protocol: &str, cache: MemoryCache) -> Result<Client, Failure> {
+    Ok(transport::client(protocol)?.cache(cache).build())
 }
 
 /// `method base + path` with `fields`; the response head and body.
@@ -265,13 +261,13 @@ fn expect(what: &str, ok: bool) -> Result<(), Failure> {
 
 /// A reload (`max-age=0`) of a fresh immutable response comes from the
 /// cache; a force reload (`no-cache`) goes to the server (RFC 8246 §2).
-async fn immutable(h2: bool, base: &str) -> Result<(), Failure> {
+async fn immutable(protocol: &str, base: &str) -> Result<(), Failure> {
     let options = CacheOptions::private().immutable_over_http(true);
     let cache = MemoryCache::new(1 << 20)
         .with_options(options)
         .cache_status("e2e")
         .map_err(|error| format!("cache name: {error}"))?;
-    let client = cached_client(h2, cache);
+    let client = cached_client(protocol, cache)?;
     let path = "/caching/immutable";
     send(&client, Method::GET, base, path, &[]).await?;
     let (head, body) = send(
@@ -310,8 +306,8 @@ async fn immutable(h2: bool, base: &str) -> Result<(), Failure> {
 
 /// Within `stale-while-revalidate`, a stale response is served at once
 /// (RFC 5861 §3).
-async fn stale(h2: bool, base: &str) -> Result<(), Failure> {
-    let client = cached_client(h2, MemoryCache::new(1 << 20));
+async fn stale(protocol: &str, base: &str) -> Result<(), Failure> {
+    let client = cached_client(protocol, MemoryCache::new(1 << 20))?;
     let path = "/caching/swr";
     send(&client, Method::GET, base, path, &[]).await?;
     tokio::time::sleep(Duration::from_millis(1100)).await;
@@ -324,11 +320,11 @@ async fn stale(h2: bool, base: &str) -> Result<(), Failure> {
 
 /// The cache adds its `Cache-Status` member: `fwd=uri-miss` and `stored`
 /// first, then `hit` (RFC 9211).
-async fn cache_status(h2: bool, base: &str) -> Result<(), Failure> {
+async fn cache_status(protocol: &str, base: &str) -> Result<(), Failure> {
     let cache = MemoryCache::new(1 << 20)
         .cache_status("e2e")
         .map_err(|error| format!("cache name: {error}"))?;
-    let client = cached_client(h2, cache);
+    let client = cached_client(protocol, cache)?;
     let path = "/caching/groups/b";
     let member = |head: &ResponseHead| {
         head.headers
@@ -352,14 +348,14 @@ async fn cache_status(h2: bool, base: &str) -> Result<(), Failure> {
 
 /// `CDN-Cache-Control` rules a cache that targets it, which stores what
 /// `Cache-Control: no-store` forbids others (RFC 9213 §2).
-async fn targeted(h2: bool, base: &str) -> Result<(), Failure> {
+async fn targeted(protocol: &str, base: &str) -> Result<(), Failure> {
     let path = "/caching/targeted";
     let options = CacheOptions::private().targets([HeaderName::CDN_CACHE_CONTROL]);
-    let client = cached_client(h2, MemoryCache::new(1 << 20).with_options(options));
+    let client = cached_client(protocol, MemoryCache::new(1 << 20).with_options(options))?;
     send(&client, Method::GET, base, path, &[]).await?;
     let (head, _) = send(&client, Method::GET, base, path, &[]).await?;
     expect("targeted response not stored", from_cache(&head))?;
-    let client = cached_client(h2, MemoryCache::new(1 << 20));
+    let client = cached_client(protocol, MemoryCache::new(1 << 20))?;
     send(&client, Method::GET, base, path, &[]).await?;
     let (head, _) = send(&client, Method::GET, base, path, &[]).await?;
     expect("no-store response stored", !from_cache(&head))
@@ -367,8 +363,8 @@ async fn targeted(h2: bool, base: &str) -> Result<(), Failure> {
 
 /// A `POST` to one member of a group invalidates the others (RFC 9875
 /// §2).
-async fn groups(h2: bool, base: &str) -> Result<(), Failure> {
-    let client = cached_client(h2, MemoryCache::new(1 << 20));
+async fn groups(protocol: &str, base: &str) -> Result<(), Failure> {
+    let client = cached_client(protocol, MemoryCache::new(1 << 20))?;
     send(&client, Method::GET, base, "/caching/groups/a", &[]).await?;
     send(&client, Method::GET, base, "/caching/groups/b", &[]).await?;
     let (head, _) = send(&client, Method::GET, base, "/caching/groups/b", &[]).await?;
@@ -380,8 +376,8 @@ async fn groups(h2: bool, base: &str) -> Result<(), Failure> {
 
 /// A `200` to `HEAD` with the same length freshens the stored `GET`
 /// response (RFC 9111 §4.3.5).
-async fn head(h2: bool, base: &str) -> Result<(), Failure> {
-    let client = cached_client(h2, MemoryCache::new(1 << 20));
+async fn head(protocol: &str, base: &str) -> Result<(), Failure> {
+    let client = cached_client(protocol, MemoryCache::new(1 << 20))?;
     let path = "/caching/head";
     send(&client, Method::GET, base, path, &[]).await?;
     tokio::time::sleep(Duration::from_millis(1100)).await;
@@ -394,8 +390,8 @@ async fn head(h2: bool, base: &str) -> Result<(), Failure> {
 }
 
 /// Live content from position 0 comes as it is appended (RFC 8673 §2.2).
-async fn live_content(h2: bool, base: &str) -> Result<(), Failure> {
-    let client = Client::builder().http2_prior_knowledge(h2).build();
+async fn live_content(protocol: &str, base: &str) -> Result<(), Failure> {
+    let client = transport::client(protocol)?.build();
     let mut live = client
         .get_live(&format!("{base}/caching/live"), 0)
         .await
@@ -413,8 +409,8 @@ async fn live_content(h2: bool, base: &str) -> Result<(), Failure> {
 
 /// From the Original Resource through its TimeGate to the Memento closest
 /// to a datetime (RFC 7089 §4).
-async fn find_memento(h2: bool, base: &str) -> Result<(), Failure> {
-    let client = Client::builder().http2_prior_knowledge(h2).build();
+async fn find_memento(protocol: &str, base: &str) -> Result<(), Failure> {
+    let client = transport::client(protocol)?.build();
     let datetime =
         HttpDate::parse(b"Thu, 31 May 2007 20:35:00 GMT").map_err(|_| "date".to_owned())?;
     let found = client

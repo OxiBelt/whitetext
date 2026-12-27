@@ -26,6 +26,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "redirect",
     "extended-connect",
     "ws",
+    # HTTPS and wss (src/transport.rs).
+    "tls",
     # The WebDAV scenarios (src/webdav.rs).
     "webdav",
     # The header-field scenarios (src/fields.rs).
@@ -47,13 +49,40 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "cache-groups",
     "live-ranges",
     "memento",
+    # The authentication scenarios (src/auth.rs).
+    "basic",
+    "bearer",
+    "digest-auth",
+    "mutual",
+    "scram",
+    "rustcrypto",
     # The proxy and tunnel scenarios (src/proxy.rs).
     "bhttp",
     "cdn-loop",
+    "connect-tcp",
     "connect-udp",
     "forwarded",
     "proxy-status",
     "well-known",
+    # The cookie scenarios (src/cookies.rs).
+    "cookie",
+    # The compression scenarios (src/compression.rs).
+    "brotli",
+    "compression-dictionary",
+    "deflate",
+    "gzip",
+    "zstd",
+    # The form and multipart scenarios (src/forms.rs).
+    "form-data",
+    "multipart",
+    # The JSON and CBOR scenarios (src/data.rs).
+    "cbor",
+    "json",
+    # The Internet-Draft scenarios (src/drafts.rs).
+    "no-vary-search",
+    "pre-denied",
+    "resumable-upload",
+    "unencoded-digest",
 ] }
 tokio = { workspace = true, features = ["rt", "macros", "net", "time"] }
 

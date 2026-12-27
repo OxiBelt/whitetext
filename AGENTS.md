@@ -24,6 +24,8 @@ Current layout:
   and, by feature, the low-level crates as `whitetext::h1` and
   `whitetext::h2`.
 - `crates/whitetext-core/`: protocol-independent HTTP types.
+- `crates/whitetext-compression/`: HTTP content codings without I/O, over
+  the codecs of `titanium-press`.
 - `crates/whitetext-h1/`: HTTP/1.1 low-level connection layer.
 - `crates/whitetext-h2/`: HTTP/2 low-level connection layer (`h2`, `h2c`).
 - `crates/whitetext-security/`: sans-I/O HTTP security mechanisms

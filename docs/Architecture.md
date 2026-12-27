@@ -18,6 +18,7 @@ which layers are implemented.
 | Crate | Level | Contents | Published |
 |---|---|---|---|
 | `whitetext-core` | shared | Methods, status codes, versions, header fields, target URI components, request and response heads, field value syntax, dates, media types, entity tags (RFC 9110), URI references, resolution, normalization and percent-encoding (RFC 3986), data encodings (RFC 4648), and by feature authentication (`auth`), HTTP caching (`cache`), conditional requests (`conditional`), content negotiation (`negotiation`), range requests (`range`) and redirects (`redirect`); optional field syntaxes by feature ([Header fields](#header-fields)); `no_std` with `alloc` | yes |
+| `whitetext-compression` | shared | The HTTP content codings `gzip`, `deflate`, `br` and `zstd` over the codecs of `titanium-press`: decoding, encoding and the negotiation of a response's coding ([Content codings](#content-codings-whitetext-compression)); `no_std` with `alloc` | yes |
 | `whitetext-h1` | low | HTTP/1.1 message syntax, body framing, persistent connections, `Upgrade` (RFC 9112) | yes |
 | `whitetext-h2` | low | HTTP/2 framing, HPACK, streams, flow control, settings (RFC 9113, RFC 7541) | yes |
 | `whitetext-ws` | low | The WebSocket Protocol (RFC 6455): opening handshake over HTTP/1.1 and HTTP/2 (RFC 8441), framing, the connection state machine, `ws` and `wss` URIs with their well-known URIs (RFC 8307); `no_std` with `alloc` | yes |
@@ -37,7 +38,8 @@ depends on `whitetext-core` once it has items. No protocol crate depends on
 another, and the shared types do not depend on any protocol.
 Of the workspace crates, `whitetext-security` depends on `whitetext-core`
 only; it is re-exported as `whitetext::security` by the `security`
-feature. Dependencies
+feature. So does `whitetext-compression`, re-exported as
+`whitetext::compression` by the features of its codings. Dependencies
 are declared when the first item that uses them lands (Cargo warns about
 unused ones).
 
@@ -45,8 +47,8 @@ unused ones).
 
 | Protocol | Transport | How it is selected | Crate | Status |
 |---|---|---|---|---|
-| HTTP/1.1 | TCP or TLS | Default; ALPN `http/1.1` over TLS | `whitetext-h1` | Implemented over TCP; TLS planned |
-| HTTP/2 (`h2`) | TLS | ALPN `h2` | `whitetext-h2` | Planned |
+| HTTP/1.1 | TCP or TLS | Default; ALPN `http/1.1` over TLS | `whitetext-h1` | Implemented |
+| HTTP/2 (`h2`) | TLS | ALPN `h2` | `whitetext-h2` | Implemented |
 | HTTP/2 (`h2c`) | TCP | Prior knowledge of HTTP/2 support; HTTP/1.1 `Upgrade: h2c` | `whitetext-h2` | Implemented; the client uses prior knowledge only |
 | HTTP/3 | QUIC | ALPN `h3`, `Alt-Svc` / HTTPS records | `whitetext-h3` | Waits for the QUIC library |
 
@@ -100,8 +102,7 @@ does for `browntls-core`:
   to the callback of `Client::request_with_informational`.
 
 HTTP/1.1 is the first protocol of the high-level API; the server and the
-client also speak `h2c`, and HTTPS and `h2` come with the TLS
-integration.
+client also speak `h2c`, and both protocols over TLS (see [TLS](#tls)).
 
 ## HTTP/2 (`whitetext-h2`)
 
@@ -291,9 +292,9 @@ as RFC 9113 alone says.
 
 | Extension | Feature | Sans-I/O | Tokio | Status |
 |---|---|---|---|---|
-| Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done over `h2c` |
-| Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done over `h2c` |
-| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done over `h2c` and HTTP/1.1, without using alternatives |
+| Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
+| Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
+| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, without using alternatives |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | waits for `h2` | Sans-I/O done; unused over `h2c` |
 
 #### Extended CONNECT (RFC 8441)
@@ -442,9 +443,9 @@ authoritative for. `Client::alternatives` returns the fresh ones and
 `Client::network_changed` drops those without `persist`.
 
 A client may use an alternative only with reasonable assurance that it
-speaks for the origin, such as a TLS certificate (§2.1), so nothing in
-whitetext connects to alternatives before TLS exists. The `Alt-Used`
-request field (§5) has the syntax of `Authority`.
+speaks for the origin, such as a TLS certificate (§2.1). The client does not
+connect to alternatives yet. The `Alt-Used` request field (§5) has the
+syntax of `Authority`.
 
 #### The `ORIGIN` frame (RFC 8336)
 
@@ -472,8 +473,8 @@ a proxy. With the `origin-frame` feature of `whitetext-h2`:
 
 `origin::parse` and `origin::serialize` give the ASCII serialization of
 origins (RFC 6454 §6.2) that `ALTSVC` uses too. Using the Origin Set to
-choose connections (§2.4) needs certificates, so the `whitetext` client and
-server leave the feature off until `h2` over TLS exists.
+choose connections (§2.4) is optional, and the `whitetext` client does not:
+it sends a connection only the requests for its own origin, over TLS too.
 
 ### Upgrade from HTTP/1.1
 
@@ -502,6 +503,109 @@ A request with content is not upgraded: RFC 7540 would have its content
 read in HTTP/1.1 before the switch while stream 1 is reported without
 content, an inconsistency that a proxy could forward.
 
+## TLS
+
+The sans-I/O part of `https` is the decisions around a TLS library. They
+depend on none:
+
+- `whitetext_core::tls` (feature `tls`): `ApplicationProtocol` maps the
+  ALPN identifiers `h2` and `http/1.1` to the protocol of a connection. A
+  handshake without a selected protocol means HTTP/1.1, since HTTP/2 over
+  TLS needs ALPN (RFC 9113 §3.2), and any other selection is an error,
+  `h2c` included (§3.1). `ServerIdentity::of` gives the identity that a
+  client checks the certificate against (RFC 9110 §4.3.4): the domain name
+  or IP address of the URI's authority, without its port. A host that no
+  certificate can name is refused before a connection is made, and so is a
+  name that ends in a number, which a resolver could take for an IPv4
+  address;
+- `whitetext_h2::tls` (feature `tls`): `check` applies RFC 9113 §9.2 to the
+  negotiated TLS version and cipher suite. HTTP/2 needs TLS 1.2 or newer,
+  and in TLS 1.2 none of the 276 suites of Appendix A; the caller ends the
+  connection with `INADEQUATE_SECURITY` otherwise.
+
+The Tokio part is in `whitetext`, with
+[browntls](https://github.com/OxiBelt/browntls) (feature `tls`; `tls12` adds
+TLS 1.2, which a configuration must still enable). `whitetext::tls` holds the
+types above, the `browntls` that whitetext uses, so that applications build
+their configurations with the same version, and `TlsError`.
+
+In the server:
+
+- `server::Builder::tls` takes a browntls `ServerConfig`: the application
+  owns certificates, client authentication, versions and cipher suites. The
+  server works on a copy in which it sets what HTTP depends on: the ALPN list
+  (`h2` with HTTP/2 on, then `http/1.1`), no early data, since requests in it
+  can be replayed (RFC 8470), and client authentication during the handshake,
+  not after it (RFC 9113 §9.2.3).
+- The handshake runs in the connection's task under a time limit of its own
+  (`tls_handshake_timeout`, 10 seconds). ALPN alone then selects the
+  protocol: the HTTP/2 preface is not looked for, and `Upgrade: h2c` is
+  ignored. An `h2` connection with prohibited TLS parameters gets `GOAWAY`
+  with `INADEQUATE_SECURITY`.
+- `server::serve_tls_connection` serves a browntls stream whose handshake the
+  application ran, such as one that chose the certificate configuration by
+  server name, and refuses one with early data or an unfinished handshake.
+- An HTTP/1.1 request over TLS gets the scheme `https` (RFC 9112 §3.3), and
+  `TlsInfo::for_request` tells the service about the connection: protocol,
+  version, cipher suite, server name and client certificates. It is the only
+  proof of TLS, since a client can write any scheme in a request. An origin
+  server must refuse requests for hosts that the connection's certificate is
+  not valid for (RFC 9110 §7.4). The server does not know which hosts those
+  are, so a service whose TLS configuration depends on the server name
+  checks it itself: answering 421 unless `TlsInfo::is_for` tells that the
+  connection was made for the request's host is the strict way.
+- `Forwarded` elements say `proto=https`, and connections that switched
+  protocols go to `on_tls_upgrade`.
+
+In the client:
+
+- `client::Builder::tls` takes a browntls `ClientConfig`, which decides what
+  certificates are trusted; without one, `https` is refused. The client sets
+  the ALPN list and turns off early data and client authentication after the
+  handshake.
+- The certificate must be valid for the host of the request
+  (`ServerIdentity`), a name or an IP address. A host that no certificate can
+  name fails before anything is sent.
+- ALPN selects HTTP/2 or HTTP/1.1 (`https_http2` turns the offer of `h2` off).
+  A request takes the host's HTTP/2 connection, then an idle HTTP/1.1
+  connection, and otherwise waits for a new one. Requests that need a new
+  connection to a host at the same time share one attempt, since only its
+  handshake tells whether they can share the connection (RFC 9113 §9.1); if
+  the server selects HTTP/1.1, the first takes it and the others open their
+  own. The attempt runs in a task of its own, so that a request that gives up
+  does not end it for the others. Without a connect timeout, it ends with the
+  last request that waits.
+- `connect_timeout` covers the TCP connection and the handshake. An `h2`
+  connection with prohibited TLS parameters fails with
+  `TlsError::InadequateSecurity`.
+- Connections are not shared between origins, whatever their certificates
+  allow (RFC 9113 §9.1.1), and `http` and `https` never share one.
+- `TlsInfo::for_response` tells about the connection of a response.
+- With `redirect`, redirects between `http` and `https` are followed as any
+  change of origin; a `RedirectPolicy` can refuse the ones to `http`.
+- WebSocket connections (`wss`) and tunnels (`open_tunnel`, `connect_udp` and
+  `connect_tcp` for `https` URIs) open an HTTP/1.1 connection of their own,
+  which offers only `http/1.1` by ALPN. `https_extended_connect` makes them
+  extended `CONNECT` streams of the host's `h2` connection instead (RFC
+  8441); since a server tells whether it accepts them only after the
+  handshake, that is a setting, and nothing falls back to HTTP/1.1.
+  `http2_prior_knowledge` has no say over `https`.
+- A connection handed to such a protocol sends its closure alert only when
+  the protocol closes it cleanly. An aborted CONNECT-TCP tunnel, or one
+  dropped early, ends without the alert, as
+  draft-ietf-httpbis-connect-tcp-18 §3.5 asks, and the peer reads an error. The
+  alert may wait for a peer that does not read, so a clean close takes at most
+  five seconds.
+
+A TLS stream may hold records back until it is flushed, so the connection
+drivers flush after they write. Closing one writes a closure alert, which a
+peer that does not read would hold up, so closing has a time limit too. A
+response whose body failed ends without the alert, so that the client can
+tell that it is cut short, and a client that closes without one is still
+answered (RFC 9112 §9.8). The client sends the alert when it drops a
+connection, as far as the transport takes it at once, and reports a response
+that the close delimits as incomplete when the alert is missing.
+
 ## WebSocket (`whitetext-ws`)
 
 `whitetext-ws` holds the WebSocket Protocol (RFC 6455) without I/O, on the
@@ -513,7 +617,7 @@ IANA after RFC 6455 are accepted, and RFC 9110 replaces RFC 2616 for the
 HTTP semantics (a 426 response carries `Upgrade`, and `Upgrade` in an
 HTTP/1.0 request is ignored), RFC 8307 allows well-known URIs (RFC 8615)
 in `ws` and `wss`, and RFC 7936 only changes the IANA procedure of the
-subprotocol registry. `wss` needs TLS and waits for browntls. No extension
+subprotocol registry. `wss` runs over [TLS](#tls). No extension
 (§9) is negotiated: `permessage-deflate` (RFC 7692) is compression, which
 whitetext leaves out for now, and a server declines an offer of it by
 answering without `Sec-WebSocket-Extensions` (RFC 7692 §5).
@@ -613,31 +717,31 @@ Dropping every handle closes with 1000 once the queued commands are
 written, and gives the connection `CLOSE_TIMEOUT` to do so even if the
 peer stops reading.
 
-The transport is either the TCP connection after an HTTP/1.1 101
+The transport is either the TCP or TLS connection after an HTTP/1.1 101
 response, split into halves, or the request and response bodies of an
-`h2c` extended `CONNECT` stream (RFC 8441), where finishing the outgoing
+HTTP/2 extended `CONNECT` stream (RFC 8441), where finishing the outgoing
 body (`END_STREAM`) takes the place of closing TCP. The output goes into
 that body in pieces of at most 16 KiB, copied only once the body has
 room.
 
 - The client (`Client::websocket`, `Client::websocket_with`) maps `ws` to
-  `http` and refuses `wss` until TLS. `Client::websocket` parses `ws` and
+  `http` and `wss` to `https`. `Client::websocket` parses `ws` and
   `wss` URIs with `whitetext_ws::uri` and fails on an invalid one, such as
   one with a fragment (§4.1 step 1). Over HTTP/1.1 the handshake opens a
   connection of its own, never pooled, and checks the 101 response
-  before the frames flow; with HTTP/2 prior knowledge it sends the
-  extended `CONNECT` on the host's shared connection. Over HTTP/1.1 the
-  client resolves the host itself and holds a lock per IP address and
-  port from before the TCP connection until the handshake succeeded or
-  failed, so at most one of its WebSocket connections to an address is
-  CONNECTING at a time, whatever host name each used (§4.1 step 2); the
-  lock is forgotten once nobody holds or waits for it. Keys and masks
-  come from the operating system through `getrandom`, as RFC 6455 asks
-  for a strong source of entropy (§10.3): masks are drawn 64 at a time,
-  and a key or first batch of masks that cannot be drawn fails the
+  before the frames flow; with HTTP/2 prior knowledge, or for
+  `wss` with `https_extended_connect`, it sends the extended `CONNECT` on the
+  host's shared connection. Over HTTP/1.1 the client resolves the host itself
+  and holds a lock per IP address and port from before the TCP connection until
+  the handshake succeeded or failed, so at most one of its WebSocket
+  connections to an address is CONNECTING at a time, whatever host name each
+  used (§4.1 step 2); the lock is forgotten once nobody holds or waits for it.
+  Keys and masks come from the operating system through `getrandom`, as RFC
+  6455 asks for a strong source of entropy (§10.3): masks are drawn 64 at a
+  time, and a key or first batch of masks that cannot be drawn fails the
   handshake before the request is sent. Should a later batch fail, the
-  connection goes on with masks from SipHash keyed with the standard
-  library's `RandomState` rather than stop mid-connection.
+  connection goes on with masks from SipHash keyed with the standard library's
+  `RandomState` rather than stop mid-connection.
 - The server's service reads the handshake with `Accept::read`, which
   answers an invalid one with 400 or 426, and answers with the response of
   `Accept::accept`. Over HTTP/1.1 that response's body carries a one-shot
@@ -670,7 +774,6 @@ on them.
 | `client-hints` | `client_hints` | HTTP Client Hints (RFC 8942): the `Accept-CH` field; enables `sf` | Done; the per-origin opt-in store of the client needs secure transports and waits for TLS |
 | `deprecation` | `deprecation` | The `Deprecation` field (RFC 9745): a Structured Field Date, compared with a `Sunset` date; enables `sf` | Done |
 | `sunset` | `sunset` | The `Sunset` field (RFC 8594): an HTTP-date in any of its formats, written as an IMF-fixdate, compared with the current time and a `Deprecation` date | Done |
-| `json` | `json` | JSON (RFC 8259) for problem details and link sets: strict parsing with the I-JSON rules (RFC 7493) and a nesting limit, numbers kept as text, compact serialization | Done |
 | `problem-details` | `problem_details` | Problem Details for HTTP APIs (RFC 9457, which obsoletes RFC 7807): `application/problem+json`, members of the wrong type ignored, extensions kept; enables `json` | Done; the XML format is not supported |
 | `linkset` | `linkset` | Link sets (RFC 9264): `application/linkset` and `application/linkset+json`, converted to and from `Link`s; enables `link` and `json` | Done |
 | `api-catalog` | `api_catalog` | API catalogs (RFC 9727): the `/.well-known/api-catalog` path, the profile, catalog documents and `api-catalog` links; enables `linkset` | Done; serving the well-known URI is meant for HTTPS and waits for TLS |
@@ -700,6 +803,7 @@ the `whitetext` crate passes through and extends with the Tokio side.
 | `capsule` | `capsule` | The Capsule Protocol (RFC 9297): variable-length integers (RFC 9000 §16), capsules, a streaming `Decoder` that buffers one capsule up to a maximum value length and skips longer ones without buffering them (§3.5), truncation at the end of the data stream (§3.3), the `DATAGRAM` capsule, `Capsule-Protocol` (§3.4) and the content fields and statuses that a message using the protocol must not have (§3.2); HTTP/3 datagrams wait for HTTP/3; needs `sf`. Tokio (with `h1`): `capsule::Tunnel` carries capsules over an HTTP/1.1 connection after 101 or the bodies of an `h2c` extended `CONNECT` stream (`extended-connect`), with `send`, `send_datagram`, `finish` (TCP write shutdown or `END_STREAM`), cancel-safe `recv` and `split`; `capsule::Accept` reads the carrier of a request for an upgrade token (`GET` with `Connection: upgrade` and the token in `Upgrade`, or `:protocol`), refuses others with 400 and answers with 101 or 200 and `Capsule-Protocol: ?1`; `Client::open_tunnel` sends such a request and sends no capsule before the response (RFC 9298 as updated by RFC 9484 and RFC 9931); refusals fail with `ErrorKind::TunnelRefused`, malformed streams and responses with `ErrorKind::Capsule`. The WebSocket and capsule tunnels share the crate-private `tunnel` transport and the server's `Upgraded::deliver` | Done |
 | `connect-udp` | `connect_udp` | Proxying UDP in HTTP (RFC 9298): the `connect-udp` upgrade token (`Protocol::CONNECT_UDP`), URI templates of UDP proxies checked against every rule of §2 (level 3 or lower, absolute, variables only in the path and query, no `+`, `#`, `.`, `/` or `;` operators, ASCII 0x21-0x7E), the default `/.well-known/masque/udp/{target_host}/{target_port}/` template, expansion for a target (IPv6 colons percent-encoded) and matching of a request's path and query that finds the target (names, IPv4 and IPv6 addresses without zone identifiers, ports 1-65535), the HTTP/1.1 and HTTP/2 request rules (§3.2, §3.4) and responses (§3.3, §3.5), UDP payloads in HTTP Datagrams with Context ID 0 and their 65,527-byte bound (§5); needs `capsule` and `uri-template`. Tokio (with `h1`; the facade feature enables `proxy-status`): `connect_udp::UdpTunnel` sends and receives UDP payloads, drops other capsule types and contexts, and fails on payloads over the bound, which aborts the stream; `Client::connect_udp` expands the template and opens the tunnel over HTTP/1.1 or `h2c` with no datagram before the response; `server::UdpProxy` serves matching requests (400 for malformed ones, 404 outside the template), resolves names before answering (10-second limit), filters destinations as IPv4 when IPv4-mapped (unspecified, broadcast and multicast always refused; `allow` for the rest, by default refusing loopback and link-local), relays each direction on its own over a connected UDP socket, closes the stream when the socket fails or after an optional idle timeout of at least two minutes, closes HTTP/1.1 connections after refusals, and reports `dns_error`, `dns_timeout`, `destination_ip_prohibited` and `destination_ip_unroutable` in `Proxy-Status`; the don't-fragment bit is left to the operating system | Done |
 | `connect-ip` | `connect_ip` | Proxying IP in HTTP (RFC 9484): the `connect-ip` upgrade token (`Protocol::CONNECT_IP`), URI templates with optional `target` and `ipproto` (the same §3 rules as `connect-udp`, shared in a crate-private `masque` module with the HTTP/1.1 and HTTP/2 request and response rules), the default `/.well-known/masque/ip/{target}/{ipproto}/` template, request `Scope`s (`*`, names, IP addresses and prefixes with zero host bits, protocol numbers; `*` accepted encoded or literal) and whether a packet's peer and protocol fall in one (ICMP always), `ADDRESS_ASSIGN`, `ADDRESS_REQUEST` and `ROUTE_ADVERTISEMENT` capsules with their checks (non-empty requests, nonzero Request IDs, ordered non-overlapping ranges; the optional protocol-0 overlap check is not made), IPv4 and IPv6 headers with the IPv6 extension header chain walked to the upper layer (§4.8), hop limit decrement with the IPv4 checksum update (§7.2), IP packets in HTTP Datagrams; needs `capsule` and `uri-template`. IP proxying must run over TLS or QUIC (§4), so the Tokio client and server wait for the TLS integration | Done (sans-I/O) |
+| `connect-tcp` | `connect_tcp` | Template-driven TCP proxying (CONNECT-TCP, draft-ietf-httpbis-connect-tcp-18): the `connect-tcp` upgrade token (`Protocol::CONNECT_TCP`) and the `connect-tcp-12` token of interoperability tests (§8.1.1, `Token`), URI templates of TCP proxies under the rules of UDP proxying (shared with `connect_udp` in the crate-private `masque` module, with `Target`), the registered default `/.well-known/masque/tcp/{target_host}/{target_port}/` template (§5.2), the HTTP/1.1 and HTTP/2 request rules (§3.2, §3.3) and responses, the `DATA` and `FINAL_DATA` capsules (§3.1) with a `Decoder` that hands TCP payload on without buffering it and tells a clean end from a truncated, unfinished or invalid stream (§3.5, §3.5.1) and an `Encoder` that refuses payload after `FINAL_DATA`, `Cache-Control: no-store` on heuristically cacheable HTTP/1.1 refusals (§3.4.3), and the 426 or 501 refusal of a classic `CONNECT` with the client's check for it (§5.2); needs `capsule` and `uri-template`. Tokio (with `h1`; the facade feature enables `proxy-status`): `connect_tcp::TcpTunnel` sends payload in `DATA` capsules (16 KiB each), `FINAL_DATA` on `finish`, receives payload as it arrives without buffering whole capsules, drops capsules of other types unread, and closes the data stream cleanly only once `FINAL_DATA` went both ways; dropping or aborting it before that resets the HTTP/1.1 connection (a TCP RST through a zero linger) or the HTTP/2 stream (`CONNECT_ERROR`, which the HTTP/2 drivers now use for a body that fails that way); `TcpTunnel::relay` joins it to a TCP connection, a FIN becoming `FINAL_DATA` and back and an RST or an invalid stream resetting the other side; `Client::connect_tcp` (and `connect_tcp_with` for the `connect-tcp-12` token) expands the template and opens the tunnel over HTTP/1.1 or `h2c` with no payload before the response; `server::TcpProxy` serves matching requests with either token (400 for malformed ones with `http_request_error`, 404 without `Proxy-Status` outside the template), sends 100 (Continue), resolves names (10-second limit), filters destinations as `UdpProxy` does, races up to eight addresses 250 ms apart with IPv6 and IPv4 in turn under a connect timeout (30 s by default), answers 403 with `destination_ip_prohibited` and the recommended status of other failures with `Proxy-Status`, adds a member to success responses, keeps HTTP/1.1 refusals out of caches and closes their connections, and relays with an optional idle timeout that counts as an abrupt closure | Done |
 | `bhttp` | `bhttp` | Binary Representation of HTTP Messages (RFC 9292, `message/bhttp`): requests and responses (with interim responses) as control data, header fields, content and trailer fields, encoded with known lengths or indeterminate lengths (§3.1, §3.2); decoding is strict and refuses field names that are not lowercase tokens, values with surrounding whitespace or forbidden bytes, pseudo-fields other than a request's `:protocol` (RFC 8441), invalid control data (CONNECT targets, missing scheme or path, `:protocol` outside an extended CONNECT with an authority), non-zero padding and truncation other than of empty content and trailer sections (§3.8); encoding refuses the same control data and values with surrounding whitespace; connection-specific fields are kept when decoding and left out when encoding (§3.6); each field line stays its own line; `remove_connection_fields`, and `prepare_forwarding` for decoded requests (authority from `Host`; several `Host` fields or one that differs from the authority fail) and responses to a method, which checks `Content-Length` against the content and leaves one value (kept without content for `HEAD` and 304; a 204 has neither content nor `Content-Length`) and removes it when trailer fields follow. Tokio: `bhttp::read_request` and `read_response` read a message with its body and trailers (a request without a scheme gets `http`), `into_request` and `into_response` turn decoded messages into ones to send (trailers in a chunked body, interim responses for `server::Informational`), and `Client::send_binary` (with `h1`) sends a binary request and returns the response with up to 32 interim responses; invalid messages fail with `ErrorKind::BinaryMessage` | Done |
 
 
@@ -717,9 +821,137 @@ separately; the 102 (Processing) status it defined was removed by RFC
 | `webdav` bodies | `PropFind`, `PropPatch` (in document order), `MultiStatus` / `Response` / `PropStat`, `LockInfo`, `ActiveLock` / `LockDiscovery`, `SupportedLock`, `Condition` (`DAV:error`, RFC 4918 §16 and RFC 5842 names), `Bind` / `UNBIND` / `DAV:resource-id` / `DAV:parent-set`, and the values `Depth`, `Timeout` and `Overwrite`; unknown elements are ignored (RFC 4918 §17) | Done |
 | `webdav` header fields | `IfHeader` (tagged and untagged lists, evaluated through an `IfResolver` that answers for entity tags and state tokens, and the tokens it submits), `DAV` compliance classes, `Destination` and `Lock-Token`, with `SimpleRef` (RFC 4918 §8.3) checked against the URI characters of RFC 3986 and without dot segments; `IfHeader` builds and writes values too and keeps each resource tag once | Done |
 | `webdav::LockTable` | The write locks of a server, by root path: conflicts (exclusive and shared, depth 0 and infinity), refresh, unlock, expiry on a caller's clock, `covering` for `DAV:lockdiscovery` and `If`, `check_write` for the tokens a `Content`, `Create` or `Remove` write must submit (one token for each locked resource, including the parent collection's membership), lock creators and per-principal counts, a lock count limit, and `urn_uuid` tokens from caller-supplied random bytes | Done |
+| `webdav::report` | The `REPORT` method of the WebDAV extensions (RFC 3253 §3.6): the request body's root names the report; `SupportedReportSet` (`DAV:supported-report-set`), the `DAV:supported-report` precondition, and the `DAV:expand-property` report (§3.8) with `ExpandProperty::expand`, which replaces each `DAV:href` of a property value by the response of the resource it names through a caller's `PropertySource`, bounded by a budget of resources and properties read, since values can refer to each other in cycles. In the base `webdav` feature, since access control, CalDAV, CardDAV and collection synchronization report without versioning | Done |
 | `webdav::Resource` | The common live properties of a resource (collection, length, type, entity tag, dates, display name) read from a `PROPFIND` answer | Done |
 | `whitetext::webdav::DavClient` (Tokio) | The WebDAV and binding methods on `Client`, with `If` conditions, `DAV:error` conditions and 207 answers reported as errors, XML limits and a response body size limit | Done |
-| `whitetext::webdav::FileSystem` (Tokio) | A class 1 and 2 WebDAV `Service` over a directory: `GET`, `HEAD`, `PUT` (written to a temporary file and renamed), `DELETE`, `MKCOL`, `COPY`, `MOVE`, `PROPFIND` (depth 0 and 1), `PROPPATCH` with dead properties kept in memory, `If` entity tags and lock tokens; `LOCK` (new, refresh, unmapped paths) and `UNLOCK` on a `LockTable` in memory, with 423 and `DAV:lock-token-submitted` for writes without the tokens, `DAV:lockdiscovery` and `DAV:supportedlock`, lock count and timeout limits; paths are decoded once and checked segment by segment, symbolic links below the root and names Windows cannot hold (device names, on Windows) are refused, and request, upload, listing and property sizes are bounded | Done |
+| `whitetext::webdav::FileSystem` (Tokio) | A class 1 and 2 WebDAV `Service` over a directory: `GET`, `HEAD`, `PUT` (written to a file of a hidden staging directory at the root, or next to the target on another file system, and renamed), `DELETE`, `MKCOL`, `COPY`, `MOVE`, `PROPFIND` (depth 0 and 1), `PROPPATCH` with dead properties kept in memory, `If` entity tags and lock tokens; `LOCK` (new, refresh, unmapped paths) and `UNLOCK` on a `LockTable` in memory, with 423 and `DAV:lock-token-submitted` for writes without the tokens, `DAV:lockdiscovery` and `DAV:supportedlock`, lock count and timeout limits; paths are decoded once and checked segment by segment, symbolic links below the root and names Windows cannot hold (device names, on Windows) are refused, and request, upload, listing (`with_max_members`, `with_max_propfind_bytes`) and property sizes are bounded | Done |
+| `webdav_sync` (feature `webdav-sync`) | Collection synchronization (RFC 6578): the `DAV:sync-collection` report body (`SyncCollection`: token, `SyncLevel`, `DAV:limit`, properties; a missing level left for the `Depth` fallback of Appendix A), `SyncResponse` (`DAV:multistatus` with `DAV:sync-token`, truncation by a 507 response), the property and condition names, and `SyncLog`: the latest change of each member path by revision, per-collection tokens, `since` for level 1 and infinite with limits and paging, removed collections' members left out, tokens refused once their changes are forgotten or their collection was removed | Done (sans-I/O) |
+| `icalendar` (feature `icalendar`) | The iCalendar format (RFC 5545) that CalDAV stores: `Component` trees of `Property`s parsed from content lines (unfolding also inside UTF-8 sequences and after bare LF, RFC 6868 parameter escapes, `BEGIN`/`END` matched without recursion, line, depth and parameter `Limits`) and written with CRLF and 75-octet folding; values read on demand: `Date`, `Time`, `LocalDateTime`, `DateTime` (floating, UTC, `TZID`), `Duration` (nominal days, exact seconds), `Period`, `UtcOffset`, `TEXT` escapes and lists. The content line layer is crate-private and shared with `vcard`. `recur`: `RRULE` values (`Recur`, strict §3.3.10 grammar but one trailing `;` accepted, RFC 7529 parts refused) expanded on the wall clock of `DTSTART` (`Occurrences`: every `BYxxx` expand/limit rule, `BYSETPOS`, `WKST`, ISO weeks, invalid dates skipped, `DTSTART` counted first, inclusive `UNTIL`, lower and upper bounds, periods past them not built, `BYSECOND=60` generating nothing, `YEARLY` with `BYWEEKNO` by calendar year, a `Budget` of instances and steps, year 9999 as the end). `tz`: `VTIMEZONE` observances (`TimeZone`: a `TZID` of at most 1024 bytes, at most 256 observances, one `RRULE` each, `DAILY` or slower with one `BYHOUR`, `BYMINUTE` and `BYSECOND` value at most, 4096 `DTSTART`, `RDATE` and `COUNT` onsets expanded within 200 000 steps when read; other rule onsets computed by calendar year as lookups need them, each year once per conversion or expansion, at most 64 per observance and year, within a step budget, runs of computed years passed with one query so that the time spent follows the steps, a conversion that runs out failing rather than answering from part of the onsets) with gaps read with the offset before them and repeated times as the first (§3.3.5); `Timezones` resolves UTC, `TZID` and floating values (a default zone or UTC; a `TZID` shared by the values of a property and the instances of a set, looked up once for them), failing with a `TzError` (unknown `TZID`, budget run out, year out of range). `instances`: the instances of a master and its overrides that touch a UTC range, edges included, for the caller's RFC 4791 §9.9 test (`Instance::overlaps` for `VEVENT`) (`expand_instances`): `RDATE` dates and periods, `EXDATE`, `RECURRENCE-ID` matched by instant or date, `RANGE=THISANDFUTURE` moves, default and nominal durations, whether an end was explicit (for the strict `DTEND` test of RFC 4791 §9.9), one step budget for all rules and the time zone work, a truncation flag | Done (sans-I/O) |
+| `caldav` (feature `caldav`) | CalDAV (RFC 4791), its protocol elements: the `CALDAV:` names (`CALENDAR` resource type, the reports, `read-free-busy`), `Method::MKCALENDAR` (not safe, idempotent, as the IANA registry has it), the properties with typed values (`SupportedCalendarComponentSet`, `SupportedCalendarData` with iCalendar 2.0 by default, `SupportedCollationSet`, the home set, UTC date-time limits, positive integer limits), the preconditions and postconditions (`SupportedFilter` carries the unsupported filter elements), `MkCalendar` / `MkCalendarResponse`, `CalendarQuery` (properties through `PropFind`, `CALDAV:timezone` kept as text and read into a `TimeZone` on demand), `CalendarMultiget`, `FreeBusyQuery`, `CalendarDataRequest` (`comp` trees, `expand` or `limit-recurrence-set`, `limit-freebusy-set`) and `CalendarData` of responses; `Filter` trees (`CompFilter`, `PropFilter`, `ParamFilter`, UTC `TimeRange`, `TextMatch`, `Collation`) with invalid filters reported apart from malformed XML (`InvalidFilter`, the `valid-filter` precondition): top level not `VCALENDAR`, RFC 5545 components nested as it does not nest them, time ranges not in UTC, with neither end, not ending after they start or on timeless components and properties, at most 16 levels; `validate_object` checks a calendar object resource against §4.1 (one component type, one `UID`, one master, distinct `RECURRENCE-ID`s, no `METHOD`, a `VTIMEZONE` for each `TZID`, `TZID`s of at most 1024 bytes) and the supported component set. On calendar data: `Filter::matches` (§9.7; time ranges of §9.9 on every instance of a recurrence set grouped by `UID`, overrides and `THISANDFUTURE` included, the `VEVENT`, `VTODO`, `VJOURNAL` and `VFREEBUSY` tables, `VALARM` triggers of every instance of the parent with `REPEAT` in constant time, property time ranges with the effective `DTEND`/`DUE`, text matches on unescaped `TEXT` values and list items in linear time, `i;ascii-casemap` and `i;octet`, `Filter::unsupported_collation` for `supported-collation`, unreadable times not matching), `CalendarDataRequest::shape` (`comp` selection and `novalue`, `expand` into one UTC component per instance without `VTIMEZONE`, `limit-recurrence-set` keeping the overrides whose current or original time impacts the range, `limit-freebusy-set`) and `FreeBusy` (§7.10: busy types from `TRANSP` and `STATUS`, stored `FREEBUSY` periods by `FBTYPE`, clipped and coalesced, at most 100 000 kept by default); floating times in a caller-given zone; time ranges without an end tested, for the sets whose rules have no end and their alarms, over consecutive growing windows expanded once each that stop when every component has a passing instance or all its instances (other sets expanded once), one expansion of a set shared by its alarms; an `EvalBudget` of steps, instances and output bytes, `EvalBudget::for_report` for a report (`PER_OBJECT` per object up to `REPORT_MAX`, 200 million steps) of which each object takes a share capped at `EvalBudget::DEFAULT` (one million steps, about 0.03 s) with `take`/`restore`, charging the bytes read and compared and the expanded output written, failing with `EvalError::Exhausted` rather than answering from part of the data | Done (sans-I/O) |
+| `caldav_scheduling` (feature `caldav-scheduling`) | Scheduling extensions to CalDAV (RFC 6638), without I/O: the `CALDAV:` names (`schedule-inbox` and `schedule-outbox` resource types, the eight scheduling privileges as names only, without ACL machinery, the `calendar-auto-schedule` class), the principal and collection properties (Inbox and Outbox URLs, `calendar-user-address-set` as hrefs, `CalendarUserType`, `ScheduleCalendarTransp` opaque by default, `schedule-default-calendar-URL`, `schedule-tag`), the preconditions of §3.2.4, §4.3.1 and §5.2, the `Schedule-Reply`, `Schedule-Tag` and `If-Schedule-Tag-Match` fields (`ScheduleTag` with `etagc` characters, a tag list read leniently, `check_if_schedule_tag_match` answering 400 or 412, `merge_attendee_changes` for §3.2.10.1), the `SCHEDULE-AGENT`, `SCHEDULE-FORCE-SEND` and `SCHEDULE-STATUS` parameters and `ItipStatus` codes, `classify` (organizer or attendee copy by the owner's addresses, `mailto:` compared without regard to case; same organizer and agent in all components, same agent for each attendee, no instance named twice; charged to an `EvalBudget`). `Scheduler` computes implicit scheduling for one owner: `put`/`delete` follow the PUT table of §3.2.3.1 and the `SCHEDULE-AGENT` tables of §3.2.1 and §3.2.2 (attendee views per §3.2.6 with `EXDATE`s for the overrides that do not list them, recipients grouped by view, `CANCEL`s of instances when only instances go, up to `Limits::max_instances_per_change`, `PARTSTAT` reset on a §3.2.8 reschedule with times compared by instant and rules as written, `SEQUENCE` raised per RFC 5546 §2.1.4 and on `CANCEL` and never below the stored one (a new override's never below the old master's, a master that cancels overrides never below theirs), `SCHEDULE-STATUS` per `Delivery` (a client's dropped) from a caller's `Resolver`, the revision held by an attendee not sent a `REQUEST` kept in the server-owned `X-WHITETEXT-SENT-SEQUENCE` parameter that orders their replies (none for one sent a `REQUEST`, delivered or not, or whose last delivery failed, so their replies to older times are ignored), a `REQUEST` rather than a `CANCEL` of instances for an attendee whose last delivery failed and while an override has `RANGE=THISANDFUTURE`, 3.7 for users not on the server since there is no iMIP, 2.3 for an unknown `SCHEDULE-FORCE-SEND`, organizer-set `PARTSTAT`s refused; attendee `REPLY`s for `PARTSTAT` changes (and the overrides whose status differs from a changed master's), added `EXDATE`s of instances, overrides removed by the client (the master's status replied for the instance and the override stored back, or the instance declined without a master) and removal unless `Schedule-Reply: F`, `ORGANIZER` changes (whatever the `SCHEDULE-AGENT`), new overrides of no instance, `RANGE`s added and `EXDATE`s over a `RANGE` override and too many distinct added `EXDATE`s refused, the stored `SEQUENCE`, `DTSTAMP` and `RANGE` kept over the client's, so a `PUT` gets no strong `ETag`; `attendee_change_allowed` for §3.2.2.1), `deliver` processes `REQUEST`, `CANCEL` and `REPLY` into the owner's copy (§4; ordered by `SEQUENCE` and `DTSTAMP` per RFC 5546 §2.1.5; alarms, `TRANSP` and an unrescheduled `PARTSTAT` kept; a `CANCEL` of instances raising the copy's `SEQUENCE` to its own; overrides made from the master only for replies naming its instances and `SERVER` attendees; a reply's component for other times than the copy's instance ignored; replies forwarded to the other attendees without a new schedule tag; another organizer's message, and a `REQUEST` or `CANCEL` from the owner as organizer, refused; only the server's own messages delivered); `FreeBusyRequest` validates a busy time `POST` (RFC 5546 §3.3.2) and answers it once per recipient address with `caldav::FreeBusy` over opaque calendars, in a `ScheduleResponse` read and written. No recursion; instances are components and `EXDATE` and `RDATE` values keyed in every copy by what names them as RFC 5545 §3.8.4.4 has it (a small copied key: a `DATE` by day, a floating time by reading, UTC and `TZID` times by instant, read once in the object's zones, a date-time `RECURRENCE-ID` of a master starting on a date by its day as expansions match it; a time in an unknown zone by its reading, apart), whatever form each is written in (in a new scheduling object or a message, a `RECURRENCE-ID` floating where the master's `DTSTART` is fixed or the reverse refused, so that keys agree with expansions; stored and non-scheduling objects not refused; each `VTIMEZONE` read on its own and charged the memory of its zone), so a reply, decline, override, `CANCEL` or kept stamp in UTC reaches an instance in a zone, copies converge and the server's overrides take the master's form, `THISANDFUTURE` not followed (an attendee does not add or remove one), and a master is expanded only to check that values name its instances, around each value (values within a day share an expansion, `RDATE`s read once; budget exhaustion is 507), and for busy time; `Limits` of 1000 attendees per component, 1000 components and 100 instances per change, indexes, comparisons, `EXDATE` and `RDATE` values (read once for all attendees), expansions, property walks and each message component, override and copy charged to an `EvalBudget` before they are made, with what it takes in memory (overheads per component, property and parameter besides the text; keys and texts held only to compare given back once compared); objects near the limits need about 10 000 000 steps and 128 MiB of output rather than `EvalBudget::DEFAULT` | Done (sans-I/O) |
+| `vcard` (feature `vcard`) | The vCard format, 4.0 (RFC 6350) and 3.0 (RFC 2426), that CardDAV stores: `VCard`s of `Property`s with their groups (`item1.EMAIL`), parsed with the content line layer of `icalendar` (unfolding, RFC 6868 parameter escapes in vCard 4.0 only, line and parameter `Limits`, no recursion), exactly one `VERSION` without a group each, written with CRLF and 75-octet folding (line breaks of values escaped as `\n`, other control characters left out, vCard 3.0 parameter values without RFC 6868 escapes); text escapes, lists, compound values (`N`, `ADR`) and `TYPE` lists read on demand; `Property::is_named` matches names with or without a group as CardDAV does. vCards do not nest: a `BEGIN:VCARD` inside one (vCard 2.1 agents) is refused, the vCard 3.0 `AGENT` text value is kept as text; only versions 3.0 and 4.0 are interpreted: another `VERSION`, such as 2.1, parses where its lines follow the vCard 3.0 syntax, its values kept as written, and `carddav::validate_object` refuses it | Done (sans-I/O) |
+| `carddav` (feature `carddav`) | CardDAV (RFC 6352), its protocol elements: the `CARDDAV:` names (`ADDRESSBOOK` resource type, the reports, the `addressbook` compliance class), the properties with typed values (`SupportedAddressData` with vCard 3.0 by default, `SupportedCollationSet`, the home set, the principal address, the size limit), the preconditions and postconditions (`SupportedFilter` carries the unsupported filter elements), `AddressbookQuery` (properties through `PropFind`, `CARDDAV:limit`), `AddressbookMultiget`, `AddressDataRequest` (`allprop` or `prop`s with `novalue`, shaping a vCard into the answer with the ungrouped `VERSION` always kept, no conversion between versions) and `AddressData` of responses; `Filter`s (`anyof`/`allof` at filter and property level, `PropFilter`, `ParamFilter`, `TextMatch` with the four match types, `Collation`: `i;octet`, `i;ascii-casemap` and `i;unicode-casemap` as case folding without NFKD, `ẞ` folded like `ß`) evaluated against a `VCard` per property occurrence (a parameter of one occurrence tested as a whole, `negate-condition` negating the whole test), at most 64 tests and text matches of at most 1024 bytes per parsed filter (403 `supported-filter` beyond), in time linear in the tests times the vCard (texts folded once, `PreparedFilter` across vCards, values unescaped and folded once per vCard, only the parameters that tests name folded, linear searches), invalid filters reported apart from malformed XML (`InvalidFilter`); `validate_object` checks a stored address object resource (size, media type and version, exactly one vCard, one `UID`, an `FN`). The extended `MKCOL` that creates address books is the `webdav-mkcol` work | Done (sans-I/O) |
+| `whitetext::webdav::DavClient` extensions (Tokio) | `current_user_principal` (RFC 5397) and, by feature: `sync_collection` (`webdav-sync`, RFC 6578: `Depth: 0`, a level required, truncation and token refusal reported); `mkcalendar`, `calendar_query`, `calendar_multiget` (no `Depth`), `free_busy_query`, `calendar_home_set` and `GET`/`PUT`/`DELETE` of calendar object resources with `If-None-Match: *` or `If-Match` and the `ETag` (`caldav`, RFC 4791; `caldav::ObjectCondition`, `CalendarObject`, `Stored`); `Schedule-Tag` and `If-Schedule-Tag-Match`, the Outbox and Inbox URLs and busy time requests to an Outbox, checked with `FreeBusyRequest` before they are sent (`caldav-scheduling`, RFC 6638); `addressbook_query`, `addressbook_multiget` (`Depth: 0`) and `addressbook_home_set` (`carddav`, RFC 6352). Bodies built and read by the sans-I/O modules, `REPORT` through `Method::from_bytes`, response bodies within the client's size and XML limits, calendar data within the default iCalendar limits. No extended `MKCOL` for address books (`webdav-mkcol`), no `Schedule-Reply`, no `GET`/`PUT` helpers for vCards | Done |
+| `whitetext::webdav::FileSystem` extensions (Tokio) | Opt-in builder methods, a plain WebDAV server otherwise: `with_sync` (`webdav-sync`, RFC 6578): `DAV:sync-collection` on every collection (levels 1 and infinite, the `Depth` fallback of Appendix A, `DAV:limit` paging, a synchronization from a token truncated past the report result and byte limits, one from scratch refused with 507, removed collections reported with their `/`) and `DAV:sync-token`, also an `If` state token, from a `SyncLog` in memory fed by every `PUT`, `DELETE`, `MKCOL`, `MKCALENDAR`, `COPY`, `MOVE`, `PROPPATCH` and `LOCK` that creates, its tokens refused after a restart; `with_caldav` (`caldav`, RFC 4791): calendar collections made with `MKCALENDAR` or an extended `MKCOL` (RFC 5689), none below another typed collection, their type and kept properties in a hidden XML file of the collection (requests cannot name it; `COPY` and `MOVE` take it along), objects checked before `PUT`, `COPY` and `MOVE` store them as sent (`validate_object`, the zones read within a budget, the component set, the size limit, `no-uid-conflict` from a `UID` index built on demand, checked against file length and time and bounded in bytes, under one lock for object writes), `If-Match` and `If-None-Match` on objects, `calendar-query` (`Depth` 0 or 1), `calendar-multiget` and `free-busy-query` (a year past the start for an open range; no access control) within `EvalBudget::for_report`, each object a share capped at `EvalBudget::DEFAULT`; `with_carddav` (`carddav`, RFC 6352): address books made with an extended `MKCOL`, vCard 3.0 and 4.0 objects checked with `validate_object` and for `UID`s, `addressbook-query` with `CARDDAV:limit` and `addressbook-multiget`, address data as stored unless a version is asked (no conversion: `supported-address-data-conversion` for the property); `with_principal` and the home sets (one principal for every request; multi-user servers wrap the service); `DAV:supported-report-set`; limits on object size, report results and bytes (truncation with `DAV:number-of-matches-within-limits`), the bytes of objects a report reads (`with_max_report_input`), and the `UID` index (`UID`s of at most 4 KiB, entries checked against inode numbers on Unix, built before the lock is taken). Multigets answer each resource once, on typed collections and their objects only, and refuse hrefs outside the request URI; objects advertise the reports. Typed collections are made under a temporary name and renamed into place (removed if the request is dropped); kept properties the server could not read back (over 64 KiB) get 507, and a listing reports an unreadable member with 500. With typed collections, one global hold on the writes, taken after the bodies are read, orders the writes that depend on collection types or locks: `LOCK`, `MKCOL`, `MKCALENDAR`, `COPY`, `MOVE`, and `DELETE` and `PROPPATCH` of a collection hold it from before their checks of the tree, `If` and locks to the end, so no lock is granted between a write's lock check and the write; `PUT` stages and syncs its file first and takes it to check again and rename. A long copy or removal holds every other write and `LOCK` up. The `UID` index drops the least recently used collections for room. `DAV:sync-token` is computed only when asked for, from a tree of path segments with the latest change below each collection, mirroring the `SyncLog` at a step per segment. `with_scheduling` and `with_calendar_user` (`caldav-scheduling`, RFC 6638): calendar users of the server, each a home with its calendars and `inbox/` and `outbox/` members as Inbox and Outbox (only server deliveries and owner removals there), the principal's `calendar-user-address-set` and Inbox and Outbox URLs, the Inbox's `schedule-default-calendar-URL`, kept `schedule-calendar-transp`; implicit scheduling on `PUT`, `DELETE` (also of a calendar), `COPY` and `MOVE` per the tables of §3.2.3 through `caldav_scheduling::Scheduler`, planned in memory under the hold on the writes and then written (the stored object, each message in each recipient's Inbox, the recipients' copies, forwarded replies), recipients on the server only (3.7 otherwise, 5.3 for a full or missing Inbox), `unique-scheduling-object-resource` across the owner's calendars, schedule tags kept in the object (`X-WHITETEXT-SCHEDULE-TAG`) for `Schedule-Tag`, `CALDAV:schedule-tag` and `If-Schedule-Tag-Match` with the merge of §3.2.10.1, `Schedule-Reply`; Outbox `POST` busy time requests answered from the recipients' opaque calendars within the report limits; bounded attendees, Inbox size, message and object size, work (4 000 000 steps, 32 MiB) and deliveries per request (507). No iMIP, no ACL, no reports on Inboxes | Done |
+
+## WebDAV extensions
+
+The extensions of WebDAV each have a feature of their own in
+`whitetext-core` that enables `webdav`, with a module named after it at the
+crate root, and the `whitetext` crate passes each feature through and adds
+what its `webdav::DavClient` and `webdav::FileSystem` do with it. The
+generic `REPORT` method sits in the base feature (`webdav::report`), since
+several extensions use it.
+
+| Feature | Module | Contents | Status |
+|---|---|---|---|
+| `prefer` | `prefer` | The `Prefer` and `Preference-Applied` fields (RFC 7240): preferences with optional values and parameters (BWS around `=`, empty values as none), names compared without case, the first of a repeated preference kept, malformed list elements skipped since a server may ignore any preference, at most 64 kept; `return`, `respond-async`, `wait` and `handling` read; values written as tokens or quoted strings | Done (sans-I/O) |
+| `webdav-prefer` | `webdav_prefer` | `Prefer` in WebDAV (RFC 8144): `minimize` leaves 404 properties out of a `PROPFIND` or `REPORT` answer and gives an emptied response a 200 propstat (§2.1), `proppatch_succeeded` tells when a minimal `PROPPATCH` may answer 204 (§2.2), `applies_noroot` for `depth-noroot` with `Depth` 1 or infinity (§4); the `Brief` field is ignored (Appendix A); enables `webdav` and `prefer` | Done (sans-I/O) |
+| `webdav-mkcol` | `webdav_mkcol` | Extended `MKCOL` (RFC 5689): `ExtendedMkcol` (one or more `DAV:set`, properties in document order with their `xml:lang`, the requested `DAV:resourcetype` and whether it includes `DAV:collection`), `MkcolResponse` (`DAV:mkcol-response` propstats), both also under another root for CalDAV's `MKCALENDAR`; the `extended-mkcol` compliance class and the `DAV:valid-resourcetype` precondition; enables `webdav` | Done (sans-I/O) |
+| `webdav-add-member` | `webdav_add_member` | `POST` to add collection members (RFC 5995): the `DAV:add-member` property, the `DAV:allow-client-defined-uri` precondition with the Add-Member URI (written, and read back from a `DAV:error`), `Slug` values (RFC 5023 §9.7) decoded and encoded; enables `webdav` | Done (sans-I/O) |
+| `webdav-quota` | `webdav_quota` | Quota and size properties (RFC 4331): `Quota` with `DAV:quota-available-bytes` (none without a limit) and `DAV:quota-used-bytes`, written and read as decimal octet counts up to `u64::MAX`; the `DAV:quota-not-exceeded` and `DAV:sufficient-disk-space` preconditions of 507; enables `webdav` | Done (sans-I/O) |
+| `webdav-ordering` | `webdav_ordering` | Ordered collections (RFC 3648): `DAV:ordering-type` (`DAV:custom`, `DAV:unordered`), the `Ordering-Type` field (an absolute URI), `Position` as a field and as `DAV:position` (segments checked as path segments), `OrderPatch`, the preconditions and postconditions, the `ordered-collections` compliance class; `Ordering` keeps a collection's order as a server does: new members at the end, replaced ones in place, positions applied or refused without a change, `ORDERPATCH` all or none with each failing instruction reported (moved members first after a change of ordering type), `sync` with the stored members and sorting a listing; enables `webdav` | Done (sans-I/O) |
+| `webdav-redirectref` | `webdav_redirectref` | Redirect reference resources (RFC 4437): `MkRedirectRef` and `UpdateRedirectRef` bodies, `DAV:reftarget` (a URI or relative reference) and `DAV:redirect-lifetime` (`Lifetime`, 301 or the default 302), `Apply-To-Redirect-Ref`, the redirection head with `Location` and `Redirect-Ref`, 207 responses with `DAV:location`, how `Depth` methods treat member references (`PROPFIND` and `REPORT` inherit, others apply to them), relative targets resolved against the reference and the remainder of a request URI appended (§11), the preconditions and the `redirectrefs` compliance class; enables `webdav` | Done (sans-I/O) |
+| `webdav-search` | `webdav_search` | `SEARCH` (RFC 5323): `SearchRequest` (`DAV:searchrequest` or `DAV:query-schema-discovery`), the `DASL` field and `DAV:supported-query-grammar-set`; the `DAV:basicsearch` grammar (`BasicSearch`: select, scopes with depth, conditions with every operator of §5, `orderby`, `limit`) and its evaluation over the caller's `Candidate`s in three-valued logic (`Truth`), with integer and date comparisons for the RFC 4918 properties, `caseless`, `xml:lang` matching and a `DAV:like` matcher whose patterns are checked when read and capped at `MAX_LIKE_PATTERN` characters, so matching stays linear in the value; candidates lend their properties (`Cow`); a total sort with undefined values first in ascending order; `DAV:typed-literal`, unknown operators and `DAV:contains` without content search fail with `Unsupported` (422); `BasicSearchSchema` and the query schema answer (§4, §5.19); the preconditions; enables `webdav` | Done (sans-I/O) |
+| `webdav-acl` | `webdav_acl` | Access control (RFC 3744): privilege, principal and property names, `SupportedPrivilegeSet` (aggregation, abstract privileges, the RFC privilege tree), `Acl`/`Ace`/`Principal` (href, all, authenticated, unauthenticated, property, self, invert, protected, inherited), `AclRestrictions`; evaluation in ACE order (§6) for the caller's `User` and `AclTarget` through a `PrivilegeIndex` (a lookup per privilege; a deny of `DAV:all` denies every privilege, listed or not) with `DAV:current-user-privilege-set`, `NeedPrivileges` for 403 answers, `AclPolicy::apply` for the `ACL` method and its preconditions (protected and inherited ACEs kept, `deny-before-grant` over the resulting ACL when restricted, inherited conflicts left to evaluation), the four reports of §9 (caseless substring matching per character run) and the `access-control` compliance class; enables `webdav` | Done (sans-I/O) |
+| `webdav-versioning` | `webdav_versioning` | Versioning (RFC 3253), the basic packages (version-control, checkout-in-place, version-history, update, label, working-resource): compliance classes, property and precondition names, `Checkout`/`Checkin`/`VersionControl`/`Update`/`LabelRequest`/`OptionsRequest`/`OptionsResponse` bodies, the `Label` field, `DAV:auto-version` with what a write does around it, fork policies, `DAV:supported-method-set` and `DAV:supported-live-property-set`, the `DAV:version-tree` and `DAV:locate-by-history` reports, and `VersionHistory` with `CheckState`: checkout and checkin with the fork preconditions, `keep-checked-out`, `UNCHECKOUT`, `UPDATE`, labels and version deletion; enables `webdav` | Done (sans-I/O, basic packages) |
+
+## Cookies
+
+HTTP state management: the `Set-Cookie` and `Cookie` fields and a user
+agent's cookie store, after
+draft-ietf-httpbis-rfc6265bis-22 (RFC 6265bis). The newest specification
+wins: RFC 6265bis obsoletes RFC 6265, which obsoleted RFC 2965 and RFC
+2109, so `Set-Cookie2` and `Cookie2` are not supported and RFC 2109's
+attributes are unknown ones. The feature is a sans-I/O module of
+`whitetext-core`, which the `whitetext` crate passes through.
+
+| Feature | Module | Contents | Status |
+|---|---|---|---|
+| `cookie` | `cookie` | Servers: `SetCookie` checks the grammar and rules of §4.1 when it writes a field (token names, `cookie-octet` values, positive `Max-Age`, host-name `Domain`, `SameSite=None` and the `__Secure-` and `__Host-` prefixes only with `Secure`, no second cookie of one name in a response), `request_cookies` and `find_cookie` read the `Cookie` field lines leniently (§4.2). User agents: `SetCookie::parse` is the lenient algorithm of §5.6 (control characters other than a tab and name-value pairs over 4096 bytes ignore the line, attribute values over 1024 bytes are skipped, the last of repeated attributes counts), `parse_cookie_date` the `cookie-date` algorithm (§5.1.1), and `Jar` the storage model (§5.7: host canonicalization of ASCII hosts, domain and path matching, public suffixes through `PublicSuffixes` with single-label domains as the fallback, the 400-day lifetime limit, `Secure` cookies only from secure origins and never overlaid from insecure ones, `HttpOnly` against non-HTTP APIs, `SameSite` with `Context`'s same-site status and top-level navigations, the prefixes, replacement keeping the creation time, eviction of expired, then insecure, then least recently used cookies over 50 per domain and 3000 in all) and retrieval (§5.8.3: longest paths first, then oldest; optional Lax-allowing-unsafe enforcement). Tokio (with `h1`): `client::CookieJar`, a shared `Jar` on the system clock, and `client::Builder::cookie_jar`: every response but interim ones other than 101 stores its cookies (redirect hops and attempts after a challenge included, cache answers excluded), and requests without a `Cookie` field get the jar's cookies, over HTTP/1.1, `h2c` and WebSocket handshakes, tunnels (`CONNECT`) excepted; requests are same-site, and `https`, `wss` and (by default) `localhost` and loopback addresses count as secure | Done |
+
+## Data formats
+
+Formats of message content that carry structured data. Each is a sans-I/O
+module of `whitetext-core` without dependencies, behind a feature of the
+same name that the `whitetext` crate passes through and extends with
+requests and responses that carry the format as their content.
+
+| Feature | Module | Contents | Status |
+|---|---|---|---|
+| `json` | `json` | JSON (RFC 8259), also the base of problem details and link sets: `Value` with objects in member order, numbers kept as text; `Value::parse` applies the I-JSON rules (RFC 7493 §2.1, §2.3: no surrogates, noncharacters or repeated names), and `ParseOptions` accepts every text of the RFC 8259 grammar where one must be read (a repeated name keeps its first or last member, unpaired surrogates become U+FFFD); nesting is limited to 128 levels; compact serialization | Done |
+| `cbor` | `cbor` | CBOR (RFC 8949, which obsoletes RFC 7049): `Decoder` reads a slice token by token without allocating (definite and indefinite lengths, integers from -2^64 to 2^64-1, binary16, binary32 and binary64 numbers with the bits of a NaN, unknown simple values and tags) and `Decoder::skip` checks that an item is well-formed (Appendix C) within 128 levels of nesting; data that ends early is told from malformed data, so a caller can read more and decode again; `Encoder` writes tokens in preferred serialization (§4.1) and refuses calls that do not make up one item. `Value` holds a whole item; `Value::decode` accepts only valid data (§5.3: UTF-8, no equivalent keys in a map, with bignums as integers, and the content that RFC 8949 asks of its tags; unknown tags and simple values pass), and `DecodeOptions` turns the key and tag checks off, lowers the nesting limit or asks for deterministic encoding; `Value::to_cbor` writes preferred serialization and `Value::to_deterministic` the deterministic encodings (§4.2.1, and §4.2.3 as in RFC 7049); `Display` is the diagnostic notation (§8), and with `json`, `Value::to_json` and `Value::from_json` convert as §6 advises | Done |
+
+In `whitetext`, `json` and `cbor` each add the same functions:
+`request` and `response` make a message with a value as its content and
+set `Content-Type` unless the caller did; `read` and `read_with` take the
+header section and the body of a message, refuse any media type but
+`application/json` or `application/cbor` and those with the `+json` or
+`+cbor` suffix, refuse a content coding, collect the body within a size
+limit that the caller must give, and parse it. `content::ReadError` tells
+these failures apart and gives the 415, 413 or 400 response of a server.
+They need no protocol feature, so they work the same over HTTP/1.1 and
+HTTP/2.
+
+## MIME and multipart
+
+Media type names, MIME entities and multipart bodies: RFC 2045 and RFC
+2046 as HTTP uses them, RFC 6838 with RFC 6839 for the names, and RFC 7578
+for forms. Where they disagree with a newer RFC, the newer one is followed:
+RFC 9110 for `Content-Type` in HTTP messages, RFC 6657 for the default
+`charset` of `text` types, RFC 7303 for XML, and RFC 7578 for what RFC 2388
+said about forms.
+
+| Part | Feature | Specification | Contents | Status |
+|---|---|---|---|---|
+| `media_type` | none | RFC 9110 §8.3.1, RFC 6838, RFC 6839 | `MediaType` with its parameters; the structured syntax suffix (`suffix`, `syntax`: `+json`, `+xml`, `+cbor` and the others that RFCs registered), the registration tree, the names that can be registered, composite types | Done |
+| `mime` | `mime` | RFC 2045, RFC 2046 §5.2 | `Entity`: media type, transfer encoding, `Content-ID` and `Content-Description` of a body part, with the defaults; header sections; fields with RFC 822 comments; streaming `quoted-printable` and `base64`; `message`: `message/rfc822`, the reassembly of `message/partial`, the description in `message/external-body`, which nothing fetches | Done |
+| `multipart` | `multipart` | RFC 2046 §5.1 | `Parser`: a body in pieces of any size to header sections and data, without holding the data; `Writer`; `Boundary`, shared with `range`; `Subtype` with the default media types, `best_alternative`. Tokio (without `h1` too): `Reader`, the parts of a `Body` one after the other as they arrive, `multipart/byteranges` responses included; `channel`, a `Body` whose parts a `PartSender` sends; `random_boundary` from the random numbers of the system | Done |
+| `form_data` | `form-data` | RFC 7578 | `Parser`: a form in pieces of any size to `FieldHead`s and decoded content, files in `multipart/mixed` values included; `Form`: a form in memory with `_charset_`; enables `multipart` and `content-disposition`. Tokio (without `h1` too): `encode`, with a random boundary; `Reader`, the fields of a `Body` as they arrive or a whole `Form` within a limit. With `h1`: `client::Client::post_form`; `server::form_data`, which reads a form or answers 415 with `Accept`, 413 or 400 | Done |
+
+A suffix says which syntax content claims to have and nothing about its
+meaning, so nothing in the library picks a security decision by suffix.
+
+`mime` accepts what RFC 2045 asks receivers to accept (comments, folded
+lines, characters outside the `base64` alphabet, white space at the end of
+`quoted-printable` lines) and refuses what recipients read differently: a
+repeated `Content-Type` or `Content-Transfer-Encoding`, an encoded
+`multipart` or `message`, bare CR and LF, white space before the colon of a
+field, data after `base64` padding, and escapes that are not hexadecimal.
+Content in an unknown transfer encoding is `application/octet-stream`
+(§6.4), and content with a `Content-Type` that does not parse is
+`text/plain`, as §5.2 recommends; a form refuses the latter. The extensions
+of RFC 2231 and RFC 2047 are not supported: RFC 7578
+rules out the former in forms, and RFC 8187 replaces both in HTTP fields.
+
+`multipart::Parser` looks for CRLF, `--` and the boundary, in time linear in
+the body. Such a line must end after the boundary or its closing `--`, up to
+white space: RFC 2046 forbids senders to write `--boundaryX` in a part, some
+recipients take it for a delimiter and others for data, so it is an error
+here, as is a delimiter inside a header section. A bare CR or LF ends no line,
+but some recipients take it for a line break, so one before `--` and the
+boundary is an error too. The end of a part and of the body is reported at the
+delimiter after it; the body is valid only once `Parser::finish` says so,
+which also refuses a body without its closing delimiter. The preamble and the
+epilogue are ignored, each up to a limit. Bodies nest by giving a part's data
+to another parser, whose depth the caller bounds. A body without parts (only
+the closing delimiter), which the grammar excludes and browsers send for empty
+forms, is accepted and written.
+
+`form_data` writes what RFC 7578 and browsers agree on: names in UTF-8 without
+`filename*`, `"` and control characters percent-encoded so that no name can
+end its value or line, no transfer encoding, and one part for each file. It
+reads more: transfer encodings (§4.7), several files in a `multipart/mixed`
+value (§4.3, can be turned off), and `filename*` when there is no `filename`,
+so that the content of a file is not taken for text. A part without a `name`,
+or with a repeated `Content-Disposition`, `name` or `filename`, is an error.
+In quoted values only `\"` and `\\` are escapes, since browsers do not escape
+backslashes. Some clients send `filename` and `filename*` together: `filename`
+counts then, and `extended_filename` gives the other. `filename*0` (RFC 2231),
+a `Content-Type` that does not parse, a `multipart/mixed` value without files
+and a part of it without a file name are errors. File names are given as sent,
+with `safe_filename` for the reduced form and `decoded_filename` for the
+percent-encoding of §2, which cannot be told from a literal `%`.
 
 ## Caching extensions
 
@@ -760,6 +992,145 @@ the `whitetext` crate re-exports:
 `Method::QUERY` is not behind `query`: a registered method's safety and
 idempotence (RFC 9110 §16.1) do not depend on the features of a build, so
 the client retries a QUERY request like any idempotent one in every build.
+## Internet-Drafts
+
+Some HTTP extensions are implemented from Internet-Drafts of the HTTP
+working group, each pinned to one revision: when a newer revision or the
+RFC changes the protocol, the module follows it in a change of its own.
+They follow the same split as the RFCs: a sans-I/O module behind a Cargo
+feature of the same name, off by default and passed through by
+`whitetext`, then what the client and the server do with it.
+
+| Feature | Draft | Sans-I/O | Tokio (`whitetext`) | Status |
+|---|---|---|---|---|
+| `unencoded-digest` | draft-ietf-httpbis-unencoded-digest-05 | In `digest_fields` of `whitetext-security` (enables `digest-fields`): `UNENCODED_DIGEST` and `WANT_UNENCODED_DIGEST`, read and built with `DigestField`, `Digests` and `WantDigest` like `Repr-Digest`; `IntegrityField` names the three integrity fields and their preference fields and reads them from a header or trailer section; `content_codings`, `is_unencoded` (no coding: the value equals `Repr-Digest`), `unencoded_digest_is_sensitive` (`aes128gcm`: omit the field, §7) | `whitetext::integrity::Integrity`: adds `Content-Digest`, `Repr-Digest` and `Unencoded-Digest` to requests and responses (`answer_preferences` answers the `Want-*` fields with the most preferred supported algorithm), in the header section of a body in memory and the trailer section of a streamed one; checks received bodies as they are read, ending them with `ErrorKind::Integrity` on a mismatch or a missing required field. Only fields whose bytes the content is are added or checked: `Repr-Digest` not on `HEAD`, 204, 206, 304 or `Content-Range` requests; `Unencoded-Digest` only without a content coding, or once it was decoded (`compression`), and never with `aes128gcm` | Done |
+| `resumable-upload` | draft-ietf-httpbis-resumable-upload-16 (interop version 11) | `resumable_upload` in `whitetext-core` (enables `sf` and `problem-details`): `StatusCode::UPLOAD_RESUMPTION_SUPPORTED` (104, always available); `Upload-Offset`, `Upload-Complete`, `Upload-Length` and `Upload-Draft-Interop-Version` read as Items (other values ignored) and written; `Limits` of `Upload-Limit`, refused whole on an invalid member or combined range, `min-size=0` for `OPTIONS` without limits (§5.2), limit checks and changes (§5.3); `application/partial-upload`; the problem types of §14; `server::Upload` (creation, 104 interim responses, offset retrieval, append checks, deactivation past the length or `max-size`, cancellation, supersession of the transfer in progress, §10) and `client::ClientUpload` (request fields, interim and final response checks, next step with the heuristics of §11) | `server::ResumableUploads` (with `h1`): upload resources in memory at unguessable URIs (`getrandom`), 104 announcements and progress, the representation handed to the wrapped service once complete, `Upload-Limit` on `OPTIONS`, transfers ended with the resource's lifetime, completed uploads kept without data until it ends, 503 for a partial creation without room; `Client::upload`: optimistic or careful creation, resumption with the heuristics of §11, cancellation when giving up | In progress |
+| `no-vary-search` | draft-ietf-httpbis-no-vary-search-11 | `no_vary_search` in `whitetext-core` (enables `sf`): `VariationConfig` obtained from a response (anything unexpected gives the default config, §5), built by origins (`ignoring`, `only`, `ignoring_key_order`) and written in its conventional form with names percent-encoded so that "parse a key" gives them back; `equivalent` compares normalized URIs (§6: also user information) and their queries parsed as WHATWG `application/x-www-form-urlencoded` (U+FFFD for invalid UTF-8, stable sort by UTF-16 code units); `simplified_query` gives a cache an index key (§7) | `client::MemoryCache` (the feature enables `cache`): a stored response with a non-default config also serves requests for equivalent URIs with the same request content; the most recently received match wins; a new response replaces the stored ones its request matched; unsafe requests also invalidate equivalent responses (§7 allows it) | Done |
+| `pre-denied` | draft-ietf-httpbis-pre-denied-01 | `pre_denied` in `whitetext-core`: `StatusCode::PURPOSE_DECLINED` (419, always available), the `Sec-Purpose` field of WHATWG Fetch (an Item whose value is a Token, with parameters such as `prerender`), the 419 head with `Cache-Control: no-store`, which parties may send it | `server::DeclinePurpose` answers requests whose purpose a callback refuses (`DeclinePurpose::prefetch`: every prefetch) with 419, no content and `no-store`, before the service; the client discards the content of 419 responses | Done |
+
+## Content codings (`whitetext-compression`)
+
+`whitetext-compression` holds the HTTP content codings (RFC 9110 §8.4.1)
+without I/O. The formats themselves are those of `titanium-press`, the
+project's compression library; the crate wraps them, so that no type of
+`titanium-press` is part of the API. Each coding is a feature, which the
+`whitetext` crate passes through (off by default there); any of them adds
+`whitetext::compression`.
+
+| Feature | Coding | Specification |
+|---|---|---|
+| `gzip` | `gzip`, and `x-gzip` when read | RFC 1952: one or more members, each checked against its CRC-32 and length |
+| `deflate` | `deflate` | RFC 1950 around RFC 1951, checked against its Adler-32. `DecodeOptions::raw_deflate` also reads the bare RFC 1951 data that some servers send (RFC 9110 §8.4.1.2); off by default |
+| `brotli` | `br` | RFC 7932: windows of at most 16 MiB, no large-window extension |
+| `dictionary` (`compression-dictionary` in `whitetext`) | `dcz`, and `dcb` with `brotli` | RFC 9842 ([Dictionaries](#compression-dictionaries-rfc-9842)) |
+| `zstd` | `zstd` | RFC 8878, as updated by RFC 9659: a frame whose window is over 8 MB is refused, and the encoder's levels stop at 19, the last one without a larger window |
+
+- **Decoding.** A `Decoder` is one streaming state machine for all of a
+  message's `Content-Encoding`, at most three codings (`MAX_CODINGS`). It
+  writes into the caller's buffer, so what it holds is bounded by the
+  window of the format and 16 KiB between two codings, whatever the
+  content claims. A few bytes can still stand for gigabytes:
+  `DecodeOptions::max_output` ends such content with an error. Data between
+  codings that decodes to next to nothing has a limit of its own. Every split
+  of the input gives the same result, but for where exactly that limit lies,
+  and content that stops early, has data after its end or fails a checksum is
+  an error.
+- **Encoding.** An `Encoder` takes content in pieces; `flush` makes what it
+  was given decodable at once, for content that is produced over time.
+  Without a level, the codings use one that suits content compressed for
+  each response (6 for `gzip` and `deflate`, 5 for `br`, 3 for `zstd`).
+- **Negotiation.** `negotiate::ResponsePolicy` chooses the coding with the
+  highest weight in the request's `Accept-Encoding`, the server's order
+  deciding between equal ones, for content of a compressible media type
+  and a minimum length. It leaves alone partial and already encoded
+  content, `Cache-Control: no-transform` and content with a digest of its
+  encoded bytes. It adds `Accept-Encoding` to `Vary` also when the
+  response stays as it is, and turns a strong `ETag` into a weak one. A
+  request without `Accept-Encoding` gets no coding, although it allows
+  any: such clients are often unable to decode.
+
+The `compress` coding (LZW) is not supported.
+
+### Compression dictionaries (RFC 9842)
+
+The `dictionary` module of `whitetext-compression` holds Compression
+Dictionary Transport without I/O.
+
+- `UseAsDictionary` is the field with which a response offers itself as a
+  dictionary. Its `match` is a URL Pattern: `MatchPattern` follows the URL
+  Pattern Standard (constructor strings, `*`, `:name`, `{}` groups and
+  modifiers, inheritance from the dictionary's URL) and refuses regular
+  expressions as §2.1.1 asks. It compiles each component to an automaton
+  that follows all alternatives at once, so no pattern makes it backtrack.
+  Patterns have at most 1024 characters and 32 groups, and comparing them
+  with a URL has a budget, over which none matches.
+- `offer` adds `Available-Dictionary`, `Dictionary-ID` and the codings of
+  the build (`DictionaryCoding`) to a request, and `Offer` reads them on a
+  server. `encoded_with` and `vary` set the fields of the response, and
+  `is_readable` is the check of §9.3.3 for cross-origin requests.
+- `Dictionary` holds 8 bytes to 128 MiB, which its clones and the codecs
+  share, and their hash.
+- `Decoder::with_dictionary` decodes `dcb` and `dcz`. Content for another
+  dictionary than the one that the decoder has is an error before any of it
+  is decoded. The window of `dcb` is at most 16 MB (§4), and that of `dcz` 8
+  MB or 1.25 times the dictionary, whichever is greater, and 128 MB in all
+  (§5).
+- `Encoder::with_dictionary` encodes both, with the level of `br` for `dcb`
+  and that of `zstd` for `dcz`. It takes a `PreparedDictionary`: the
+  dictionary with an index of at most 16 MiB, which a server makes once and
+  all its encoders share.
+- `ResponsePolicy::apply_with_dictionary` chooses the coding of a response:
+  the client's weights decide, and between equal ones a dictionary that the
+  server finds. It uses none if `is_readable` says that the client may not
+  read the response, and adds `Available-Dictionary` to `Vary`.
+- `Store` keeps the dictionaries of a client while their responses are fresh
+  and chooses the one for a request (§2.2): at most 32 for each origin and
+  1024 in all, with a limit on their bytes, URLs and patterns included.
+
+`client::Dictionaries` puts a store into the Tokio client. It works on both
+sides of the cache: a response from the cache can become a dictionary, and
+`dcb` and `dcz` content is decoded before the cache stores it, so the cache
+never depends on a dictionary. The content of a response with
+`Use-As-Dictionary` is copied while the application reads it, up to a limit,
+and kept at its end; nothing is fetched only for its use as a dictionary.
+Dictionaries are used for `https`, `localhost` and loopback addresses, and
+for origins that the application names (§8).
+
+`server::Dictionaries` holds the prepared dictionaries of a server by their
+hash, and `server::Compress` uses the one that a request offers. The
+application chooses them, and can add and remove them while the server runs:
+nothing becomes a dictionary on its own, since its content has to be public
+to all who get responses compressed with it (§9.2). `Use-As-Dictionary` is
+the service's to send. A server can also send content that another tool
+compressed, after `DictionaryCoding::header`.
+
+In `whitetext`, a coded body wraps another one and codes its data as it is
+read, in the reader's task: there is no task or queue in between, so
+backpressure, dropping and errors work as they do without a coding, and the
+work gives way to other tasks regularly.
+
+- `compression::decode_body` and `decode_response` decode, and end the body
+  with `ErrorKind::ContentCoding` on invalid content.
+- `compression::encode_body` and `encode_request` encode. When the body that
+  is read has nothing more for now, the encoder is flushed, so that content
+  sent bit by bit (`Incremental`, event streams) reaches the recipient bit
+  by bit.
+- `client::Builder::decompress` (off by default) adds `Accept-Encoding` to
+  requests and decodes their responses, outside of redirects, challenges and
+  the cache, which keeps the encoded content that validators, digests and
+  ranges are about. Requests with an `Accept-Encoding` or a `Range` of their
+  own are left alone, and so are their responses. A decoded response loses
+  `Content-Encoding`, `Content-Length`, `Content-Digest` and `Repr-Digest`;
+  `Unencoded-Digest`, which is about the decoded content, can still be
+  checked with `integrity`.
+- `server::Compress` wraps a service and encodes its responses as a
+  `ResponsePolicy` says. Compressing a secret next to data that an attacker
+  chooses leaks the secret through the length (BREACH); the service opts
+  such responses out with `Cache-Control: no-transform`.
+- `server::Decompress` wraps a service and decodes the content of requests,
+  up to 64 MiB by default. Other codings get 415 (Unsupported Media Type)
+  with the `Accept-Encoding` of RFC 9110 §12.5.3.
+
 ## Security (`whitetext-security`)
 
 `whitetext-security` holds the HTTP security mechanisms without I/O: it
@@ -833,10 +1204,9 @@ With `h1`, the `basic` and `bearer` features of `whitetext` add:
   challenges of requests to that origin and realm, so a server cannot
   obtain credentials meant for another. Since passwords and tokens travel
   in clear text over `http` (RFC 7617 §4, RFC 6750 §5.3), they answer an
-  `http` origin only after `allow_insecure_http`; with no TLS yet, every
-  use needs that opt-in. The client has no hook that adds fields to every
-  request, so a token sent before any challenge goes in `Authorization`
-  on the request.
+  `http` origin only after `allow_insecure_http`. The client has no hook
+  that adds fields to every request, so a token sent before any challenge
+  goes in `Authorization` on the request.
 - to the server, `server::RequireBasic` and `server::RequireBearer`,
   wrappers of a `server::AuthenticatedService` (a service that also gets
   the identity the check returned, since requests carry no extensions).
@@ -976,7 +1346,7 @@ With `h1`, `mutual` adds `client::MutualAuthenticator` and
 
 - The authenticator works only through the request's session. A 401-INIT of
   its protection space whose validation method is `host` (the TLS methods need
-  channel bindings that this phase cannot give) and whose `auth-scope` covers
+  channel bindings that the client does not give) and whose `auth-scope` covers
   the origin gets a req-KEX-C1, built by `mutual::Client` for the request's
   scheme, host and port (the `vh` of `validation=host`), and the 401-KEX-S1 of
   that realm gets the session's req-VFY-C. The response must then carry `vks` in
@@ -1030,14 +1400,13 @@ With `h1`, `mutual` adds `client::MutualAuthenticator` and
   holds pushes out the key exchanges of others, so that new logins fail while it
   lasts.
 
-TLS-only rules, such as sending `Bearer` tokens over TLS only, wait for the
-TLS integration; until then the opt-in above stands in for them.
+On `http`, the opt-in above stands in for rules such as sending `Bearer`
+tokens over TLS only.
 
 ## Open design questions
 
 These are decided in the milestones that need them, not in the scaffold:
 
-- the TLS integration for `h2` and HTTPS (ALPN and certificate handling);
 - the interface to the QUIC library that `whitetext-h3` will build on;
 - whether the high-level client supports other protocol switches
   (`Upgrade`, plain `CONNECT` tunnels) than WebSocket; it refuses them for

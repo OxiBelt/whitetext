@@ -10,9 +10,9 @@ the request and response heads of `whitetext-core` (`handshake`), codes
 frame headers, masking and close frames (`frame`), and runs a connection
 after the handshake (`conn`): messages, fragments, control frames, UTF-8
 checks, limits and the closing handshake. It also parses `ws` and `wss`
-URIs, with their well-known URIs (RFC 8307) (`uri`). `wss` waits for TLS
-support, and no extension (such as `permessage-deflate` compression, RFC
-7692) is negotiated. See the
+URIs, with their well-known URIs (RFC 8307) (`uri`). The `whitetext` crate
+runs `wss` with its `tls` feature. No extension (such as
+`permessage-deflate` compression, RFC 7692) is negotiated. See the
 [project README](https://github.com/OxiBelt/whitetext#readme).
 
 On x86-64, the x86-64-v3 CPU level is required (AVX2, BMI2 and FMA, among
@@ -25,5 +25,5 @@ x86-64 builds, for example in the application's `.cargo/config.toml`:
 rustflags = ["-C", "target-cpu=x86-64-v3"]
 ```
 
-Rust 1.100.0 or newer is required. Licensed under
+Rust 1.101.0 or newer is required. Licensed under
 [Apache-2.0](https://github.com/OxiBelt/whitetext/blob/main/LICENSE).

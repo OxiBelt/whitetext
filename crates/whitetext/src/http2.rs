@@ -65,6 +65,11 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Transport<T> {
         }
     }
 
+    #[cfg_attr(not(feature = "h1"), allow(dead_code))]
+    pub(crate) fn get_ref(&self) -> &T {
+        &self.io
+    }
+
     /// Whether the peer ended its input.
     pub(crate) fn is_read_closed(&self) -> bool {
         !self.read_open
@@ -133,8 +138,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Transport<T> {
         }
     }
 
-    /// Writes what is left for the peer, for at most a few seconds, then
-    /// shuts the transport down. With `drain` (a server), it then reads
+    /// Writes what is left for the peer, then shuts the transport down, each
+    /// for at most a few seconds. With `drain` (a server), it then reads
     /// what the peer still sends, briefly.
     pub(crate) async fn close(&mut self, conn: &mut Connection, drain: bool) -> Result<(), Error> {
         use tokio::io::AsyncWriteExt;
@@ -151,7 +156,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Transport<T> {
             io.flush().await
         };
         let sent = tokio::time::timeout(CLOSE_LINGER, send).await;
-        let _ = self.io.shutdown().await;
+        // A TLS stream writes what it holds and its closure alert first.
+        let _ = tokio::time::timeout(CLOSE_LINGER, self.io.shutdown()).await;
         // Read what the peer still sends (requests that crossed our
         // `GOAWAY`) until it closes too, briefly: closing with unread input
         // resets the connection, and the peer could lose the `GOAWAY`
@@ -483,6 +489,24 @@ pub(crate) async fn forward(mut body: Body, tx: mpsc::Sender<Item>) {
 /// The error for a stream reset with `code`.
 pub(crate) fn reset_error(code: whitetext_h2::frame::ErrorCode) -> Error {
     Error::new(ErrorKind::Http2Stream(code))
+}
+
+/// The code to reset a stream with when its outgoing body failed with
+/// `error`: `CONNECT_ERROR` when this side aborted a CONNECT-TCP tunnel
+/// ([`ErrorKind::TunnelAborted`]), such as after its TCP connection was
+/// reset (RFC 9113 §8.5, draft-ietf-httpbis-connect-tcp-18 §3.5), and
+/// `default` for any other failure, including a reset with
+/// `CONNECT_ERROR` that came from a peer, so that its code does not cross
+/// hops.
+pub(crate) fn reset_code(
+    error: &Error,
+    default: whitetext_h2::frame::ErrorCode,
+) -> whitetext_h2::frame::ErrorCode {
+    match error.kind() {
+        #[cfg(feature = "connect-tcp")]
+        ErrorKind::TunnelAborted => whitetext_h2::frame::ErrorCode::CONNECT_ERROR,
+        _ => default,
+    }
 }
 
 #[cfg(test)]

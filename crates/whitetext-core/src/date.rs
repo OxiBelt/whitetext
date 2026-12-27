@@ -79,6 +79,36 @@ impl HttpDate {
         }
     }
 
+    /// The time of a calendar date (proleptic Gregorian, UTC) and a time of
+    /// day, if the date exists, the time of day is valid (seconds up to 59)
+    /// and the year has four digits.
+    ///
+    /// ```
+    /// use whitetext_core::date::HttpDate;
+    ///
+    /// let date = HttpDate::from_date_time(1994, 11, 6, 8, 49, 37).unwrap();
+    /// assert_eq!(date.unix_secs(), 784_111_777);
+    /// assert_eq!(HttpDate::from_date_time(2023, 2, 29, 0, 0, 0), None);
+    /// ```
+    pub const fn from_date_time(
+        year: i64,
+        month: u8,
+        day: u8,
+        hour: u8,
+        minute: u8,
+        second: u8,
+    ) -> Option<Self> {
+        let (month, day) = (month as i64, day as i64);
+        if month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59 {
+            return None;
+        }
+        if year < 0 || year > 9999 || day < 1 || day > days_in_month(year, month) {
+            return None;
+        }
+        let secs = hour as i64 * 3600 + minute as i64 * 60 + second as i64;
+        Self::from_unix_secs(days_from_civil(year, month, day) * SECS_PER_DAY + secs)
+    }
+
     /// Parses an HTTP-date in any of the three formats of §5.6.7.
     ///
     /// The two-digit years of the RFC 850 format are taken to be from 1970
@@ -282,7 +312,64 @@ fn build(year: i64, month: i64, day: i64, secs: i64) -> Result<HttpDate, Invalid
         .ok_or(InvalidDate)
 }
 
-const fn days_in_month(year: i64, month: i64) -> i64 {
+/// Parses an RFC 3339 `date-time` into seconds since the epoch; fractions
+/// of a second are ignored.
+#[cfg(any(feature = "cbor", feature = "webdav-search"))]
+pub(crate) fn rfc3339(text: &str) -> Option<i64> {
+    let b = text.as_bytes();
+    let num = |range: core::ops::Range<usize>| -> Option<i64> {
+        let digits = b.get(range)?;
+        if !digits.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        Some(
+            digits
+                .iter()
+                .fold(0i64, |n, d| n * 10 + i64::from(d - b'0')),
+        )
+    };
+    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b't') {
+        return None;
+    }
+    if b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let (year, month, day) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (hour, minute, second) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    if !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) {
+        return None;
+    }
+    if hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let mut i = 19;
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        let start = i;
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == start {
+            return None;
+        }
+    }
+    let offset = match b.get(i)? {
+        b'Z' | b'z' if i + 1 == b.len() => 0,
+        sign @ (b'+' | b'-') if i + 6 == b.len() && b[i + 3] == b':' => {
+            let (h, m) = (num(i + 1..i + 3)?, num(i + 4..i + 6)?);
+            if h > 23 || m > 59 {
+                return None;
+            }
+            let offset = h * 3600 + m * 60;
+            if *sign == b'+' { offset } else { -offset }
+        }
+        _ => return None,
+    };
+    let days = days_from_civil(year, month, day);
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset)
+}
+
+pub(crate) const fn days_in_month(year: i64, month: i64) -> i64 {
     match month {
         2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
         2 => 28,
@@ -293,7 +380,7 @@ const fn days_in_month(year: i64, month: i64) -> i64 {
 
 /// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's
 /// `days_from_civil`).
-const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+pub(crate) const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;

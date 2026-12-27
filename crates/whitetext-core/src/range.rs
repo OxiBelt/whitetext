@@ -31,6 +31,7 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
 
+pub use crate::boundary::Boundary;
 use crate::field::{self, Cursor, InvalidField};
 use crate::{HeaderName, HeaderValue};
 
@@ -311,40 +312,6 @@ impl fmt::Display for ContentRange {
     }
 }
 
-/// A multipart boundary (RFC 2046 §5.1.1): 1 to 70 letters, digits, `'`,
-/// `+`, `_`, `-` and `.` (the boundary characters that are also token
-/// characters, so that the parameter needs no quotes).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Boundary(String);
-
-impl Boundary {
-    /// `boundary`, if valid.
-    pub fn new(boundary: &str) -> Result<Self, InvalidField> {
-        let valid = (1..=70).contains(&boundary.len())
-            && boundary.bytes().all(|b| {
-                b.is_ascii_alphanumeric() || matches!(b, b'\'' | b'+' | b'_' | b'-' | b'.')
-            });
-        if valid {
-            Ok(Self(String::from(boundary)))
-        } else {
-            Err(InvalidField)
-        }
-    }
-
-    /// The boundary.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// The `Content-Type` of a `multipart/byteranges` body with this
-    /// boundary.
-    pub fn content_type(&self) -> HeaderValue {
-        let mut value = String::from("multipart/byteranges; boundary=");
-        value.push_str(&self.0);
-        text_value(value)
-    }
-}
-
 /// Appends the delimiter and head of one part of a `multipart/byteranges`
 /// body (RFC 9110 §14.6) to `out`: the part's data follows. The boundary
 /// must not occur in the data; `content_type` is the representation's
@@ -358,7 +325,7 @@ pub fn write_part_head(
     complete: u64,
 ) {
     out.extend_from_slice(b"\r\n--");
-    out.extend_from_slice(boundary.0.as_bytes());
+    out.extend_from_slice(boundary.as_str().as_bytes());
     out.extend_from_slice(b"\r\n");
     if let Some(content_type) = content_type {
         out.extend_from_slice(HeaderName::CONTENT_TYPE.as_str().as_bytes());
@@ -379,7 +346,7 @@ pub fn write_part_head(
 /// Appends the closing delimiter of a `multipart/byteranges` body to `out`.
 pub fn write_end(out: &mut Vec<u8>, boundary: &Boundary) {
     out.extend_from_slice(b"\r\n--");
-    out.extend_from_slice(boundary.0.as_bytes());
+    out.extend_from_slice(boundary.as_str().as_bytes());
     out.extend_from_slice(b"--\r\n");
 }
 

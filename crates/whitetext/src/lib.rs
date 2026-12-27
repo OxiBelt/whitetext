@@ -15,10 +15,12 @@
 //!
 //! The high-level API speaks HTTP/1.1 over TCP, and HTTP/2 over cleartext
 //! (`h2c`) with the `h2` feature: the server with prior knowledge or after
-//! `Upgrade`, the client with prior knowledge. HTTPS waits for the TLS
-//! integration. Each protocol is also a feature that adds its
-//! low-level crate as a module, for applications that drive the I/O
-//! themselves:
+//! `Upgrade`, the client with prior knowledge. With the `tls` feature,
+//! `whitetext::tls` holds what HTTP over TLS needs, and
+//! `server::Builder::tls` and `client::Builder::tls` add HTTPS: HTTP/1.1
+//! and HTTP/2 (`h2`), as ALPN selects. Each protocol is also a
+//! feature that adds its low-level crate as a module, for applications that
+//! drive the I/O themselves:
 //!
 //! | Feature | Module | Crate | Protocol |
 //! |---|---|---|---|
@@ -61,24 +63,26 @@
 //! | `client-hints` (default) | `whitetext::client_hints` | The `Accept-CH` field (RFC 8942) |
 //! | `deprecation` (default) | `whitetext::deprecation` | The `Deprecation` field (RFC 9745) |
 //! | `sunset` (default) | `whitetext::sunset` | The `Sunset` field (RFC 8594) |
-//! | `json` (default) | `whitetext::json` | JSON (RFC 8259) |
+//! | `json` (default) | `whitetext::json` | JSON (RFC 8259), and reading and writing it as message content |
+//! | `cbor` | `whitetext::cbor` | CBOR (RFC 8949, obsoleting RFC 7049), and reading and writing it as message content |
 //! | `problem-details` (default) | `whitetext::problem_details` | Problem Details for HTTP APIs (RFC 9457) |
 //! | `linkset` (default) | `whitetext::linkset` | Link sets (RFC 9264) |
 //! | `query` (default) | `whitetext::query` | The QUERY method's fields and checks (RFC 10008) |
 //! | `incremental` (default) | `whitetext::incremental` | Incremental forwarding of messages (RFC 10036) |
 //! | `cache-status` | `whitetext::cache_status` | The `Cache-Status` field (RFC 9211); with `cache`, `client::MemoryCache::cache_status` |
 //! | `api-catalog` (default) | `whitetext::api_catalog` | API catalogs (RFC 9727) |
+//! | `cookie` | `whitetext::cookie` | Cookies and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109); with `h1`, `client::CookieJar` |
 //!
 //! HTTP extensions are features too, off by default; each enables the
 //! sans-I/O part in the low-level crates and the high-level API on top:
 //!
 //! | Feature | RFC | High-level API |
 //! |---|---|---|
-//! | `extended-connect` | RFC 8441 | `server::Builder::extended_connect`, [`RequestHead::protocol`] in the `h2c` client |
+//! | `extended-connect` | RFC 8441 | `server::Builder::extended_connect`, [`RequestHead::protocol`] in the client, `client::Builder::https_extended_connect` with `tls` |
 //! | `priority` | RFC 9218 | `whitetext::priority`; the `h2c` server sends responses in the order of their priorities |
 //! | `alt-svc` | RFC 7838 | `whitetext::alt_svc`, `server::Builder::alt_svc`, `client::Client::alternatives` |
 //! | `origin-frame` | RFC 8336 | None yet: `whitetext::h2` only, since the frame applies to `h2` over TLS |
-//! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: `ws://` in the client and the server, over `h2c` with `extended-connect` |
+//! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: WebSocket in the client and the server, `wss://` with `tls`, and over HTTP/2 with `extended-connect` |
 //!
 //! The optional field syntaxes of `whitetext-core` are features of the same
 //! name, re-exported at the root with the other shared types:
@@ -89,10 +93,25 @@
 //!
 //! Extensions are features as well: `webdav` adds `whitetext::webdav`,
 //! WebDAV (RFC 4918, RFC 5842), with a client on `client::Client` and a
-//! file system server; `patch` adds `whitetext::patch` (RFC 5789);
-//! `early-data` adds `whitetext::early_data` (RFC 8470) and a server
-//! wrapper that answers 425 (Too Early); `delta` adds `whitetext::delta`,
-//! the negotiation of delta encoding (RFC 3229); `tcn` adds
+//! file system server; `webdav-sync` adds `whitetext::webdav_sync`,
+//! collection synchronization (RFC 6578), and with `h1` its report on
+//! the WebDAV client; `icalendar` adds
+//! `whitetext::icalendar`, the iCalendar format (RFC 5545);
+//! `caldav` adds `whitetext::caldav`, the protocol elements of
+//! CalDAV (RFC 4791) and the evaluation of its queries, calendar data
+//! and free busy time, with `webdav` and `icalendar`, and with `h1` its
+//! methods, reports and calendar object resources on the WebDAV client;
+//! `caldav-scheduling` adds `whitetext::caldav_scheduling`, implicit
+//! scheduling of CalDAV (RFC 6638) without I/O, with `caldav`, and with
+//! `h1` schedule tags and busy time requests on the WebDAV client;
+//! `vcard` adds `whitetext::vcard`, the vCard format (RFC 6350, RFC
+//! 2426); `carddav` adds `whitetext::carddav`, the protocol elements of
+//! CardDAV (RFC 6352), with `webdav` and `vcard`, and with `h1` its
+//! reports on the WebDAV client; `patch` adds
+//! `whitetext::patch` (RFC 5789); `early-data` adds
+//! `whitetext::early_data` (RFC 8470) and a
+//! server wrapper that answers 425 (Too Early); `delta` adds
+//! `whitetext::delta`, the negotiation of delta encoding (RFC 3229); `tcn` adds
 //! `whitetext::tcn`, transparent content negotiation (RFC 2295);
 //! `forwarded` adds `whitetext::forwarded`, the `Forwarded` field of
 //! proxies (RFC 7239), and with `h1` `server::Builder::forwarded`, which
@@ -110,17 +129,77 @@
 //! `whitetext::connect_udp`, proxying UDP in HTTP (RFC 9298), and with
 //! `h1` `client::Client::connect_udp` and `server::UdpProxy`; `connect-ip`
 //! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484) without
-//! I/O, since IP proxying requires TLS; `bhttp` adds `whitetext::bhttp`,
-//! binary HTTP messages (RFC 9292) and their conversions from and to
-//! requests and responses, and with `h1` `client::Client::send_binary`.
+//! I/O, since IP proxying requires TLS; `connect-tcp` adds
+//! `whitetext::connect_tcp`, template-driven TCP proxying
+//! (draft-ietf-httpbis-connect-tcp-18), and with `h1`
+//! `client::Client::connect_tcp` and `server::TcpProxy`; `bhttp` adds
+//! `whitetext::bhttp`, binary HTTP messages (RFC 9292) and their
+//! conversions from and to requests and responses, and with `h1`
+//! `client::Client::send_binary`;
+//! `resumable-upload` adds `whitetext::resumable_upload`, resumable uploads
+//! (draft-ietf-httpbis-resumable-upload-16), and with `h1`
+//! `server::ResumableUploads` and `client::Client::upload`;
+//! `no-vary-search` adds `whitetext::no_vary_search`, the `No-Vary-Search`
+//! field (draft-ietf-httpbis-no-vary-search-11), and with `h1` the client's
+//! `client::MemoryCache` serves stored responses for equivalent URIs;
+//! `pre-denied` adds `whitetext::pre_denied`, the 419 (Purpose Declined)
+//! status code and the `Sec-Purpose` field
+//! (draft-ietf-httpbis-pre-denied-01), and with `h1`
+//! `server::DeclinePurpose`, which declines requests by their purpose,
+//! and a client that discards the content of 419 responses;
+//! `mime` adds `whitetext::mime`, the header fields of MIME entities and
+//! their content transfer encodings (RFC 2045); `multipart` adds
+//! `whitetext::multipart`, `multipart` bodies (RFC 2046) with a streaming
+//! reader and sender; `form-data` adds `whitetext::form_data`, forms in
+//! `multipart/form-data` (RFC 7578), read whole or field by field, and with
+//! `h1` `client::Client::post_form` and `server::form_data`, which refuses
+//! what is not a form.
+//!
+//! Preferences and the WebDAV extensions are features too; so far each
+//! brings its sans-I/O module, re-exported from `whitetext-core`:
+//!
+//! | Feature | Module | Specification |
+//! |---|---|---|
+//! | `prefer` | `whitetext::prefer` | Preferences: `Prefer`, `Preference-Applied` (RFC 7240) |
+//! | `webdav-prefer` | `whitetext::webdav_prefer` | The `Prefer` field in WebDAV (RFC 8144) |
+//! | `webdav-mkcol` | `whitetext::webdav_mkcol` | Extended `MKCOL` (RFC 5689) |
+//! | `webdav-add-member` | `whitetext::webdav_add_member` | `POST` to add collection members (RFC 5995) |
+//! | `webdav-quota` | `whitetext::webdav_quota` | Quota and size properties (RFC 4331) |
+//! | `webdav-ordering` | `whitetext::webdav_ordering` | Ordered collections (RFC 3648) |
+//! | `webdav-redirectref` | `whitetext::webdav_redirectref` | Redirect reference resources (RFC 4437) |
+//! | `webdav-acl` | `whitetext::webdav_acl` | Access control (RFC 3744) |
+//! | `webdav-search` | `whitetext::webdav_search` | `SEARCH` with `DAV:basicsearch` (RFC 5323) |
+//! | `webdav-versioning` | `whitetext::webdav_versioning` | Versioning (RFC 3253) |
+//!
+//! The content codings are features as well, off by default. Any of them
+//! turns on `compression`, which adds `whitetext::compression`: the
+//! decoders, the encoders and the choice of a response's coding of
+//! `whitetext-compression`, without I/O, and bodies that are decoded or
+//! encoded as they are read. With `h1`, `client::Builder::decompress`
+//! asks servers for encoded content and decodes it, `server::Compress`
+//! encodes the responses of a service and `server::Decompress` decodes its
+//! requests. `client::Dictionaries` keeps the compression dictionaries of a
+//! client, and `server::Dictionaries` those that `server::Compress` uses.
+//!
+//! | Feature | Coding | Specification |
+//! |---|---|---|
+//! | `gzip` | `gzip` | RFC 1952 |
+//! | `deflate` | `deflate` | RFC 1950, RFC 1951 |
+//! | `brotli` | `br` | RFC 7932 |
+//! | `zstd` | `zstd` | RFC 8878, RFC 9659 |
+//! | `compression-dictionary` | `dcz`, and with `brotli` `dcb` | RFC 9842 |
 //!
 //! The `security` feature adds the HTTP security mechanisms of
 //! `whitetext-security` as `whitetext::security`, with the cryptography
 //! provider of the `rustcrypto` feature (on by default). Each mechanism is
 //! a feature of the same name that turns `security` on: `basic`, `bearer`,
 //! `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`, `precis`,
-//! `scram` and `signatures`. With `h1`, the authentication schemes also
-//! reach the client and the server:
+//! `scram` and `signatures`, and `unencoded-digest`
+//! (draft-ietf-httpbis-unencoded-digest-05), which enables
+//! `digest-fields` and adds `whitetext::integrity`, which adds the
+//! integrity fields to bodies as they are sent and checks them as they
+//! are read. With `h1`, the authentication schemes also reach the
+//! client and the server:
 //!
 //! | Feature | Client | Server |
 //! |---|---|---|
@@ -153,22 +232,42 @@
 #[cfg(feature = "bhttp")]
 pub mod bhttp;
 mod body;
+#[cfg(feature = "caldav")]
+pub mod caldav;
 #[cfg(feature = "capsule")]
 pub mod capsule;
+#[cfg(feature = "cbor")]
+pub mod cbor;
 #[cfg(feature = "h1")]
 pub mod client;
 pub mod clock;
+#[cfg(feature = "compression")]
+pub mod compression;
+#[cfg(feature = "connect-tcp")]
+pub mod connect_tcp;
 #[cfg(feature = "connect-udp")]
 pub mod connect_udp;
+#[cfg(any(feature = "json", feature = "cbor"))]
+pub mod content;
 mod error;
+#[cfg(feature = "form-data")]
+pub mod form_data;
 #[cfg(all(feature = "h1", feature = "h2"))]
 mod http2;
+#[cfg(feature = "unencoded-digest")]
+pub mod integrity;
+#[cfg(feature = "json")]
+pub mod json;
+#[cfg(feature = "multipart")]
+pub mod multipart;
 #[cfg(feature = "proxy-status")]
 pub mod proxy_status;
 #[cfg(all(feature = "forwarded", feature = "h1"))]
 mod random;
 #[cfg(feature = "h1")]
 pub mod server;
+#[cfg(feature = "tls")]
+pub mod tls;
 #[cfg(all(feature = "h1", any(feature = "ws", feature = "capsule")))]
 mod tunnel;
 #[cfg(feature = "webdav")]
@@ -197,6 +296,7 @@ pub use whitetext_security as security;
 pub use whitetext_ws as ws;
 
 // `ws` without `h1` only re-exports `whitetext-ws`; the client that draws
-// its keys and masks from `getrandom` needs `h1`.
-#[cfg(all(feature = "ws", not(feature = "h1")))]
+// its keys and masks from `getrandom` needs `h1`, as does the server of
+// `resumable-upload`, which draws upload resource identifiers from it.
+#[cfg(all(any(feature = "ws", feature = "resumable-upload"), not(feature = "h1")))]
 use getrandom as _;

@@ -11,7 +11,7 @@
 //!   2xx response, a newline and the HTTP version of the response (`1.1`
 //!   or `2`), as the harness runs curl with
 //!   `--write-out '\n%{http_version}'`. With `h2c` the client uses HTTP/2
-//!   prior knowledge;
+//!   prior knowledge; over TLS, ALPN selects the version ([`transport`]);
 //! - `query <protocol> <url>`: as `client`, but sends a `QUERY` request
 //!   (RFC 10008) with [`BODY`] as its `text/plain` content;
 //! - `incremental <protocol> <url>`: as `client`, but sends a `POST` marked
@@ -30,33 +30,60 @@
 //!   of its content as it arrives, until it is stopped. Its responses advertise
 //!   `Accept-Query: text/plain`. With `http/1.1` the server
 //!   speaks HTTP/1.1 only; with `h2c` it also accepts the HTTP/2 preface
-//!   and `Upgrade: h2c`. It sends 103 (Early Hints) before its answer to
+//!   and `Upgrade: h2c`; with `http/1.1-tls` and `h2` it offers HTTP/1.1,
+//!   or both, by ALPN. It sends 103 (Early Hints) before its answer to
 //!   `GET /hints` ([`hints`]);
 //! - `hints <protocol> <url>`: as `client`, but prints the interim
 //!   responses first ([`hints`]);
 //! - `dav-server <protocol> <port> <root>` and
 //!   `dav-client <protocol> <url> <profile>`: WebDAV ([`webdav`]);
-//! - `proxy-server <protocol> <port>` and
-//!   `udp-client <protocol> <template> <target>`: the proxy and tunnel
+//! - `proxy-server <protocol> <port>`,
+//!   `udp-client <protocol> <template> <target>` and
+//!   `tcp-client <protocol> <template> <target>`: the proxy and tunnel
 //!   scenarios ([`proxy`]);
 //! - `semantics-client <protocol> <base>` and
 //!   `semantics-server <protocol> <port>`: conditional requests, ranges,
-//!   redirects, negotiation and caching ([`semantics`]).
+//!   redirects, negotiation and caching ([`semantics`]);
 //! - `caching-client <protocol> <base>`: the caching extensions, live
-//!   content and Memento against the semantics server ([`caching`]).
+//!   content and Memento against the semantics server ([`caching`]);
+//! - `auth-client <protocol> <scheme> <url> <secret>` and
+//!   `auth-server <protocol> <port> <host>`: HTTP authentication
+//!   ([`auth`]);
+//! - `cookie-client <protocol> <base>` and
+//!   `cookie-server <protocol> <port>`: cookies ([`cookies`]);
+//! - `compression-client <protocol> <base> <codings>` and
+//!   `compression-server <protocol> <port>`: content codings and
+//!   compression dictionaries ([`compression`]);
+//! - `form-client <protocol> <base> <whitetext | httpd | nginx>` and
+//!   `form-server <protocol> <port>`: forms and `multipart` bodies
+//!   ([`forms`]);
+//! - `data-client <protocol> <base> <convert | store>` and
+//!   `data-server <protocol> <port>`: JSON and CBOR content ([`data`]);
+//! - `drafts-client <protocol> <base> <all | upload>` and
+//!   `drafts-server <protocol> <port>`: resumable uploads,
+//!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
+//!   ([`drafts`]).
 //!
 //! The WebSocket capabilities are `ws` (RFC 6455 over HTTP/1.1) and
-//! `ws-h2c` (RFC 8441 over `h2c` with prior knowledge). Their client takes
-//! a `ws://` URL and prints the server's greeting in the same shape, the
+//! `ws-h2c` (RFC 8441 over `h2c` with prior knowledge), and `wss` and
+//! `wss-h2` for the same over TLS. Their client takes a `ws://` or `wss://`
+//! URL and prints the server's greeting in the same shape, the
 //! HTTP version being that of the handshake's response; their server also
 //! accepts WebSocket handshakes, as [`websocket`] describes, and answers
 //! other requests like the `http/1.1` or `h2c` server.
 
+mod auth;
 mod caching;
+mod compression;
+mod cookies;
+mod data;
+mod drafts;
 mod fields;
+mod forms;
 mod hints;
 mod proxy;
 mod semantics;
+mod transport;
 mod webdav;
 mod websocket;
 
@@ -65,25 +92,28 @@ use std::time::Duration;
 
 use whitetext::client::Client;
 use whitetext::query::AcceptQuery;
-use whitetext::server::{Server, query};
+use whitetext::server::query;
 use whitetext::{
     Body, HeaderMap, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
     StatusCode, Uri, incremental,
 };
 
-/// Protocols this peer can run, in the harness's names (`http/1.1` over
-/// TCP, `h2c`, the WebSocket ones `ws` and `ws-h2c`, and the TLS ones
-/// `http/1.1-tls` and `h2`).
-const CAPABILITIES: &[&str] = &["http/1.1", "h2c", "ws", "ws-h2c"];
+/// Protocols this peer can run, in the harness's names: HTTP over TCP and
+/// over TLS, then [`WEBSOCKETS`].
+const CAPABILITIES: &[&str] = &[
+    "http/1.1",
+    "h2c",
+    "http/1.1-tls",
+    "h2",
+    "ws",
+    "ws-h2c",
+    "wss",
+    "wss-h2",
+];
 
-/// The capability of HTTP/2 over cleartext TCP.
-const H2C: &str = "h2c";
-
-/// The capability of WebSockets over HTTP/1.1 (RFC 6455).
-const WS: &str = "ws";
-
-/// The capability of WebSockets over `h2c` (RFC 8441).
-const WS_H2C: &str = "ws-h2c";
+/// The capabilities of WebSockets: over HTTP/1.1 (RFC 6455) and HTTP/2
+/// (RFC 8441), over TCP and TLS.
+const WEBSOCKETS: &[&str] = &["ws", "ws-h2c", "wss", "wss-h2"];
 
 /// The body the server answers with, the same as the harness's peers.
 const BODY: &str = "whitetext-e2e\n";
@@ -107,7 +137,19 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      dav-server <protocol> <port> <root> | \
                      semantics-client <protocol> <base> | \
                      caching-client <protocol> <base> | \
-                     semantics-server <protocol> <port>>";
+                     semantics-server <protocol> <port> | \
+                     auth-client <protocol> <scheme> <url> <secret> | \
+                     auth-server <protocol> <port> <host> | \
+                     cookie-client <protocol> <base> | \
+                     cookie-server <protocol> <port> | \
+                     compression-client <protocol> <base> <codings> | \
+                     compression-server <protocol> <port> | \
+                     form-client <protocol> <base> <whitetext | httpd | nginx> | \
+                     form-server <protocol> <port> | \
+                     data-client <protocol> <base> <convert | store> | \
+                     data-server <protocol> <port> | \
+                     drafts-client <protocol> <base> <all | upload> | \
+                     drafts-server <protocol> <port>>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -124,9 +166,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         ["client", protocol, url] => match check_protocol(protocol) {
-            Ok(()) if [WS, WS_H2C].contains(protocol) => {
-                runtime(websocket::client(*protocol == WS_H2C, url))
-            }
+            Ok(()) if WEBSOCKETS.contains(protocol) => runtime(websocket::client(protocol, url)),
             Ok(()) => runtime(client(protocol, url, Output::Body)),
             Err(code) => code,
         },
@@ -170,12 +210,16 @@ fn main() -> ExitCode {
         }
         ["proxy-server", protocol, port] => {
             match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
-                Ok(port) => runtime(proxy::server(*protocol == H2C, port)),
+                Ok(port) => runtime(proxy::server(protocol, port)),
                 Err(code) => code,
             }
         }
         ["udp-client", protocol, template, target] => match check_proxy_protocol(protocol) {
-            Ok(()) => runtime(proxy::udp_client(*protocol == H2C, template, target)),
+            Ok(()) => runtime(proxy::udp_client(protocol, template, target)),
+            Err(code) => code,
+        },
+        ["tcp-client", protocol, template, target] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(proxy::tcp_client(protocol, template, target)),
             Err(code) => code,
         },
         ["semantics-client", protocol, base] => match check_protocol(protocol) {
@@ -195,6 +239,83 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             };
             runtime(report(semantics::server(protocol, port)))
+        }
+        ["auth-client", protocol, scheme, url, secret] => {
+            if let Err(code) = check_protocol(protocol) {
+                return code;
+            }
+            let Some(scheme) = auth::Scheme::parse(scheme) else {
+                eprintln!("unknown scheme `{scheme}`\n{USAGE}");
+                return ExitCode::from(2);
+            };
+            runtime(async {
+                match auth::client(protocol, scheme, url, secret).await {
+                    Ok(output) => {
+                        print!("{output}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(failure) => {
+                        eprintln!("{failure}");
+                        ExitCode::FAILURE
+                    }
+                }
+            })
+        }
+        ["auth-server", protocol, port, host] => {
+            match check_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(auth::server(protocol, port, host))),
+                Err(code) => code,
+            }
+        }
+        ["cookie-client", protocol, base] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(cookies::client(protocol, base))),
+            Err(code) => code,
+        },
+        ["cookie-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(cookies::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["compression-client", protocol, base, codings] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(compression::client(protocol, base, codings))),
+            Err(code) => code,
+        },
+        ["compression-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(compression::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["form-client", protocol, base, server] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(forms::client(protocol, base, server))),
+            Err(code) => code,
+        },
+        ["form-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(forms::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["data-client", protocol, base, mode] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(data::client(protocol, base, mode))),
+            Err(code) => code,
+        },
+        ["data-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(data::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["drafts-client", protocol, base, set] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(drafts::client(protocol, base, set))),
+            Err(code) => code,
+        },
+        ["drafts-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(drafts::server(protocol, port))),
+                Err(code) => code,
+            }
         }
         _ => {
             eprintln!("{USAGE}");
@@ -224,10 +345,10 @@ fn check_protocol(protocol: &str) -> Result<(), ExitCode> {
     }
 }
 
-/// The proxy scenarios run over `http/1.1` and `h2c` only.
+/// The proxy, cookie, form, data and draft scenarios are not for WebSockets.
 fn check_proxy_protocol(protocol: &str) -> Result<(), ExitCode> {
     check_protocol(protocol)?;
-    if protocol == WS || protocol == WS_H2C {
+    if WEBSOCKETS.contains(&protocol) {
         eprintln!("no proxy scenarios over {protocol}");
         return Err(ExitCode::from(2));
     }
@@ -275,9 +396,13 @@ enum Output {
 }
 
 async fn client(protocol: &str, url: &str, output: Output) -> ExitCode {
-    let client = Client::builder()
-        .http2_prior_knowledge(protocol == H2C)
-        .build();
+    let client = match transport::client(protocol) {
+        Ok(builder) => builder.build(),
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let received = hints::Received::default();
     let exchange = async {
         if let Output::Incremental = output {
@@ -345,7 +470,7 @@ async fn client(protocol: &str, url: &str, output: Output) -> ExitCode {
 
 async fn dav_client(protocol: &str, url: &str, profile: webdav::Profile) -> ExitCode {
     let mut passed = Vec::new();
-    let result = webdav::client(protocol == H2C, url, profile, &mut passed).await;
+    let result = webdav::client(protocol, url, profile, &mut passed).await;
     for step in passed {
         println!("{step}");
     }
@@ -359,7 +484,7 @@ async fn dav_client(protocol: &str, url: &str, profile: webdav::Profile) -> Exit
 }
 
 async fn dav_server(protocol: &str, port: u16, root: &str) -> ExitCode {
-    match webdav::server(protocol == H2C, port, root).await {
+    match webdav::server(protocol, port, root).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("WebDAV server failed: {error}");
@@ -369,12 +494,14 @@ async fn dav_server(protocol: &str, port: u16, root: &str) -> ExitCode {
 }
 
 async fn server(protocol: &str, port: u16) -> ExitCode {
-    let server = Server::builder()
-        .http2(protocol == H2C || protocol == WS_H2C)
-        .extended_connect(protocol == WS_H2C)
-        .bind(("0.0.0.0", port))
-        .await;
-    let server = match server {
+    let builder = match transport::server(protocol) {
+        Ok(builder) => builder,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let server = match builder.bind(("0.0.0.0", port)).await {
         Ok(server) => server,
         Err(error) => {
             eprintln!("cannot listen on port {port}: {error}");
@@ -382,7 +509,7 @@ async fn server(protocol: &str, port: u16) -> ExitCode {
         }
     };
     eprintln!("listening on port {port} ({protocol})");
-    let served = if protocol == WS || protocol == WS_H2C {
+    let served = if WEBSOCKETS.contains(&protocol) {
         server.serve(websocket::answer).await
     } else {
         server.serve(answer).await

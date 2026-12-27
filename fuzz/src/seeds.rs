@@ -42,6 +42,7 @@ pub const TARGETS: &[Target] = &[
     ("core_range", crate::core_range, core_range),
     ("core_redirect", crate::core_redirect, core_redirect),
     ("core_semantics", crate::core_semantics, core_semantics),
+    ("core_tls", crate::core_tls, crate::core_tls::seeds),
     ("core_uri", crate::core_uri, core_uri),
     ("iri_origin", crate::iri_origin, iri_origin),
     ("core_query", crate::core_query, core_query),
@@ -85,6 +86,19 @@ pub const TARGETS: &[Target] = &[
     ("ws_uri", crate::ws_uri, ws_uri),
     ("webdav_xml", crate::webdav_xml, webdav_xml),
     ("webdav_fields", crate::webdav_fields, webdav_fields),
+    (
+        "webdav_sync",
+        crate::webdav_sync,
+        crate::seeds_dav::webdav_sync,
+    ),
+    ("icalendar", crate::icalendar, crate::seeds_dav::icalendar),
+    ("caldav", crate::caldav, crate::seeds_dav::caldav),
+    ("carddav", crate::carddav, crate::seeds_dav::carddav),
+    (
+        "caldav_scheduling",
+        crate::caldav_scheduling,
+        crate::seeds_dav::caldav_scheduling,
+    ),
     (
         "negotiation_fields",
         crate::negotiation_fields,
@@ -138,6 +152,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_proxy::capsule_stream,
     ),
     (
+        "connect_tcp_stream",
+        crate::connect_tcp_stream,
+        crate::seeds_proxy::connect_tcp_stream,
+    ),
+    (
         "masque_templates",
         crate::masque_templates,
         crate::seeds_proxy::masque_templates,
@@ -152,6 +171,73 @@ pub const TARGETS: &[Target] = &[
         crate::bhttp_message,
         crate::seeds_proxy::bhttp_message,
     ),
+    (
+        "draft_fields",
+        crate::draft_fields,
+        crate::seeds_drafts::draft_fields,
+    ),
+    (
+        "upload_state",
+        crate::upload_state,
+        crate::seeds_drafts::upload_state,
+    ),
+    (
+        "cookie_fields",
+        crate::cookie_fields,
+        crate::seeds_cookie::cookie_fields,
+    ),
+    (
+        "cookie_jar",
+        crate::cookie_jar,
+        crate::seeds_cookie::cookie_jar,
+    ),
+    ("cbor", crate::cbor, crate::seeds_data::cbor),
+    (
+        "cbor_encoder",
+        crate::cbor_encoder,
+        crate::seeds_data::cbor_encoder,
+    ),
+    (
+        "compression_decode",
+        crate::compression_decode,
+        crate::seeds_compression::compression_decode,
+    ),
+    (
+        "compression_dictionary_encode",
+        crate::compression_dictionary_encode,
+        crate::seeds_compression::compression_dictionary_encode,
+    ),
+    (
+        "compression_dictionary",
+        crate::compression_dictionary,
+        crate::seeds_compression::compression_dictionary,
+    ),
+    (
+        "compression_encode",
+        crate::compression_encode,
+        crate::seeds_compression::compression_encode,
+    ),
+    (
+        "compression_negotiation",
+        crate::compression_negotiation,
+        crate::seeds_compression::compression_negotiation,
+    ),
+    (
+        "mime_entity",
+        crate::mime_entity,
+        crate::seeds_mime::mime_entity,
+    ),
+    (
+        "mime_encoding",
+        crate::mime_encoding,
+        crate::seeds_mime::mime_encoding,
+    ),
+    (
+        "multipart_body",
+        crate::multipart_body,
+        crate::seeds_mime::multipart_body,
+    ),
+    ("form_data", crate::form_data, crate::seeds_mime::form_data),
 ];
 
 /// Programs for `ws_conn`: a server and a client receiving fragments,
@@ -663,6 +749,7 @@ fn json_formats() -> Vec<Vec<u8>> {
         b"<https://example.org/a>\n; rel=\"author\"\n; anchor=\"https://example.org/r\",\n<https://example.org/b>; rel=memento",
         br#"{"linkset":[{"next":[{"href":"/a","type":"a","type*":[{"value":"b"},{"value":"c"}],"media*":[{"value":"m"},{"value":"n","language":"en"}]}]}]}"#,
         br#"{"linkset":[{"next":[{"href":"/a","title":"a","TITLE":"b","Media*":[{"value":"m"},{"value":"n"}]}]}]}"#,
+        br#"{"a":"\ud800","b":"\udc00\ud83d\ude00","\ud801":1,"\udc01":2,"a":"\uffff"}"#,
     ]
     .iter()
     .map(|s| s.to_vec())

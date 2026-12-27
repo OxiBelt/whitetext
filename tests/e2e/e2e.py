@@ -18,16 +18,26 @@ Two kinds of plain scenario exist:
 
 The scenarios of HTTP semantics and caching (conditional requests, ranges,
 redirects, negotiation, HTTP/1.0 and the client cache) run after them;
-`semantics.py` defines their checks. Scenarios of HTTP extensions (WebDAV
-and Early Hints) run the same way as the plain ones, for the HTTP protocols
-whitetext has; `extensions.py` defines their requests and checks. The
-proxy and tunnel scenarios (Forwarded, Proxy-Status, CDN-Loop, well-known
-URIs, UDP proxying, binary HTTP) are `proxy.py`'s.
+`semantics.py` defines their checks, and the cookie scenarios
+(`cookies.py`), those of content codings and compression dictionaries
+(`codings.py`), those of forms and `multipart` bodies (`forms.py`) and those
+of JSON and CBOR content (`data.py`) follow them. The authentication
+scenarios (`security.py`) run next.
+Scenarios of HTTP extensions (WebDAV and Early Hints) run the same way as
+the plain ones, for the HTTP protocols whitetext has; `extensions.py`
+defines their requests and checks. The proxy and tunnel scenarios
+(Forwarded, Proxy-Status, CDN-Loop, well-known URIs, UDP and TCP proxying,
+binary HTTP) are `proxy.py`'s. The scenarios of Internet-Drafts (resumable
+uploads, 419, `Unencoded-Digest`, `No-Vary-Search`) are `drafts.py`'s and
+run after the authentication ones.
 
 The WebSocket protocols have no server among the peers: the suite's server
 is a proxy to a `whitetext-e2e` server, so their curl scenario through the
 proxy needs whitetext too. curl cannot speak WebSocket over HTTP/2, so a
-`whitetext-e2e` client checks the server of `ws-h2c`.
+`whitetext-e2e` client checks the servers of `ws-h2c` and `wss-h2`.
+
+Every server of the protocols over TLS has the certificate of the run's
+own CA (`gen-pki.sh`), which is the only one the clients trust.
 
 Commands (tests/e2e/README.md describes them):
 
@@ -52,8 +62,14 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import codings
+import cookies
+import data
+import drafts
 import extensions
+import forms
 import proxy
+import security
 import semantics
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -152,7 +168,31 @@ PROTOCOLS: dict[str, Protocol] = {
         "WebSocket over h2c (RFC 8441)", "ws", None, "2", "ws-h2c",
         websocket=True, backend="ws", probe="h2c",
     ),
+    "wss": Protocol(
+        "WebSocket over HTTP/1.1 and TLS (RFC 6455)", "wss", ("--http1.1",), "1.1",
+        "wss", websocket=True, backend="ws", probe="http1-tls",
+    ),
+    "wss-h2": Protocol(
+        "WebSocket over h2 (RFC 8441)", "wss", None, "2", "wss-h2",
+        websocket=True, backend="ws", probe="h2",
+    ),
 }
+
+# The aliases of the whitetext servers in the run, by the protocol they
+# speak. The certificate of the run names the TLS ones.
+ALIASES = (
+    "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
+    "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}",
+)
+
+
+def certificate_names() -> list[str]:
+    """The names of the run's server certificate."""
+    return ["server"] + [
+        alias.format(name) for name, spec in PROTOCOLS.items()
+        if spec.scheme in ("https", "wss") for alias in ALIASES
+    ]
+
 
 # The paths of the `whitetext-e2e` WebSocket server: it greets with `BODY`
 # and then echoes messages, or closes right after the greeting. The echo
@@ -179,10 +219,13 @@ class Suite:
 
 SUITES: dict[str, Suite] = {
     "nginx": Suite(
-        "nginx 1.30",
+        "nginx 1.31",
         "nginx.Dockerfile",
         "/",
-        {"http1": 8080, "h2c": 8081, "http1-tls": 8443, "h2": 8443, "ws": 8082},
+        {
+            "http1": 8080, "h2c": 8081, "http1-tls": 8443, "h2": 8443,
+            "ws": 8082, "wss": 8444,
+        },
     ),
     "httpd": Suite(
         "Apache httpd 2.4",
@@ -191,6 +234,7 @@ SUITES: dict[str, Suite] = {
         {
             "http1": 8080, "h2c": 8080, "h2c-upgrade": 8080,
             "http1-tls": 8443, "h2": 8443, "ws": 8082, "ws-h2c": 8082,
+            "wss": 8444, "wss-h2": 8444,
         },
     ),
 }
@@ -247,6 +291,10 @@ class Scenario:
         if self.extension in proxy.PROXY_EXTENSIONS and spec.capability:
             # The suite's proxy forwards to the whitetext peer.
             needed.add(spec.capability)
+            if self.server == "peer":
+                backend = PROTOCOLS[proxy.BACKEND].capability
+                assert backend is not None
+                needed.add(backend)
         if self.server == "peer" and spec.backend is not None:
             backend = PROTOCOLS[spec.backend].capability
             if backend:
@@ -443,6 +491,11 @@ class Run:
         docker("network", "rm", self.network, check=False, capture=True)
         docker("volume", "rm", "--force", self.volume, check=False, capture=True)
 
+    @property
+    def options(self) -> tuple[str, ...]:
+        """The `docker run` options of a client: the network and the PKI."""
+        return ("--network", self.network, "--volume", f"{self.volume}:/pki:ro")
+
     def install_pki(self) -> None:
         """Generate the test PKI on the host and copy it into the volume.
 
@@ -450,7 +503,9 @@ class Run:
         where a bind mount of a host directory would not.
         """
         with tempfile.TemporaryDirectory(prefix="whitetext-e2e-pki.") as pki:
-            subprocess.run(["sh", str(E2E_DIR / "gen-pki.sh"), pki], check=True)
+            subprocess.run(
+                ["sh", str(E2E_DIR / "gen-pki.sh"), pki, *certificate_names()], check=True
+            )
             name = f"{self.id}-pki"
             self.containers.append(name)
             docker("create", "--name", name, "--volume", f"{self.volume}:/pki",
@@ -478,8 +533,7 @@ class Run:
     def client(self, image: str, *args: str) -> tuple[int, str, str]:
         """Run a client container; return its exit status, output and errors."""
         result = docker(
-            "run", "--rm", "--network", self.network,
-            "--volume", f"{self.volume}:/pki:ro",
+            "run", "--rm", *self.options,
             image, *args, check=False, capture=True,
         )
         return result.returncode, result.stdout, result.stderr
@@ -546,8 +600,7 @@ class Run:
                 "--dump-header", "-",
             )
         result = docker(
-            "run", "--rm", "--network", self.network,
-            "--volume", f"{self.volume}:/pki:ro",
+            "run", "--rm", *self.options,
             CLIENT_IMAGE,
             "--silent", "--show-error", "--fail", "--max-time", "10",
             "--cacert", "/pki/ca.crt", *spec.curl_flags, *request,
@@ -563,8 +616,7 @@ class Run:
         spec = PROTOCOLS[protocol]
         url = f"{spec.scheme}://{host}:{port}{FIELDS_PATH}"
         result = docker(
-            "run", "--rm", "--network", self.network,
-            "--volume", f"{self.volume}:/pki:ro",
+            "run", "--rm", *self.options,
             CLIENT_IMAGE,
             "--silent", "--show-error", "--fail", "--max-time", "10",
             "--cacert", "/pki/ca.crt", *spec.curl_flags,
@@ -579,8 +631,7 @@ class Run:
         assert spec.capability is not None
         url = f"{spec.scheme}://server:{port}{FIELDS_PATH}"
         result = docker(
-            "run", "--rm", "--network", self.network,
-            "--volume", f"{self.volume}:/pki:ro",
+            "run", "--rm", *self.options,
             whitetext_image(self.arch), "fields", spec.capability, url,
             check=False, capture=True,
         )
@@ -602,8 +653,7 @@ class Run:
         url = f"{spec.scheme}://{host}:{port}{path}"
         command = METHOD_COMMANDS[method]
         result = docker(
-            "run", "--rm", "--network", self.network,
-            "--volume", f"{self.volume}:/pki:ro",
+            "run", "--rm", *self.options,
             whitetext_image(self.arch), command, spec.capability, url,
             check=False, capture=True,
         )
@@ -703,8 +753,11 @@ def check_proxy(scenario: Scenario, status: int, output: str, errors: str) -> st
         return proxy.check_bhttp(version, status, output, errors, BODY)
     if extension == "connect-udp":
         return proxy.check_udp(version, status, output, errors, BODY)
+    if extension == "connect-tcp":
+        return proxy.check_tcp(version, status, output, errors, BODY)
     suite = scenario.name.split(" -> ")[1]
-    return proxy.check_forwarded(suite, status, output, errors)
+    scheme = PROTOCOLS[scenario.protocol].scheme
+    return proxy.check_forwarded(suite, scheme, status, output, errors)
 
 
 def check_fields_output(
@@ -844,16 +897,21 @@ def run_proxy(
     protocol = scenario.protocol
     spec = PROTOCOLS[protocol]
     capability = spec.capability or ""
-    host = whitetext_server(current, protocol, servers, proxy_server=True)
+    server = proxy.BACKEND if scenario.server == "peer" else protocol
+    host = whitetext_server(current, server, servers, proxy_server=True)
     if scenario.server == "peer":
-        base = f"http://server:{proxy.SUITE_PROXY_PORT}"
+        base = f"{spec.scheme}://server:{proxy.SUITE_PROXY_PORTS[protocol]}"
     else:
-        base = f"http://{host}:{proxy.WHITETEXT_PORT}"
+        base = f"{spec.scheme}://{host}:{proxy.WHITETEXT_PORT}"
     image = whitetext_image(current.arch)
     extension = scenario.extension
     if extension == "connect-udp":
         return current.client(
             image, "udp-client", capability, base + proxy.TEMPLATE_PATH, proxy.UDP_TARGET
+        )
+    if extension == "connect-tcp":
+        return current.client(
+            image, "tcp-client", capability, base + proxy.TCP_TEMPLATE_PATH, proxy.TCP_TARGET
         )
     if extension == "well-known":
         url = base + proxy.WELL_KNOWN_PATH
@@ -950,6 +1008,30 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                     failures += 1
 
             failures += semantics.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += cookies.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += codings.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += forms.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += data.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += security.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), log,
+            )
+            failures += drafts.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )

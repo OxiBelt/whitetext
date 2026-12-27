@@ -7,7 +7,7 @@ name = "whitetext-fuzz"
 description = "Fuzz targets for the whitetext parsers, codecs and connection state machines"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.101.0"
 license = "Apache-2.0"
 publish = false
 
@@ -17,6 +17,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+whitetext-compression = { path = "../crates/whitetext-compression", features = ["dictionary"] }
 whitetext-core = { path = "../crates/whitetext-core", features = [
   "alt-svc",
   "api-catalog",
@@ -25,15 +26,22 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "cache",
   "cache-groups",
   "cache-status",
+  "caldav",
+  "caldav-scheduling",
   "capsule",
+  "carddav",
+  "cbor",
   "cdn-loop",
   "client-hints",
   "conditional",
   "connect-ip",
+  "connect-tcp",
   "connect-udp",
   "content-disposition",
+  "cookie",
   "delta",
   "deprecation",
+  "form-data",
   "forwarded",
   "immutable",
   "incremental",
@@ -41,23 +49,30 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "link-template",
   "live-ranges",
   "memento",
+  "mime",
+  "multipart",
   "negotiation",
+  "no-vary-search",
   "origin",
   "patch",
+  "pre-denied",
   "problem-details",
   "proxy-status",
   "query",
   "range",
   "redirect",
+  "resumable-upload",
   "stale-content",
   "sunset",
   "targeted-cache-control",
   "tcn",
+  "tls",
   "webdav",
+  "webdav-sync",
   "well-known",
 ] }
 whitetext-h1 = { path = "../crates/whitetext-h1" }
-whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority"] }
+whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority", "tls"] }
 whitetext-security = { path = "../crates/whitetext-security", features = [
   "basic",
   "bearer",
@@ -69,6 +84,7 @@ whitetext-security = { path = "../crates/whitetext-security", features = [
   "precis",
   "scram",
   "signatures",
+  "unencoded-digest",
 ] }
 whitetext-ws = { path = "../crates/whitetext-ws" }
 libfuzzer-sys = "0.4"
@@ -182,6 +198,13 @@ bench = false
 [[bin]]
 name = "core_types"
 path = "fuzz_targets/core_types.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "core_tls"
+path = "fuzz_targets/core_tls.rs"
 test = false
 doc = false
 bench = false
@@ -341,6 +364,41 @@ doc = false
 bench = false
 
 [[bin]]
+name = "webdav_sync"
+path = "fuzz_targets/webdav_sync.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "icalendar"
+path = "fuzz_targets/icalendar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "caldav"
+path = "fuzz_targets/caldav.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "carddav"
+path = "fuzz_targets/carddav.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "caldav_scheduling"
+path = "fuzz_targets/caldav_scheduling.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "negotiation_fields"
 path = "fuzz_targets/negotiation_fields.rs"
 test = false
@@ -432,6 +490,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "connect_tcp_stream"
+path = "fuzz_targets/connect_tcp_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "masque_templates"
 path = "fuzz_targets/masque_templates.rs"
 test = false
@@ -448,6 +513,111 @@ bench = false
 [[bin]]
 name = "bhttp_message"
 path = "fuzz_targets/bhttp_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "draft_fields"
+path = "fuzz_targets/draft_fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "upload_state"
+path = "fuzz_targets/upload_state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cookie_fields"
+path = "fuzz_targets/cookie_fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cookie_jar"
+path = "fuzz_targets/cookie_jar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_decode"
+path = "fuzz_targets/compression_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_dictionary"
+path = "fuzz_targets/compression_dictionary.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_dictionary_encode"
+path = "fuzz_targets/compression_dictionary_encode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_encode"
+path = "fuzz_targets/compression_encode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_negotiation"
+path = "fuzz_targets/compression_negotiation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mime_entity"
+path = "fuzz_targets/mime_entity.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mime_encoding"
+path = "fuzz_targets/mime_encoding.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "multipart_body"
+path = "fuzz_targets/multipart_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "form_data"
+path = "fuzz_targets/form_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cbor"
+path = "fuzz_targets/cbor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cbor_encoder"
+path = "fuzz_targets/cbor_encoder.rs"
 test = false
 doc = false
 bench = false

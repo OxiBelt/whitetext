@@ -22,7 +22,7 @@ const TUNNEL_CHANNEL: usize = 4;
 impl Client {
     /// Opens a tunnel for the upgrade token `protocol`, which uses the
     /// Capsule Protocol, with the request made of `head`: a request for
-    /// an `http` URI that may carry fields of the token, such as
+    /// an `http` or `https` URI that may carry fields of the token, such as
     /// `connect-udp` and its target in the URI (RFC 9298). Returns the
     /// tunnel with the server's response.
     ///
@@ -35,6 +35,13 @@ impl Client {
     /// `Capsule-Protocol: ?1` (RFC 9297 §3.4); the method of `head` is
     /// replaced. No capsule is sent before the response arrived.
     ///
+    /// An `https` tunnel needs a TLS configuration (`Builder::tls`). Its
+    /// connection offers only HTTP/1.1 by ALPN, unless
+    /// `Builder::https_extended_connect` makes it an extended `CONNECT` on
+    /// the host's HTTP/2 connection. Dropping a tunnel over HTTP/1.1 and
+    /// TLS without finishing it closes the connection without a closure
+    /// alert, which the peer sees as an error.
+    ///
     /// A final response other than 101 (Switching Protocols) over
     /// HTTP/1.1, or 2xx over HTTP/2, fails with
     /// [`ErrorKind::TunnelRefused`]; a successful response with content
@@ -45,16 +52,28 @@ impl Client {
     /// the call in `tokio::time::timeout` to bound the rest.
     pub async fn open_tunnel(
         &self,
-        mut head: RequestHead,
+        head: RequestHead,
         protocol: &str,
         config: Config,
     ) -> Result<(Tunnel, ResponseHead), Error> {
+        let (transport, response) = self.open_transport(head, protocol).await?;
+        Ok((Tunnel::new(transport, config), response))
+    }
+
+    /// Sends the request of [`open_tunnel`](Self::open_tunnel) and returns
+    /// what carries the tunnel, for protocols that read their capsules
+    /// their own way.
+    pub(crate) async fn open_transport(
+        &self,
+        mut head: RequestHead,
+        protocol: &str,
+    ) -> Result<(Transport, ResponseHead), Error> {
         let token = Protocol::from_bytes(protocol.as_bytes()).map_err(|_| ErrorKind::InvalidUri)?;
         head.headers.remove(HeaderName::CAPSULE_PROTOCOL);
         head.headers
             .append(HeaderName::CAPSULE_PROTOCOL, header_value());
         #[cfg(feature = "h2")]
-        if self.inner.config.http2.is_some() {
+        if self.tunnels_over_http2(head.scheme.as_ref()) {
             head.method = Method::CONNECT;
             head.protocol = Some(token);
             let (sender, body) = Body::channel(TUNNEL_CHANNEL);
@@ -66,8 +85,7 @@ impl Client {
                 return Err(ErrorKind::TunnelRefused(Box::new(head)).into());
             }
             check_response(&head)?;
-            let tunnel = Tunnel::new(Transport::Tunnel(incoming, sender), config);
-            return Ok((tunnel, head));
+            return Ok((Transport::Tunnel(incoming, sender), head));
         }
         head.method = Method::GET;
         head.protocol = None;
@@ -89,6 +107,7 @@ impl Client {
         let response = loop {
             if pooled.conn.has_output() {
                 pooled.io.write_all(&pooled.conn.take_output()).await?;
+                pooled.io.flush().await?;
             }
             match pooled.conn.poll_event()? {
                 Some(ClientEvent::Response(head)) => break head,
@@ -118,8 +137,9 @@ impl Client {
             .take_upgraded()
             .ok_or(ErrorKind::ConnectionClosed)?;
         pooled.io.write_all(&upgraded.output).await?;
-        let transport = Transport::Io(Box::new(pooled.io), upgraded.input);
-        Ok((Tunnel::new(transport, config), response))
+        pooled.io.flush().await?;
+        let transport = Transport::Io(pooled.io.into_io(), upgraded.input);
+        Ok((transport, response))
     }
 }
 

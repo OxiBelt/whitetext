@@ -515,18 +515,27 @@ async fn applications_that_do_not_read_hold_the_peer_back() {
 /// task gives up after `CLOSE_TIMEOUT` rather than wait forever.
 #[tokio::test(start_paused = true)]
 async fn abandoned_connections_end_even_if_the_peer_does_not_read() {
-    let service = |request: Request<Body>| async move {
-        let (response, upgrade) = Accept::read(request).unwrap().accept(None).unwrap();
-        tokio::spawn(async move {
-            let socket = upgrade.await.unwrap();
-            let message = vec![0; 1 << 20];
-            while tokio::time::timeout(Duration::from_secs(1), socket.send_binary(message.clone()))
+    let (dropped_tx, mut dropped_rx) = mpsc::channel(1);
+    let service = move |request: Request<Body>| {
+        let dropped_tx = dropped_tx.clone();
+        async move {
+            let (response, upgrade) = Accept::read(request).unwrap().accept(None).unwrap();
+            tokio::spawn(async move {
+                let socket = upgrade.await.unwrap();
+                let message = vec![0; 1 << 20];
+                while tokio::time::timeout(
+                    Duration::from_secs(1),
+                    socket.send_binary(message.clone()),
+                )
                 .await
                 .is_ok_and(|sent| sent.is_ok())
-            {}
-            // Dropped while the output is backed up.
-        });
-        response
+                {}
+                // Dropped while the output is backed up.
+                drop(socket);
+                dropped_tx.send(()).await.unwrap();
+            });
+            response
+        }
     };
     // No timers but the WebSocket's, since paused time jumps to them.
     let builder = Server::builder()
@@ -535,6 +544,10 @@ async fn abandoned_connections_end_even_if_the_peer_does_not_read() {
     let addr = start_with(builder, service).await;
     let mut stream = TcpStream::connect(&addr).await.unwrap();
     stream.write_all(&raw_handshake(&addr, "13")).await.unwrap();
+    // Without a timer until then: paused time would jump to its end as
+    // soon as the loopback I/O of the handshake left the runtime idle, and
+    // reading would start before the output backs up.
+    dropped_rx.recv().await.unwrap();
     tokio::time::sleep(whitetext::websocket::CLOSE_TIMEOUT * 3).await;
     // Real time again, so that waiting for loopback I/O moves no clock.
     tokio::time::resume();

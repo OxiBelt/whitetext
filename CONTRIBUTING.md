@@ -103,6 +103,17 @@ cargo clippy -p whitetext-h2 --all-targets --no-default-features --locked -- -D 
 cargo clippy -p whitetext --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1 --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h2 --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features std --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features gzip --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features deflate --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features brotli --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features zstd --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features dictionary --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features gzip --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression-dictionary --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,gzip,zstd --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features security --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,basic --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,bearer --locked -- -D warnings
@@ -114,6 +125,8 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,scra
 cargo clippy -p whitetext --all-targets --no-default-features --features mutual --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutual --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutual,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,unencoded-digest,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features unencoded-digest --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features basic --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features bearer --locked -- -D warnings
@@ -133,10 +146,32 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,cdn-
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,well-known --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,capsule --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-udp --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-tcp --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-ip --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,bhttp --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav-sync --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,caldav --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,carddav --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,caldav-scheduling --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,pre-denied --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,no-vary-search --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,resumable-upload --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features resumable-upload --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,cookie --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features json --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features cbor --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,json,cbor --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features tls --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --features tls --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,multipart --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features multipart --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,form-data --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features form-data --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-auth --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-fields --locked -- -D warnings
+cargo clippy -p whitetext-security --all-targets --no-default-features --features unencoded-digest --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features ece --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features precis --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features signatures --locked -- -D warnings
@@ -160,9 +195,22 @@ job that installs exactly the `rust-version` of `Cargo.toml`, independently
 of `rust-toolchain.toml`. Its unit test matrix covers the MSRV and stable on
 Linux x86-64, Linux aarch64, macOS 27 arm64, Windows x86-64 and Windows 11
 arm64, and beta and nightly on Linux x86-64 (nightly failures do not fail the
-run). It also stages the released crates as a release would and packages them
-(`release_contract.py package-check`), and runs `cargo deny` (advisories,
-licences, bans, sources) with a checksum-pinned binary.
+run). The same tests run with the MSRV and stable against musl libc in Alpine
+Linux containers on x86-64, aarch64 and riscv64; riscv64 is cross-built on
+x86-64 and run under QEMU user-mode emulation (`scripts/ci/alpine.sh`). The
+test commands, including the feature sets, are in `scripts/ci/test.sh`, which
+runs them with the selected toolchain:
+
+```sh
+scripts/ci/test.sh
+RUST_TOOLCHAIN=stable scripts/ci/alpine.sh scripts/ci/test.sh
+CROSS_TARGET=riscv64gc-unknown-linux-musl scripts/ci/alpine.sh scripts/ci/test.sh
+```
+
+It also stages the released crates as a release would and packages them
+(`release_contract.py package-check`), also in Alpine Linux on the same three
+architectures, and runs `cargo deny` (advisories, licences, bans, sources)
+with a checksum-pinned binary.
 
 The fuzz harnesses in `fuzz/` (a cargo-fuzz project outside the workspace,
 with its own lockfile) are checked with the pinned toolchain, and the fuzz
@@ -183,7 +231,7 @@ locally for a few minutes, and new modules should add or extend a target;
 see [Fuzz targets](fuzz/README.md):
 
 ```sh
-FUZZ_TOOLCHAIN=nightly-2026-11-30 scripts/fuzz/run-targets.sh 120 h1_server_conn
+FUZZ_TOOLCHAIN=nightly-2026-12-16 scripts/fuzz/run-targets.sh 120 h1_server_conn
 ```
 
 A fuzz crash is a potential vulnerability: handle it under
@@ -194,7 +242,8 @@ The Docker end-to-end matrix runs HTTP clients and servers in separate
 containers: nginx and Apache httpd with curl as the reference client, over
 HTTP/1.1, h2c and h2, on Linux x86-64 and Linux aarch64 runners only; it does
 not run on Windows or macOS. Its whitetext scenarios run for the protocols
-whitetext implements (HTTP/1.1 over TCP so far) and are pending for the others.
+whitetext implements (HTTP/1.1, `h2c`, `h2` and WebSockets, over TCP and TLS)
+and are pending for the others.
 It needs a Linux host with Docker, OpenSSL and the musl target of the host;
 see [Docker end-to-end tests](tests/e2e/README.md):
 

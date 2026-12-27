@@ -1,5 +1,7 @@
-//! JSON (RFC 8259) for the JSON-based formats of the header-field modules:
-//! problem details (RFC 9457) and link sets (RFC 9264).
+//! JSON (RFC 8259): values, a parser and a serializer.
+//!
+//! Problem details (RFC 9457) and link sets (RFC 9264) build on this
+//! module; applications use it for `application/json` content.
 //!
 //! ```
 //! use whitetext_core::json::Value;
@@ -12,15 +14,18 @@
 //! # Ok::<(), Box<dyn core::error::Error>>(())
 //! ```
 //!
-//! Parsing is strict RFC 8259 with the I-JSON rules of RFC 7493 §2.1 and
-//! §2.3: the text must be UTF-8 (a leading byte order mark is ignored,
-//! RFC 8259 §8.1), strings and names must not contain surrogates or
-//! noncharacters, written or escaped, and names in an object must be
-//! unique. Nesting is limited to [`MAX_DEPTH`] levels, so the parser's
-//! stack use is bounded. Time is O(n log n) in the number of object
-//! members. The parsed value takes at most about 40 times the input's size
-//! in memory (many tiny objects or numbers are the worst case), so the
-//! caller's body size limit bounds the cost (RFC 8259 §9) and should allow
+//! [`Value::parse`] is strict RFC 8259 with the I-JSON rules of RFC 7493
+//! §2.1 and §2.3: the text must be UTF-8 (a leading byte order mark is
+//! ignored, RFC 8259 §8.1), strings and names must not contain surrogates
+//! or noncharacters, written or escaped, and names in an object must be
+//! unique. RFC 8259 leaves what texts that break the I-JSON rules mean to
+//! the receiver (§4, §8.2), so two receivers of one text may disagree;
+//! [`Value::parse_with`] and [`ParseOptions`] accept them where they must
+//! be read. Nesting is limited to [`MAX_DEPTH`] levels (RFC 8259 §9), so
+//! the parser's stack use is bounded. Time is O(n log n) in the number of
+//! object members. The parsed value takes at most about 40 times the
+//! input's size in memory (many tiny objects or numbers are the worst
+//! case), so the caller's body size limit bounds the cost and should allow
 //! for that factor.
 //!
 //! Numbers keep their text ([`Number`]), so no precision is lost; they are
@@ -30,6 +35,7 @@
 //! thousands of levels) can overflow the stack, and their text does not
 //! parse back.
 
+mod options;
 mod parse;
 mod write;
 
@@ -41,7 +47,9 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+use core::str::FromStr;
 
+pub use options::{DuplicateNames, ParseOptions};
 pub use parse::ParseError;
 #[cfg_attr(not(feature = "linkset"), allow(unused_imports))]
 pub(crate) use parse::is_noncharacter;
@@ -49,6 +57,10 @@ pub(crate) use parse::is_noncharacter;
 /// The deepest nesting of arrays and objects that [`Value::parse`]
 /// accepts.
 pub const MAX_DEPTH: usize = 128;
+
+/// The media type of a JSON text, `application/json` (RFC 8259 §11). It has
+/// no parameters: JSON between systems is UTF-8 (§8.1).
+pub const MEDIA_TYPE: &str = "application/json";
 
 /// A JSON value (RFC 8259 §3).
 #[derive(Clone, Debug, PartialEq)]
@@ -68,10 +80,15 @@ pub enum Value {
 }
 
 impl Value {
-    /// Parses a JSON text (RFC 8259 §2), as described in the
-    /// [module docs](self).
+    /// Parses a JSON text (RFC 8259 §2) with the I-JSON rules, as
+    /// described in the [module docs](self).
     pub fn parse(input: &[u8]) -> Result<Self, ParseError> {
-        parse::parse(input)
+        Self::parse_with(input, ParseOptions::new())
+    }
+
+    /// Parses a JSON text (RFC 8259 §2) as `options` say.
+    pub fn parse_with(input: &[u8], options: ParseOptions) -> Result<Self, ParseError> {
+        parse::parse(input, options)
     }
 
     /// The compact JSON text of the value.
@@ -242,6 +259,16 @@ impl Number {
     }
 }
 
+/// Reads a number as written in JSON (RFC 8259 §6), with nothing around
+/// it.
+impl FromStr for Number {
+    type Err = ParseError;
+
+    fn from_str(s: &str) -> Result<Self, ParseError> {
+        parse::number(s)
+    }
+}
+
 impl From<i64> for Number {
     fn from(n: i64) -> Self {
         Self(alloc::format!("{n}").into())
@@ -250,6 +277,12 @@ impl From<i64> for Number {
 
 impl From<u64> for Number {
     fn from(n: u64) -> Self {
+        Self(alloc::format!("{n}").into())
+    }
+}
+
+impl From<i128> for Number {
+    fn from(n: i128) -> Self {
         Self(alloc::format!("{n}").into())
     }
 }

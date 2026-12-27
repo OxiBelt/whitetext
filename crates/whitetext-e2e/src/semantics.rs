@@ -17,13 +17,13 @@ use whitetext::conditional::{Preconditions, Validators};
 use whitetext::date::HttpDate;
 use whitetext::etag::EntityTag;
 use whitetext::media_type::MediaType;
-use whitetext::server::{Server, check_preconditions, choose_media_type, respond_with_ranges};
+use whitetext::server::{check_preconditions, choose_media_type, respond_with_ranges};
 use whitetext::{
     Body, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
     StatusCode, Uri,
 };
 
-use crate::{BODY, H2C, MAX_BODY};
+use crate::{BODY, MAX_BODY, transport};
 
 /// A static file with validators on every server of the scenarios.
 pub(crate) const FILE: &str = "/e2e.txt";
@@ -47,12 +47,11 @@ type Failure = String;
 /// prints a line per passed check.
 pub(crate) async fn client(protocol: &str, base: &str) -> Result<(), Failure> {
     let checks = async {
-        let h2 = protocol == H2C;
         let results = [
-            ("conditional", conditional(h2, base).await),
-            ("range", range(h2, base).await),
-            ("redirect", redirect(h2, base).await),
-            ("cache", cache(h2, base).await),
+            ("conditional", conditional(protocol, base).await),
+            ("range", range(protocol, base).await),
+            ("redirect", redirect(protocol, base).await),
+            ("cache", cache(protocol, base).await),
         ];
         let mut failed = Vec::new();
         for (name, result) in results {
@@ -75,8 +74,8 @@ pub(crate) async fn client(protocol: &str, base: &str) -> Result<(), Failure> {
         .map_err(|_| format!("no result within {TIMEOUT:?}"))?
 }
 
-fn builder(h2: bool) -> whitetext::client::Builder {
-    Client::builder().http2_prior_knowledge(h2)
+fn builder(protocol: &str) -> Result<whitetext::client::Builder, Failure> {
+    transport::client(protocol)
 }
 
 /// `GET base + path` with `fields`; the response and its body.
@@ -118,8 +117,8 @@ fn field<'a>(response: &'a Response<Body>, name: &HeaderName) -> Option<&'a [u8]
 
 /// The validators of [`FILE`] answer `If-None-Match` and
 /// `If-Modified-Since` with 304 (RFC 9110 §13).
-async fn conditional(h2: bool, base: &str) -> Result<(), Failure> {
-    let client = builder(h2).build();
+async fn conditional(protocol: &str, base: &str) -> Result<(), Failure> {
+    let client = builder(protocol)?.build();
     let (response, body) = get(&client, base, FILE, &[]).await?;
     expect_status("GET", &response, StatusCode::OK)?;
     if body != BODY.as_bytes() {
@@ -162,8 +161,8 @@ async fn conditional(h2: bool, base: &str) -> Result<(), Failure> {
 }
 
 /// One range is a 206 with `Content-Range` (RFC 9110 §14).
-async fn range(h2: bool, base: &str) -> Result<(), Failure> {
-    let client = builder(h2).build();
+async fn range(protocol: &str, base: &str) -> Result<(), Failure> {
+    let client = builder(protocol)?.build();
     let (response, body) = get(&client, base, FILE, &[(HeaderName::RANGE, b"bytes=0-3")]).await?;
     expect_status("Range", &response, StatusCode::PARTIAL_CONTENT)?;
     let expected = format!("bytes 0-3/{}", BODY.len());
@@ -181,8 +180,8 @@ async fn range(h2: bool, base: &str) -> Result<(), Failure> {
 
 /// [`REDIRECT`] is a 301 to [`FILE`], which the client follows when
 /// asked to (RFC 9110 §15.4).
-async fn redirect(h2: bool, base: &str) -> Result<(), Failure> {
-    let (response, _) = get(&builder(h2).build(), base, REDIRECT, &[]).await?;
+async fn redirect(protocol: &str, base: &str) -> Result<(), Failure> {
+    let (response, _) = get(&builder(protocol)?.build(), base, REDIRECT, &[]).await?;
     expect_status(
         "redirect not followed",
         &response,
@@ -195,7 +194,7 @@ async fn redirect(h2: bool, base: &str) -> Result<(), Failure> {
             String::from_utf8_lossy(location)
         ));
     }
-    let client = builder(h2).follow_redirects(5).build();
+    let client = builder(protocol)?.follow_redirects(5).build();
     let (response, body) = get(&client, base, REDIRECT, &[]).await?;
     expect_status("redirect followed", &response, StatusCode::OK)?;
     if body != BODY.as_bytes() {
@@ -206,9 +205,9 @@ async fn redirect(h2: bool, base: &str) -> Result<(), Failure> {
 
 /// A second `GET` of [`FILE`] comes from the client's cache, fresh or
 /// revalidated, which `Age` shows (RFC 9111 §4, §5.1).
-async fn cache(h2: bool, base: &str) -> Result<(), Failure> {
+async fn cache(protocol: &str, base: &str) -> Result<(), Failure> {
     let cache = MemoryCache::new(1 << 20);
-    let client = builder(h2).cache(cache.clone()).build();
+    let client = builder(protocol)?.cache(cache.clone()).build();
     let (response, _) = get(&client, base, FILE, &[]).await?;
     expect_status("first GET", &response, StatusCode::OK)?;
     // `Age` must come from the cache, not from the origin.
@@ -231,8 +230,7 @@ async fn cache(h2: bool, base: &str) -> Result<(), Failure> {
 
 /// Serves the semantics routes on `port` until stopped.
 pub(crate) async fn server(protocol: &str, port: u16) -> Result<(), Failure> {
-    let server = Server::builder()
-        .http2(protocol == H2C)
+    let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;

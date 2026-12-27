@@ -9,7 +9,8 @@ types and the high-level API on Tokio: `client::Client`, with a pool of
 persistent connections, `server::Server`, which answers requests with a
 `server::Service`, and `Body`, in memory or streamed. The high-level API
 speaks HTTP/1.1 and HTTP/2 over cleartext (`h2c`; the client with prior
-knowledge) over TCP; HTTPS waits for the TLS integration.
+knowledge) over TCP, and both over TLS with the `tls` feature
+(`server::Builder::tls` and `client::Builder::tls`, with browntls).
 
 ```rust
 let client = whitetext::client::Client::new();
@@ -27,8 +28,8 @@ for applications that drive the I/O themselves:
 | `ws` | `whitetext::ws` | `whitetext-ws` | WebSocket (RFC 6455) |
 
 With `ws` and `h1`, `whitetext::websocket` adds WebSocket connections to the
-client (`ws://`) and the server, over HTTP/1.1 and, with `extended-connect`,
-over `h2c` (RFC 8441).
+client and the server, over HTTP/1.1 and, with `extended-connect`, over
+HTTP/2 (RFC 8441); `wss://` needs `tls`.
 
 The `security` feature adds the HTTP security mechanisms of
 `whitetext-security` as `whitetext::security`, with the cryptography provider
@@ -44,6 +45,18 @@ server (`server::RequireBasic`, `server::RequireBearer`,
 `server::RequireDigest`, `server::RequireScram`,
 `server::RequireMutual`).
 
+The features `gzip`, `deflate`, `brotli` and `zstd` add the content codings
+of `whitetext-compression` as `whitetext::compression`: decoders, encoders
+and the choice of a response's coding, without I/O, and bodies that are
+decoded or encoded as they are read. With `h1`,
+`client::Builder::decompress` asks servers for encoded content and decodes
+it, `server::Compress` encodes the responses of a service and
+`server::Decompress` decodes its requests. `compression-dictionary` adds
+the negotiation of compression dictionaries and the coding `dcz`, with
+`brotli` also `dcb` (RFC 9842), and with `h1` `client::Dictionaries`, with
+which a client keeps and uses them, and `server::Dictionaries`, with which
+`server::Compress` does.
+
 See the [project README](https://github.com/OxiBelt/whitetext#readme).
 
 On x86-64, the x86-64-v3 CPU level is required (AVX2, BMI2 and FMA, among
@@ -56,5 +69,5 @@ x86-64 builds, for example in the application's `.cargo/config.toml`:
 rustflags = ["-C", "target-cpu=x86-64-v3"]
 ```
 
-Rust 1.100.0 or newer is required. Licensed under
+Rust 1.101.0 or newer is required. Licensed under
 [Apache-2.0](https://github.com/OxiBelt/whitetext/blob/main/LICENSE).

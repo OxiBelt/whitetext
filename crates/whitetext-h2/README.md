@@ -13,8 +13,9 @@ connection state machine (`conn`) for clients and servers. HTTP/2
 extensions are cargo features, off by default: `extended-connect`
 (RFC 8441, extended `CONNECT` and the `:protocol` pseudo-header field),
 `priority` (RFC 9218, `PRIORITY_UPDATE` and stream priorities),
-`alt-svc` (RFC 7838, the `ALTSVC` frame) and `origin-frame` (RFC 8336,
-the `ORIGIN` frame and the Origin Set, for `h2` connections).
+`alt-svc` (RFC 7838, the `ALTSVC` frame), `origin-frame` (RFC 8336,
+the `ORIGIN` frame and the Origin Set, for `h2` connections) and `tls`
+(RFC 9113 §9.2, the TLS versions and cipher suites `h2` allows).
 See the
 [project README](https://github.com/OxiBelt/whitetext#readme).
 
@@ -28,5 +29,5 @@ x86-64 builds, for example in the application's `.cargo/config.toml`:
 rustflags = ["-C", "target-cpu=x86-64-v3"]
 ```
 
-Rust 1.100.0 or newer is required. Licensed under
+Rust 1.101.0 or newer is required. Licensed under
 [Apache-2.0](https://github.com/OxiBelt/whitetext/blob/main/LICENSE).

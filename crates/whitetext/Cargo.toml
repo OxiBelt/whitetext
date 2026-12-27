@@ -35,8 +35,8 @@ extended-connect = ["h2", "whitetext-h2/extended-connect"]
 # order of their priorities.
 priority = ["h2", "whitetext-core/priority", "whitetext-h2/priority"]
 # The `ORIGIN` frame (RFC 8336): `whitetext::h2` gets the frame and the
-# Origin Set of a connection. They apply to `h2` only, so the `h2c` client
-# and server leave them off until TLS support.
+# Origin Set of a connection. They apply to `h2` only; the high-level client
+# uses a connection for one origin and leaves them off.
 origin-frame = ["h2", "whitetext-h2/origin-frame"]
 # The WebSocket Protocol (RFC 6455): `whitetext::ws` (`whitetext-ws`), and
 # with `h1` `whitetext::websocket`, WebSocket connections of the client
@@ -114,8 +114,12 @@ client-hints = ["sf", "whitetext-core/client-hints"]
 deprecation = ["sf", "whitetext-core/deprecation"]
 # The `Sunset` field (RFC 8594): `whitetext::sunset`.
 sunset = ["whitetext-core/sunset"]
-# JSON (RFC 8259): `whitetext::json`.
+# JSON (RFC 8259): `whitetext::json`, with requests and responses whose
+# content is JSON.
 json = ["whitetext-core/json"]
+# CBOR (RFC 8949): `whitetext::cbor`, with requests and responses whose
+# content is CBOR.
+cbor = ["whitetext-core/cbor"]
 # Problem Details for HTTP APIs (RFC 9457): `whitetext::problem_details`.
 problem-details = ["json", "whitetext-core/problem-details"]
 # Link sets (RFC 9264): `whitetext::linkset`.
@@ -132,6 +136,38 @@ alt-svc = ["whitetext-core/alt-svc", "whitetext-h2?/alt-svc"]
 # Extensions, passed on to `whitetext-core`; see its manifest.
 # WebDAV (RFC 4918) and bindings (RFC 5842): `whitetext::webdav`.
 webdav = ["whitetext-core/webdav", "tokio/fs"]
+# Preferences (RFC 7240): `whitetext::prefer`.
+prefer = ["whitetext-core/prefer"]
+# The `Prefer` field in WebDAV (RFC 8144): `whitetext::webdav_prefer`.
+webdav-prefer = ["webdav", "prefer", "whitetext-core/webdav-prefer"]
+# Extended MKCOL (RFC 5689): `whitetext::webdav_mkcol`.
+webdav-mkcol = ["webdav", "whitetext-core/webdav-mkcol"]
+# POST to add collection members (RFC 5995): `whitetext::webdav_add_member`.
+webdav-add-member = ["webdav", "whitetext-core/webdav-add-member"]
+# Quota and size properties (RFC 4331): `whitetext::webdav_quota`.
+webdav-quota = ["webdav", "whitetext-core/webdav-quota"]
+# Ordered collections (RFC 3648): `whitetext::webdav_ordering`.
+webdav-ordering = ["webdav", "whitetext-core/webdav-ordering"]
+# Redirect reference resources (RFC 4437): `whitetext::webdav_redirectref`.
+webdav-redirectref = ["webdav", "whitetext-core/webdav-redirectref"]
+# Access control (RFC 3744): `whitetext::webdav_acl`.
+webdav-acl = ["webdav", "whitetext-core/webdav-acl"]
+# SEARCH (RFC 5323) with `DAV:basicsearch`: `whitetext::webdav_search`.
+webdav-search = ["webdav", "whitetext-core/webdav-search"]
+# Versioning (RFC 3253): `whitetext::webdav_versioning`.
+webdav-versioning = ["webdav", "whitetext-core/webdav-versioning"]
+# The iCalendar data format (RFC 5545): `whitetext::icalendar`.
+icalendar = ["whitetext-core/icalendar"]
+# Collection synchronization for WebDAV (RFC 6578): `whitetext::webdav_sync`.
+webdav-sync = ["webdav", "whitetext-core/webdav-sync"]
+# Calendaring extensions to WebDAV, CalDAV (RFC 4791): `whitetext::caldav`.
+caldav = ["webdav", "icalendar", "whitetext-core/caldav"]
+# Scheduling extensions to CalDAV (RFC 6638): `whitetext::caldav_scheduling`.
+caldav-scheduling = ["caldav", "whitetext-core/caldav-scheduling"]
+# The vCard data format (RFC 6350, RFC 2426): `whitetext::vcard`.
+vcard = ["whitetext-core/vcard"]
+# vCard extensions to WebDAV, CardDAV (RFC 6352): `whitetext::carddav`.
+carddav = ["webdav", "vcard", "whitetext-core/carddav"]
 # PATCH (RFC 5789): `whitetext::patch`.
 patch = ["whitetext-core/patch"]
 # Early data (RFC 8470): `whitetext::early_data` and, with `h1`,
@@ -170,10 +206,75 @@ connect-udp = ["capsule", "proxy-status", "whitetext-core/connect-udp"]
 # client and server wait for TLS, which IP proxying requires (§4); enables
 # `capsule`.
 connect-ip = ["capsule", "whitetext-core/connect-ip"]
+# Template-driven TCP proxying (CONNECT-TCP,
+# draft-ietf-httpbis-connect-tcp-18): `whitetext::connect_tcp`, and with
+# `h1` TCP tunnels: `Client::connect_tcp` and the `server::TcpProxy`
+# service, which reports outcomes in `Proxy-Status`; enables `capsule` and
+# `proxy-status`.
+connect-tcp = ["capsule", "proxy-status", "whitetext-core/connect-tcp"]
 # Binary Representation of HTTP Messages (RFC 9292): `whitetext::bhttp`,
 # with conversions from and to requests and responses, and with `h1`
 # `Client::send_binary`.
 bhttp = ["whitetext-core/bhttp"]
+# Resumable uploads (draft-ietf-httpbis-resumable-upload-16):
+# `whitetext::resumable_upload`; enables `sf` and `problem-details`. With
+# `h1`, `server::ResumableUploads` keeps upload resources whose URIs come
+# from `getrandom`.
+resumable-upload = [
+    "sf",
+    "problem-details",
+    "whitetext-core/resumable-upload",
+    "dep:getrandom",
+]
+# The `No-Vary-Search` field (draft-ietf-httpbis-no-vary-search-11):
+# `whitetext::no_vary_search`, and `client::MemoryCache` serves stored
+# responses for equivalent URIs; enables `sf` and `cache`.
+no-vary-search = ["sf", "cache", "whitetext-core/no-vary-search"]
+# The 419 (Purpose Declined) status code and the `Sec-Purpose` field
+# (draft-ietf-httpbis-pre-denied-01): `whitetext::pre_denied`, and with `h1`
+# `server::DeclinePurpose` and a client that discards the content of 419
+# responses; enables `sf`.
+pre-denied = ["sf", "whitetext-core/pre-denied"]
+# HTTP cookies (draft-ietf-httpbis-rfc6265bis-22, obsoleting RFC 6265, RFC
+# 2965 and RFC 2109): `whitetext::cookie`, the `Set-Cookie` and `Cookie`
+# fields and a user agent's cookie store, and with `h1` `client::CookieJar`
+# for `client::Builder::cookie_jar`.
+cookie = ["whitetext-core/cookie"]
+# HTTP over TLS with browntls: `whitetext::tls`, and with `h1` HTTPS in
+# the server and the client (`Builder::tls` of each), with HTTP/2 over TLS
+# (`h2`) chosen by ALPN when `h2` is on. TLS 1.3; `tls12` adds TLS 1.2, which the TLS
+# configuration must then enable.
+tls = ["dep:browntls", "whitetext-core/tls", "whitetext-h2?/tls"]
+tls12 = ["tls", "browntls/tls12"]
+
+# The content codings (RFC 9110 §8.4.1): `whitetext::compression`
+# (`whitetext-compression`), which decodes and encodes bodies, and with
+# `h1` `client::Builder::decompress`, `server::Compress` and
+# `server::Decompress`. The features below turn it on, each with its
+# coding; alone it has none.
+compression = ["dep:whitetext-compression"]
+# `gzip` (RFC 1952).
+gzip = ["compression", "whitetext-compression/gzip"]
+# `deflate`: zlib (RFC 1950) around DEFLATE (RFC 1951).
+deflate = ["compression", "whitetext-compression/deflate"]
+# `br`: Brotli (RFC 7932).
+brotli = ["compression", "whitetext-compression/brotli"]
+# `zstd`: Zstandard (RFC 8878, RFC 9659).
+zstd = ["compression", "whitetext-compression/zstd"]
+# Compression Dictionary Transport (RFC 9842):
+# `whitetext::compression::dictionary`, the fields that negotiate a
+# dictionary and the coding `dcz`, with `brotli` also `dcb`, and with `h1`
+# `client::Dictionaries` and `server::Dictionaries`; enables `zstd`, `sf` and
+# `cache`, which tells how long one is fresh.
+compression-dictionary = ["zstd", "sf", "cache", "whitetext-compression/dictionary"]
+# MIME entities (RFC 2045): `whitetext::mime`, the header fields of body
+# parts and the content transfer encodings.
+mime = ["whitetext-core/mime"]
+# Multipart bodies (RFC 2046): `whitetext::multipart`, with a reader and a
+# sender for message bodies. Boundaries are drawn from `getrandom`.
+multipart = ["mime", "dep:getrandom", "whitetext-core/multipart"]
+# Forms in `multipart/form-data` (RFC 7578): `whitetext::form_data`.
+form-data = ["multipart", "content-disposition", "whitetext-core/form-data"]
 
 # HTTP security mechanisms (authentication schemes, message signatures,
 # digests, encrypted content coding): `whitetext::security`
@@ -192,6 +293,10 @@ basic = ["security", "auth", "dep:zeroize", "whitetext-security/basic"]
 bearer = ["security", "auth", "whitetext-security/bearer"]
 digest-auth = ["security", "auth", "dep:zeroize", "whitetext-security/digest-auth"]
 digest-fields = ["security", "whitetext-security/digest-fields"]
+# `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05) in
+# `whitetext::security::digest_fields`, and `whitetext::integrity`, which adds
+# and checks the integrity fields of bodies.
+unencoded-digest = ["digest-fields", "whitetext-security/unencoded-digest"]
 ece = ["security", "whitetext-security/ece"]
 hoba = ["security", "whitetext-security/hoba"]
 mutual = ["security", "auth", "dep:zeroize", "whitetext-security/mutual"]
@@ -201,17 +306,23 @@ signatures = ["security", "whitetext-security/signatures"]
 
 [dependencies]
 whitetext-core = { workspace = true }
+whitetext-compression = { workspace = true, features = ["std"], optional = true }
 whitetext-h1 = { workspace = true, optional = true }
 whitetext-h2 = { workspace = true, optional = true }
 whitetext-security = { workspace = true, optional = true }
 whitetext-ws = { workspace = true, optional = true }
+# TLS (`tls`): connections, certificate verification and Tokio streams, with
+# browntls's own cryptography (`native`).
+browntls = { version = "0.1", default-features = false, features = ["std", "native", "tokio", "coop"], optional = true }
 # Clears the passwords that the `Basic`, `Digest`, Mutual and SCRAM
 # authenticators of the client, the `Basic` logins of the server and the
 # secret of its SCRAM wrapper hold when they are dropped (`basic`,
 # `digest-auth`, `mutual`, `scram`).
 zeroize = { version = "1.8", default-features = false, features = ["alloc"], optional = true }
 # Operating-system randomness for the `Sec-WebSocket-Key` nonces and the
-# masking keys of WebSocket clients (RFC 6455 §10.3; `ws`).
+# masking keys of WebSocket clients (RFC 6455 §10.3; `ws`), for the
+# upload resource URIs of `server::ResumableUploads` (`resumable-upload`),
+# and for the boundaries of `multipart` bodies (`multipart`).
 getrandom = { version = "0.4", default-features = false, optional = true }
 # The asynchronous runtime of the high-level API: TCP sockets, I/O traits,
 # tasks, channels and timers. The application starts the runtime.
@@ -219,6 +330,8 @@ tokio = { workspace = true, features = ["net", "io-util", "rt", "sync", "time", 
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "test-util"] }
+# Signs the certificates that the TLS tests make when they run.
+p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "pkcs8"] }
 
 [lints]
 workspace = true
