@@ -3,7 +3,7 @@
 
 use std::fmt;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 
@@ -174,23 +174,18 @@ fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             file => {
                 let file = file?;
-                break (Temporary(temporary), file);
+                break (temporary, file);
             }
         }
     };
-    file.write_all(contents)?;
-    file.sync_all()?;
+    let written = file.write_all(contents).and_then(|()| file.sync_all());
     drop(file);
-    std::fs::rename(&temporary.0, path)
-}
-
-/// A file that is removed when this is dropped, if it is still there.
-struct Temporary(PathBuf);
-
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+    let replaced = written.and_then(|()| std::fs::rename(&temporary, path));
+    // Once it is renamed, another save may already use the name.
+    if replaced.is_err() {
+        let _ = std::fs::remove_file(&temporary);
     }
+    replaced
 }
 
 impl Builder {
