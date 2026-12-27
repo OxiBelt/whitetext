@@ -87,6 +87,7 @@
 //! | `tcn` | [`tcn`] | Transparent content negotiation (RFC 2295) |
 //! | `forwarded` | [`forwarded`] | The `Forwarded` field of proxies (RFC 7239) |
 //! | `cdn-loop` | [`cdn_loop`] | The `CDN-Loop` field (RFC 8586) |
+//! | `client-cert` | [`client_cert`] | The `Client-Cert` and `Client-Cert-Chain` fields of reverse proxies (RFC 9440); enables `sf` |
 //! | `well-known` | [`well_known`] | Well-known URIs (RFC 8615) |
 //! | `capsule` | [`capsule`] | The Capsule Protocol and HTTP Datagrams (RFC 9297); enables `sf` |
 //! | `bhttp` | [`bhttp`] | Binary Representation of HTTP Messages (RFC 9292) |
@@ -175,6 +176,8 @@ pub mod carddav;
 pub mod cbor;
 #[cfg(feature = "cdn-loop")]
 pub mod cdn_loop;
+#[cfg(feature = "client-cert")]
+pub mod client_cert;
 #[cfg(feature = "client-hints")]
 pub mod client_hints;
 #[cfg(feature = "conditional")]

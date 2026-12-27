@@ -240,7 +240,7 @@ header_names! {
     IF_SCHEDULE_TAG_MATCH = "if-schedule-tag-match";
 }
 
-// Proxies and tunnels: RFC 7239, RFC 8586 and RFC 9297.
+// Proxies and tunnels: RFC 7239, RFC 8586, RFC 9297 and RFC 9440.
 header_names! {
     /// `forwarded` (RFC 7239 §4).
     FORWARDED = "forwarded";
@@ -248,6 +248,10 @@ header_names! {
     CDN_LOOP = "cdn-loop";
     /// `capsule-protocol` (RFC 9297 §3.4).
     CAPSULE_PROTOCOL = "capsule-protocol";
+    /// `client-cert` (RFC 9440 §2.2).
+    CLIENT_CERT = "client-cert";
+    /// `client-cert-chain` (RFC 9440 §2.3).
+    CLIENT_CERT_CHAIN = "client-cert-chain";
 }
 
 // WebDAV extensions: versioning (RFC 3253), ordered collections (RFC

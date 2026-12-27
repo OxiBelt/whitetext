@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core` (`client-cert`): the `Client-Cert` and
+  `Client-Cert-Chain` fields (RFC 9440), which tell a server the client
+  certificate that a TLS terminating reverse proxy verified:
+  `client_cert::ClientCert` reads and writes them, `replace` and `remove`
+  sanitize requests in the proxy, and `vary` and `hide_vary` keep
+  responses that depend on the certificate out of other clients' caches.
 - Docker end-to-end tests: groupware scenarios (`tests/e2e/groupware.py`)
   of CalDAV, CardDAV, collection synchronization and CalDAV scheduling,
   in the jobs of the nginx suite. A Python client on the `caldav` library
