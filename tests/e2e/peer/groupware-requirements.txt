@@ -749,9 +749,9 @@ qh3==2.1.2 \
     --hash=sha256:fc5808e58834f4c0da771f2f2d895d849538268ae2e8caa8c818860592e38451 \
     --hash=sha256:fc5ee8e2addfb0b11cf93ccb3fa1d3646dff4ba83f3248d4bab17a20a9f96b39
     # via urllib3-future
-radicale==3.9.3 \
-    --hash=sha256:968c262fd82036da33667488e30aeb861dd80505429b40d10b384f07273aadc5 \
-    --hash=sha256:fade97e4d474152f6797f10bdcbedc3f9a9be28176056cf987bc5f3e864d1371
+radicale==3.9.4 \
+    --hash=sha256:3242ffc62fbb1ce267022b95326584360ce66af40cdade009ee5798706ccde36 \
+    --hash=sha256:876d71495ce62b0ec87a547285a95571b814d5b3f693eb1c341dfdfc3878b36d
     # via -r groupware-requirements.in
 recurring-ical-events==3.10.3 \
     --hash=sha256:5f6cb2d464004ba990daae725e7557f6a81c0efdc7108171ca580541c57133f1 \
