@@ -670,7 +670,11 @@ the last 32 KiB (the earlier messages, kept when the peer keeps its
 window, and the message so far) go through it as a stored block whose
 output is dropped. That copy is up to 32 KiB, so a message may start two
 new streams and one more per KiB of its payload, which keeps final blocks
-of two octets from costing more than the data they come in. A message
+of two octets from costing more than the data they come in; a peer that
+ends a stream in every message still has each message cost a copy of
+the window, and one that ends a stream in each of many small fragments
+of a message (more than two per KiB) is refused. `titanium-press` would
+need a way to start a stream on a kept window to lift both. A message
 that ends inside a block (the appended `00 00 ff ff` decodes to data) is
 invalid. Invalid compressed data fails the connection with 1007. Without
 peer context takeover, the last 32 KiB of messages are kept for such a
