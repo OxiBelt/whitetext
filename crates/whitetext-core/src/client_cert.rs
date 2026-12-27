@@ -189,8 +189,8 @@ pub fn replace(headers: &mut HeaderMap, cert: Option<&ClientCert>) {
 /// and tells whether there were any. A proxy may also refuse a request that
 /// has them with 400 (§2.4).
 ///
-/// It is [`remove_reserved`](crate::header::remove_reserved) for the two
-/// fields: names with `_` for `-`, such as `Client_Cert`, count too.
+/// It is [`remove_reserved`] for the two fields: names with `_` for `-`,
+/// such as `Client_Cert`, count too.
 pub fn remove(headers: &mut HeaderMap) -> bool {
     remove_reserved(
         headers,
