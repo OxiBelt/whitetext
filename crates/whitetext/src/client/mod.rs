@@ -100,6 +100,8 @@ mod bhttp;
 mod cache;
 #[cfg(feature = "capsule")]
 mod capsule;
+#[cfg(feature = "compression")]
+mod compression;
 #[cfg(feature = "connect-tcp")]
 mod connect_tcp;
 #[cfg(feature = "connect-udp")]
@@ -466,31 +468,6 @@ impl Builder {
         self
     }
 
-    /// Asks servers for encoded content and decodes it (feature
-    /// `compression`, with the codings of the features `gzip`, `deflate`,
-    /// `brotli` and `zstd`). Off by default.
-    ///
-    /// Requests get an `Accept-Encoding` with every coding of the build,
-    /// except those that have one already, those with a `Range`, since the
-    /// parts of encoded content cannot be decoded, and `CONNECT`. Their
-    /// responses are decoded as the body is read, after the cache, which
-    /// stores what the server sent. A decoded response has no
-    /// `Content-Encoding`, `Content-Length`, `Content-Digest` and
-    /// `Repr-Digest` ([`decode_response`]); one with a coding that the
-    /// build does not have is returned as it is.
-    ///
-    /// A small response can decode to a very large one: bound it with
-    /// [`DecodeOptions::max_output`] or where the body is read
-    /// ([`Body::collect_limited`]). Content that is not valid ends the body
-    /// with [`ErrorKind::ContentCoding`].
-    ///
-    /// [`decode_response`]: crate::compression::decode_response
-    #[cfg(feature = "compression")]
-    pub fn decompress(mut self, options: DecodeOptions) -> Self {
-        self.config.decompress = Some(options);
-        self
-    }
-
     /// How many origins the client keeps the alternative services of
     /// (RFC 7838, default 256; 0 keeps none). See [`Client::alternatives`].
     #[cfg(feature = "alt-svc")]
@@ -650,23 +627,15 @@ impl Client {
         self.route(request, Some(&on_informational)).await
     }
 
-    /// Sends `request`, asking for encoded content and decoding it if the
-    /// client does.
+    /// Sends `request` through every layer that the client has.
     async fn route(
         &self,
-        #[cfg_attr(not(feature = "compression"), allow(unused_mut))] mut request: Request<Body>,
+        request: Request<Body>,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
         #[cfg(feature = "compression")]
-        if let Some(options) = &self.inner.config.decompress
-            && crate::compression::ask(&mut request.head)
-        {
-            let method = request.head.method.clone();
-            let response = self.redirected(request, on_informational).await?;
-            return Ok(crate::compression::decode_response(
-                &method, response, options,
-            ));
-        }
+        return self.decompressed(request, on_informational).await;
+        #[cfg(not(feature = "compression"))]
         self.redirected(request, on_informational).await
     }
 
@@ -734,7 +703,10 @@ impl Client {
         #[cfg(feature = "cookie")]
         let cookie_target = self.cookie_target(&head);
         let key = self.prepare(&mut head, &body)?;
-        let response = self.dispatch(&key, head, body, on_informational).await;
+        // Boxed, since this is most of the state of a request, which the
+        // futures of all layers above, and the caller's, would hold inline.
+        let exchange = Box::pin(self.dispatch(&key, head, body, on_informational));
+        let response = exchange.await;
         #[cfg(feature = "cookie")]
         if let Ok(response) = &response {
             self.store_cookies(cookie_target.as_ref(), &response.head);
@@ -758,29 +730,6 @@ impl Client {
                 .record_response(&alt_svc::origin_of(&key), &response.head);
         }
         response
-    }
-
-    /// The fresh alternative services that the origin of `uri` advertised
-    /// (RFC 7838), the most preferred first: from the `Alt-Svc` field of
-    /// its responses other than 421 (Misdirected Request), and over HTTP/2
-    /// from `ALTSVC` frames for it. The client does not use them; they are
-    /// there for the application to see.
-    #[cfg(feature = "alt-svc")]
-    pub fn alternatives(&self, uri: &Uri) -> Vec<whitetext_core::alt_svc::Alternative> {
-        match (uri.scheme(), uri.authority()) {
-            (Some(scheme), Some(authority)) => self
-                .inner
-                .alt_svc
-                .get(&whitetext_core::alt_svc::origin(scheme, authority)),
-            _ => Vec::new(),
-        }
-    }
-
-    /// Forgets the alternative services not marked `persist`, as a client
-    /// should when its network changes (RFC 7838 §2.2).
-    #[cfg(feature = "alt-svc")]
-    pub fn network_changed(&self) {
-        self.inner.alt_svc.network_changed();
     }
 
     /// Sends a prepared request to the server.
@@ -991,8 +940,21 @@ impl Inner {
     }
 }
 
-#[cfg(all(test, feature = "origin-frame"))]
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
+    /// Applications hold this future inline, often several at once.
+    #[test]
+    fn the_future_of_a_request_is_small() {
+        let client = super::Client::new();
+        let uri = super::Uri::from_bytes(b"http://a/").unwrap();
+        let head = super::RequestHead::from_uri(super::Method::GET, uri);
+        let request = super::Request::new(head, super::Body::empty());
+        let size = size_of_val(&client.request(request));
+        assert!(size <= 8 << 10, "{size} bytes");
+    }
+
+    #[cfg(feature = "origin-frame")]
     #[test]
     fn h2c_ignores_origin_frames() {
         let mut config = whitetext_h2::Config::default();
