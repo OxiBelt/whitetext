@@ -84,9 +84,7 @@ impl BasicAuthenticator {
     }
 
     /// Whether the credentials may be sent to an `http` origin, in clear
-    /// text (default `false`). Until the TLS integration, the client
-    /// speaks only `http`, so the authenticator answers nothing without
-    /// it.
+    /// text (default `false`). Credentials for `https` do not need it.
     pub fn allow_insecure_http(mut self, allowed: bool) -> Self {
         self.allow_insecure_http = allowed;
         self

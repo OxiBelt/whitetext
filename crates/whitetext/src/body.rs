@@ -28,7 +28,8 @@ pub enum Frame {
 pub struct Body {
     inner: Inner,
     length: Option<u64>,
-    trailers: Option<HeaderMap>,
+    /// Boxed, being rare, to keep bodies small.
+    trailers: Option<Box<HeaderMap>>,
     /// On a request body the server made: where the service sends interim
     /// responses (`server::Informational`).
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
@@ -36,6 +37,11 @@ pub struct Body {
     /// Where an HTTP/1.1 server connection goes once this body's response
     /// switched protocols.
     upgrade: Option<Claim>,
+    /// On a body that a connection made: the TLS connection the message
+    /// came on (`tls::TlsInfo`).
+    #[cfg(feature = "tls")]
+    #[cfg_attr(not(feature = "h1"), allow(dead_code))]
+    tls: Option<Arc<crate::tls::TlsInfo>>,
 }
 
 /// Takes over a server connection after the 101 response that a
@@ -52,10 +58,22 @@ enum Inner {
     Full(Option<Arc<Vec<u8>>>),
     Channel {
         rx: mpsc::Receiver<Result<Frame, Error>>,
-        finished: Arc<AtomicBool>,
-        /// Signals the sender once, at the first read.
-        demand: Option<Arc<Notify>>,
+        shared: Arc<Shared>,
+        /// Whether the body was read, which its sender is told once.
+        demanded: bool,
     },
+    /// Another body, encoded or decoded as it is read.
+    #[cfg(feature = "compression")]
+    Coded(Box<crate::compression::Coded>),
+}
+
+/// What a streamed body and its sender tell each other.
+#[derive(Debug, Default)]
+struct Shared {
+    /// The sender sent everything.
+    finished: AtomicBool,
+    /// Signalled at the first read.
+    demand: Notify,
 }
 
 impl Body {
@@ -73,6 +91,8 @@ impl Body {
             trailers: None,
             informational: None,
             upgrade: None,
+            #[cfg(feature = "tls")]
+            tls: None,
         }
     }
 
@@ -117,25 +137,47 @@ impl Body {
     /// A streamed body of `length` bytes, or of unknown length.
     pub(crate) fn channel_with_length(capacity: usize, length: Option<u64>) -> (BodySender, Self) {
         let (tx, rx) = mpsc::channel(capacity.max(1));
-        let finished = Arc::new(AtomicBool::new(false));
-        let demand = Arc::new(Notify::new());
+        let shared = Arc::new(Shared::default());
         let sender = BodySender {
             tx,
-            finished: Arc::clone(&finished),
-            demand: Arc::clone(&demand),
+            shared: Arc::clone(&shared),
         };
         let body = Self {
             inner: Inner::Channel {
                 rx,
-                finished,
-                demand: Some(demand),
+                shared,
+                demanded: false,
             },
             length,
             trailers: None,
             informational: None,
             upgrade: None,
+            #[cfg(feature = "tls")]
+            tls: None,
         };
         (sender, body)
+    }
+
+    /// The body that `coded` makes of another one, which has the interim
+    /// responses and the TLS connection of that one.
+    #[cfg(feature = "compression")]
+    pub(crate) fn coded(coded: crate::compression::Coded) -> Self {
+        Self {
+            informational: coded.source().informational.clone(),
+            #[cfg(feature = "tls")]
+            tls: coded.source().tls.clone(),
+            inner: Inner::Coded(Box::new(coded)),
+            length: None,
+            trailers: None,
+            upgrade: None,
+        }
+    }
+
+    /// This body with the length of the one that it passes on.
+    #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
+    pub(crate) fn with_known_length(mut self, length: Option<u64>) -> Self {
+        self.length = length;
+        self
     }
 
     /// Lets the service of this request send interim responses through
@@ -152,6 +194,39 @@ impl Body {
         self.informational.as_ref()
     }
 
+    /// Takes over what was noted on `from`, the body of the same message
+    /// that this one replaces: where interim responses go, and the TLS
+    /// connection.
+    #[cfg(any(
+        feature = "cache",
+        feature = "compression",
+        feature = "pre-denied",
+        feature = "resumable-upload",
+        feature = "unencoded-digest"
+    ))]
+    #[cfg_attr(
+        not(any(feature = "h1", feature = "compression", feature = "unencoded-digest")),
+        allow(dead_code)
+    )]
+    pub(crate) fn inherit(&mut self, from: &Self) {
+        self.informational.clone_from(&from.informational);
+        #[cfg(feature = "tls")]
+        self.tls.clone_from(&from.tls);
+    }
+
+    /// Notes the TLS connection that this message came on.
+    #[cfg(all(feature = "h1", feature = "tls"))]
+    pub(crate) fn set_tls(&mut self, tls: Arc<crate::tls::TlsInfo>) {
+        self.tls = Some(tls);
+    }
+
+    /// The TLS connection that this message came on, on a body that a
+    /// connection made.
+    #[cfg(feature = "tls")]
+    pub(crate) fn tls(&self) -> Option<&crate::tls::TlsInfo> {
+        self.tls.as_deref()
+    }
+
     /// A copy of a body held in memory, for retrying a request. The data
     /// is shared, not copied.
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
@@ -163,8 +238,10 @@ impl Body {
                 trailers: None,
                 informational: None,
                 upgrade: None,
+                #[cfg(feature = "tls")]
+                tls: None,
             }),
-            Inner::Channel { .. } => None,
+            _ => None,
         }
     }
 
@@ -181,8 +258,8 @@ impl Body {
 
     /// The data of a body held in memory and not read yet, or `None` for
     /// a streamed one or one whose data was already taken: what
-    /// `integrity` digests without streaming.
-    #[cfg(feature = "unencoded-digest")]
+    /// `integrity` digests and `compression` encodes without streaming.
+    #[cfg(any(feature = "unencoded-digest", feature = "compression"))]
     pub(crate) fn full_data(&self) -> Option<&[u8]> {
         let Inner::Full(data) = &self.inner else {
             return None;
@@ -200,6 +277,8 @@ impl Body {
             trailers: None,
             informational: None,
             upgrade: None,
+            #[cfg(feature = "tls")]
+            tls: None,
         }
     }
 
@@ -234,22 +313,24 @@ impl Body {
             }),
             Inner::Channel {
                 rx,
-                finished,
-                demand,
+                shared,
+                demanded,
             } => {
-                if let Some(demand) = demand.take() {
-                    demand.notify_one();
+                if !std::mem::replace(demanded, true) {
+                    shared.demand.notify_one();
                 }
                 match rx.recv().await {
                     Some(frame) => Some(frame),
-                    None if finished.load(Ordering::Acquire) => None,
+                    None if shared.finished.load(Ordering::Acquire) => None,
                     None => {
                         // Report the truncation once.
-                        finished.store(true, Ordering::Release);
+                        shared.finished.store(true, Ordering::Release);
                         Some(Err(Error::new(ErrorKind::BodyIncomplete)))
                     }
                 }
             }
+            #[cfg(feature = "compression")]
+            Inner::Coded(coded) => coded.frame().await,
         }
     }
 
@@ -260,7 +341,7 @@ impl Body {
             match self.frame().await? {
                 Ok(Frame::Data(data)) if data.is_empty() => {}
                 Ok(Frame::Data(data)) => return Some(Ok(data)),
-                Ok(Frame::Trailers(trailers)) => self.trailers = Some(trailers),
+                Ok(Frame::Trailers(trailers)) => self.trailers = Some(Box::new(trailers)),
                 Err(error) => return Some(Err(error)),
             }
         }
@@ -268,7 +349,7 @@ impl Body {
 
     /// The trailer section, once [`data`](Self::data) returned `None`.
     pub fn trailers(&self) -> Option<&HeaderMap> {
-        self.trailers.as_ref()
+        self.trailers.as_deref()
     }
 
     /// Reads the whole body into memory.
@@ -326,6 +407,8 @@ impl fmt::Debug for Body {
         let kind = match self.inner {
             Inner::Full(_) => "Full",
             Inner::Channel { .. } => "Streamed",
+            #[cfg(feature = "compression")]
+            Inner::Coded(_) => "Coded",
         };
         f.debug_struct("Body")
             .field("kind", &kind)
@@ -342,8 +425,7 @@ impl fmt::Debug for Body {
 #[derive(Debug)]
 pub struct BodySender {
     tx: mpsc::Sender<Result<Frame, Error>>,
-    finished: Arc<AtomicBool>,
-    demand: Arc<Notify>,
+    shared: Arc<Shared>,
 }
 
 impl BodySender {
@@ -363,7 +445,7 @@ impl BodySender {
     /// Ends the body with an error.
     pub async fn abort(mut self, error: Error) {
         let _ = self.send(Err(error)).await;
-        self.finished.store(true, Ordering::Release);
+        self.shared.finished.store(true, Ordering::Release);
     }
 
     /// Ends the body with an error without waiting: if its buffer is
@@ -371,18 +453,18 @@ impl BodySender {
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
     pub(crate) fn fail(self, error: Error) {
         if self.tx.try_send(Err(error)).is_ok() {
-            self.finished.store(true, Ordering::Release);
+            self.shared.finished.store(true, Ordering::Release);
         }
     }
 
     /// Marks the body complete.
     pub fn finish(self) {
-        self.finished.store(true, Ordering::Release);
+        self.shared.finished.store(true, Ordering::Release);
     }
 
     /// Waits until the body is first read.
     pub async fn demanded(&self) {
-        self.demand.notified().await;
+        self.shared.demand.notified().await;
     }
 
     /// Whether the body was dropped by its reader.

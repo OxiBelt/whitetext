@@ -18,7 +18,6 @@ use std::fmt;
 use std::time::Duration;
 
 use whitetext::client::Client;
-use whitetext::server::Server;
 use whitetext::webdav::FileSystem;
 use whitetext::webdav::xml::{Element, Name};
 use whitetext::webdav::{
@@ -26,6 +25,8 @@ use whitetext::webdav::{
     Resource, Timeout, Transfer,
 };
 use whitetext::{Body, HeaderName, HeaderValue, Method, Request, RequestHead, StatusCode, Uri};
+
+use crate::transport;
 
 /// The namespace of the dead property the steps set.
 const NAMESPACE: &str = "urn:whitetext-e2e";
@@ -80,30 +81,39 @@ fn fail(step: &'static str, message: impl fmt::Display) -> Failure {
 }
 
 /// Serves `root` on `port` until the server stops.
-pub(crate) async fn server(http2: bool, port: u16, root: &str) -> std::io::Result<()> {
-    let server = Server::builder()
-        .http2(http2)
+pub(crate) async fn server(protocol: &str, port: u16, root: &str) -> Result<(), String> {
+    let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
-        .await?;
+        .await
+        .map_err(|error| format!("cannot listen on port {port}: {error}"))?;
     eprintln!("serving {root} with WebDAV on port {port}");
-    server.serve(FileSystem::new(root)).await
+    server
+        .serve(FileSystem::new(root))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// Runs the steps of `profile` in the collection `url`, writing the name
 /// of each step that passed to `out`.
 pub(crate) async fn client(
-    http2: bool,
+    protocol: &str,
     url: &str,
     profile: Profile,
     out: &mut Vec<&'static str>,
 ) -> Result<(), Failure> {
-    let client = Client::builder().http2_prior_knowledge(http2).build();
+    let client = transport::client(protocol)
+        .map_err(|error| fail("all", error))?
+        .build();
     let steps = Steps {
         dav: DavClient::new(client.clone()).with_max_body(MAX_BODY),
         client,
         base: url.trim_end_matches('/').to_owned() + "/",
         profile,
-        version: if http2 { "HTTP/2" } else { "HTTP/1.1" },
+        version: if transport::version(protocol) == "2" {
+            "HTTP/2"
+        } else {
+            "HTTP/1.1"
+        },
     };
     match tokio::time::timeout(TIMEOUT, steps.run(out)).await {
         Ok(result) => result,

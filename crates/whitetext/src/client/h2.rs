@@ -1,5 +1,5 @@
-//! HTTP/2 over cleartext (`h2c`) with prior knowledge: one connection per
-//! host, shared by concurrent requests.
+//! HTTP/2, over cleartext (`h2c`) with prior knowledge or over TLS (`h2`):
+//! one connection per host, shared by concurrent requests.
 //!
 //! A connection runs in a task of its own, which takes requests through a
 //! channel. The task polls the transport, the request bodies and the
@@ -23,6 +23,7 @@ use whitetext_h2::{Connection, Event, SendError};
 
 use super::OnInformational;
 use super::pool::Key;
+use super::stream::Stream;
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
 use crate::http2::{self, BODY_CHANNEL, Inbox, Outbox, Pushed, Transport};
@@ -47,7 +48,7 @@ pub(super) struct Command {
 }
 
 /// What became of a request.
-enum Outcome {
+pub(super) enum Outcome {
     Done(Result<Response<Body>, Error>),
     /// The connection closed before the request went out: it can go to
     /// another connection as it is.
@@ -84,12 +85,7 @@ impl Connections {
         connector: &Connector,
         on_informational: Option<OnInformational>,
     ) -> Result<Response<Body>, Error> {
-        let copy = body
-            .length()
-            .is_some_and(|n| n <= RETRY_COPY)
-            .then(|| body.try_clone())
-            .flatten()
-            .map(|body| (head.clone(), body));
+        let copy = copy(&head, &body);
         match self
             .send_once(key, head, body, connector, on_informational.clone())
             .await
@@ -115,30 +111,68 @@ impl Connections {
     ) -> Result<Response<Body>, Error> {
         for _ in 0..ATTEMPTS {
             let tx = self.connection(key, connector);
-            let (reply, outcome) = oneshot::channel();
-            if let Err(mpsc::error::SendError(command)) = tx
-                .send(Command {
-                    head,
-                    body,
-                    reply,
-                    on_informational: on_informational.clone(),
-                })
+            match self
+                .send_on(key, &tx, head, body, on_informational.clone())
                 .await
             {
-                self.forget(key, &tx);
-                (head, body) = (command.head, command.body);
-                continue;
-            }
-            match outcome.await {
-                Ok(Outcome::Done(result)) => return result,
-                Ok(Outcome::Unsent(h, b)) => {
-                    self.forget(key, &tx);
-                    (head, body) = (h, b);
+                Outcome::Done(result) => return result,
+                Outcome::Unsent(unsent_head, unsent_body) => {
+                    (head, body) = (unsent_head, unsent_body);
                 }
-                Err(_) => return Err(Error::new(ErrorKind::ConnectionClosed)),
             }
         }
         Err(refused())
+    }
+
+    /// Sends `head` and `body` on the connection `tx` to `key`, which is
+    /// forgotten if it takes no more requests.
+    pub(super) async fn send_on(
+        &self,
+        key: &Key,
+        tx: &mpsc::Sender<Command>,
+        head: RequestHead,
+        body: Body,
+        on_informational: Option<OnInformational>,
+    ) -> Outcome {
+        let (reply, outcome) = oneshot::channel();
+        let command = Command {
+            head,
+            body,
+            reply,
+            on_informational,
+        };
+        if let Err(mpsc::error::SendError(command)) = tx.send(command).await {
+            self.forget(key, tx);
+            return Outcome::Unsent(command.head, command.body);
+        }
+        match outcome.await {
+            Ok(Outcome::Unsent(head, body)) => {
+                self.forget(key, tx);
+                Outcome::Unsent(head, body)
+            }
+            Ok(done) => done,
+            Err(_) => Outcome::Done(Err(Error::new(ErrorKind::ConnectionClosed))),
+        }
+    }
+
+    /// The connection to `key` that takes requests, if there is one.
+    #[cfg(feature = "tls")]
+    pub(super) fn live(&self, key: &Key) -> Option<mpsc::Sender<Command>> {
+        self.lock().get(key).filter(|tx| !tx.is_closed()).cloned()
+    }
+
+    /// Makes `io`, on which HTTP/2 was negotiated, the connection to `key`,
+    /// unless there is one that takes requests: `io` is closed then.
+    #[cfg(feature = "tls")]
+    pub(super) fn adopt(&self, key: &Key, io: Stream, connector: Connector) {
+        let mut live = self.lock();
+        if live.get(key).is_some_and(|tx| !tx.is_closed()) {
+            return;
+        }
+        live.retain(|_, tx| !tx.is_closed());
+        let (tx, rx) = mpsc::channel(COMMANDS);
+        live.insert(key.clone(), tx);
+        tokio::spawn(drive(key.clone(), connector, io, rx));
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, mpsc::Sender<Command>>> {
@@ -193,6 +227,13 @@ async fn start(key: Key, connector: Connector, mut commands: mpsc::Receiver<Comm
         }
     };
     let _ = io.set_nodelay(true);
+    drive(key, connector, Stream::Tcp(io), commands).await;
+}
+
+/// Drives a connection.
+async fn drive(key: Key, connector: Connector, io: Stream, commands: mpsc::Receiver<Command>) {
+    #[cfg(not(feature = "alt-svc"))]
+    let _ = key;
     let mut driver = Driver {
         #[cfg(feature = "alt-svc")]
         alt_svc: (connector.alt_svc, super::alt_svc::origin_of(&key)),
@@ -208,14 +249,32 @@ async fn start(key: Key, connector: Connector, mut commands: mpsc::Receiver<Comm
     driver.run().await;
 }
 
+/// Closes a connection whose TLS parameters HTTP/2 prohibits, telling the
+/// server why (RFC 9113 §9.2).
+#[cfg(feature = "tls")]
+pub(super) async fn refuse(io: Stream) {
+    let mut conn = Connection::client(whitetext_h2::Config::default());
+    conn.abort(ErrorCode::INADEQUATE_SECURITY, "TLS parameters");
+    let _ = Transport::new(io).close(&mut conn, false).await;
+}
+
+/// What it takes to send a request again if the server refuses its stream:
+/// only a small body held in memory is kept.
+pub(super) fn copy(head: &RequestHead, body: &Body) -> Option<(RequestHead, Body)> {
+    if body.length().is_none_or(|n| n > RETRY_COPY) {
+        return None;
+    }
+    Some((head.clone(), body.try_clone()?))
+}
+
 /// The error of a request the server did not process, which can be sent
 /// again (RFC 9113 §8.7).
-fn refused() -> Error {
+pub(super) fn refused() -> Error {
     http2::reset_error(ErrorCode::REFUSED_STREAM)
 }
 
 /// Whether `error` means the request was not processed.
-fn is_refused(error: &Error) -> bool {
+pub(super) fn is_refused(error: &Error) -> bool {
     matches!(
         error.kind(),
         ErrorKind::Http2Stream(code) if *code == ErrorCode::REFUSED_STREAM
@@ -223,13 +282,16 @@ fn is_refused(error: &Error) -> bool {
 }
 
 /// An error like `error`, for each request it ends.
-fn copy_error(error: &Error) -> Error {
+pub(super) fn copy_error(error: &Error) -> Error {
     match error.kind() {
         ErrorKind::Http2(error) => Error::new(ErrorKind::Http2(error.clone())),
         ErrorKind::Io(error) => Error::new(ErrorKind::Io(std::io::Error::new(
             error.kind(),
             error.to_string(),
         ))),
+        #[cfg(feature = "tls")]
+        ErrorKind::Tls(error) => Error::new(ErrorKind::Tls(error.clone())),
+        ErrorKind::InvalidUri => Error::new(ErrorKind::InvalidUri),
         ErrorKind::Timeout => Error::new(ErrorKind::Timeout),
         _ => Error::new(ErrorKind::ConnectionClosed),
     }
@@ -255,7 +317,7 @@ struct Exchange {
 }
 
 struct Driver {
-    transport: Transport<TcpStream>,
+    transport: Transport<Stream>,
     conn: Connection,
     commands: mpsc::Receiver<Command>,
     /// Requests waiting for a stream.
@@ -400,9 +462,10 @@ impl Driver {
                 Event::GoAway { .. } => self.stop_taking(),
                 // On a stream, the frame is for the origin of its request,
                 // which is the connection's. On stream 0, only the
-                // connection's origin is taken, the one origin this
-                // cleartext connection is authoritative for (RFC 7838 §4,
-                // RFC 9110 §4.3.2).
+                // connection's origin is taken: a cleartext connection is
+                // authoritative for no other (RFC 7838 §4, RFC 9110
+                // §4.3.2), and one over TLS carries requests for no other
+                // here.
                 #[cfg(feature = "alt-svc")]
                 Event::AltSvc {
                     origin, alt_svc, ..
@@ -433,7 +496,8 @@ impl Driver {
                 .get(HeaderName::CONTENT_LENGTH)
                 .and_then(|v| std::str::from_utf8(v.as_bytes()).ok()?.parse().ok())
         };
-        let (sender, body) = Body::channel_with_length(BODY_CHANNEL, length);
+        let (sender, mut body) = Body::channel_with_length(BODY_CHANNEL, length);
+        self.transport.get_ref().mark(&mut body);
         let mut inbox = Inbox::new(sender);
         if end_stream {
             inbox.push_end(HeaderMap::new());

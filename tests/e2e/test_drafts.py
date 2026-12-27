@@ -25,15 +25,15 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         per_protocol = 1 + len(drafts.CURL_CHECKS)
         proxied = 1 + len(drafts.PROXY_CURL_CHECKS)
-        self.assertEqual(len(names), 2 * per_protocol + proxied)
+        self.assertEqual(len(names), len(drafts.HTTP) * per_protocol + proxied)
         self.assertIn("whitetext -> whitetext (h2c, drafts)", names)
         self.assertIn("whitetext -> nginx -> whitetext (http1, upload)", names)
         self.assertIn("curl -> nginx -> whitetext (http1, upload)", names)
         self.assertFalse(any("h2c" in n and "nginx ->" in n for n in names))
-        self.assertEqual(drafts.scenario_names("nginx", ["h2", "http1-tls"]), [])
+        self.assertEqual(drafts.scenario_names("nginx", ["ws", "wss-h2"]), [])
 
-    def test_cleartext_protocols_exist(self) -> None:
-        for protocol in drafts.CLEARTEXT:
+    def test_http_protocols_exist(self) -> None:
+        for protocol in drafts.HTTP:
             self.assertIn(protocol, e2e.PROTOCOLS)
 
     def test_check_names_are_unique(self) -> None:
@@ -82,7 +82,7 @@ class PeerTest(unittest.TestCase):
         self.assertIn(f"ProxyPass / http://{backend}/", httpd)
 
     def test_ports_are_free(self) -> None:
-        used = {proxy.SUITE_PROXY_PORT, proxy.WHITETEXT_PORT, security.PORT}
+        used = {*proxy.SUITE_PROXY_PORTS.values(), proxy.WHITETEXT_PORT, security.PORT}
         for suite in e2e.SUITES.values():
             used.update(suite.ports.values())
         self.assertNotIn(drafts.SUITE_PROXY_PORT, used)
