@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use whitetext::client::{Builder, Client, Dictionaries, MemoryCache};
 use whitetext::compression::dictionary::{
-    Dictionary, Offer, USE_AS_DICTIONARY, UseAsDictionary, dcz_header, encoded_with, vary,
+    Dictionary, DictionaryCoding, Offer, USE_AS_DICTIONARY, UseAsDictionary, encoded_with, vary,
 };
 use whitetext::compression::{
     ContentCoding, DecodeError, DecodeOptions, EncodeOptions, encode_body,
@@ -19,12 +19,24 @@ use whitetext::{
     ResponseHead, StatusCode, Uri,
 };
 
-/// [`new`] with [`old`] as the dictionary, from the reference encoder.
+/// [`new`] with [`old`] as the dictionary, from the reference encoders of
+/// Shared Brotli and Zstandard.
+const BROTLI_DELTA: &[u8] = &[
+    0x1b, 0x88, 0x04, 0xe0, 0xa5, 0x41, 0xc2, 0xd8, 0xee, 0x34, 0x04, 0x92, 0x10, 0xc6, 0x98, 0x1a,
+    0xbd, 0x9e, 0xaf, 0x1c, 0xc4, 0xf1, 0xfe, 0xf7, 0x01,
+];
 const DELTA: &[u8] = &[
     0x28, 0xb5, 0x2f, 0xfd, 0x60, 0x89, 0x03, 0xbd, 0x00, 0x00, 0x58, 0x6c, 0x61, 0x20, 0x6e, 0x65,
     0x77, 0x20, 0x6c, 0x69, 0x6e, 0x65, 0x02, 0x00, 0x42, 0x18, 0xc9, 0x15, 0xda, 0x08, 0xa4, 0xca,
     0x57,
 ];
+
+/// The dictionary codings of the build.
+const CODINGS: &str = if cfg!(feature = "brotli") {
+    "dcb, dcz"
+} else {
+    "dcz"
+};
 
 fn old() -> String {
     (0..40)
@@ -51,9 +63,10 @@ fn large() -> String {
 ///
 /// - `/v1`: a dictionary for `/v*`, with a coding if the query is `gzip` or
 ///   `large`, which is [`large`].
-/// - `/v2`: content that is encoded with the dictionary for who has it. With
-///   the query `wrong`, that is for another dictionary, and with `compress`,
-///   in a coding that there is no decoder for, next to a cookie.
+/// - `/v2`: content that is encoded with the dictionary for who has it, as
+///   `dcz` if the query is that, and else in the coding that the client wants
+///   most. With the query `wrong`, that is for another dictionary, and with
+///   `compress`, in a coding that there is no decoder for, next to a cookie.
 /// - `/v3`: the same, but only `POST` gets it encoded.
 async fn spawn() -> (SocketAddr, Log) {
     let server = Server::bind("127.0.0.1:0").await.unwrap();
@@ -101,24 +114,32 @@ fn serve(request: &RequestHead, log: &Log) -> Response<Body> {
     if path.path() == "/v3" && request.method == Method::GET {
         return Response::new(head, Body::from(new().into_bytes()));
     }
-    let dictionary = Dictionary::new(old().into_bytes());
+    let dictionary = Dictionary::new(old()).unwrap();
     vary(&mut head.headers);
     match Offer::from_headers(&request.headers) {
         Some(offer) if offer.hash == dictionary.hash() => {
             assert_eq!(offer.id, "first");
-            encoded_with(&mut head.headers);
+            let coding = match path.query() {
+                Some("dcz") => DictionaryCoding::Dcz,
+                _ => offer.codings[0],
+            };
+            encoded_with(&mut head.headers, coding);
             if path.query() == Some("compress") {
-                let codings = HeaderValue::from_static("compress, dcz");
+                let codings = format!("compress, {coding}").into_bytes();
+                let codings = HeaderValue::from_vec(codings).unwrap();
                 head.headers.insert(HeaderName::CONTENT_ENCODING, codings);
                 let cookie = HeaderValue::from_static("a=b");
                 head.headers.insert(HeaderName::SET_COOKIE, cookie);
             }
             let hash = match path.query() {
-                Some("wrong") => Dictionary::new(*b"other").hash(),
+                Some("wrong") => Dictionary::new(b"another one").unwrap().hash(),
                 _ => dictionary.hash(),
             };
-            let mut content = dcz_header(hash).to_vec();
-            content.extend_from_slice(DELTA);
+            let mut content = coding.header(hash);
+            content.extend_from_slice(match coding {
+                DictionaryCoding::Dcb => BROTLI_DELTA,
+                _ => DELTA,
+            });
             Response::new(head, Body::from(content))
         }
         _ => Response::new(head, Body::from(new().into_bytes())),
@@ -152,7 +173,7 @@ async fn text(client: &Client, addr: SocketAddr, path: &str) -> String {
 }
 
 fn hash() -> String {
-    let hash = Dictionary::new(old().into_bytes()).hash();
+    let hash = Dictionary::new(old()).unwrap().hash();
     hash.to_header_value().to_str().unwrap().to_owned()
 }
 
@@ -167,11 +188,13 @@ async fn a_dictionary_is_kept_and_used() {
         assert_eq!(text(&client, addr, "/v2").await, new());
         assert_eq!(text(&client, addr, "/v1").await, old());
         assert_eq!(text(&client, addr, "/v2").await, new());
+        assert_eq!(text(&client, addr, "/v2?dcz").await, new());
         assert_eq!(text(&client, addr, "/other").await, new());
         let expected = [
             "/v2 - -".to_owned(),
             "/v1 - -".to_owned(),
-            format!("/v2 {} dcz", hash()),
+            format!("/v2 {} {CODINGS}", hash()),
+            format!("/v2?dcz {} {CODINGS}", hash()),
             "/other - -".to_owned(),
         ];
         assert_eq!(taken(&log), expected);
@@ -188,7 +211,7 @@ async fn with_other_codings() {
         assert_eq!(text(&client, addr, "/v2").await, new());
         let requests = taken(&log);
         let codings = requests[0].strip_prefix("/v1?gzip - ").unwrap();
-        assert_eq!(requests[1], format!("/v2 {} {codings}, dcz", hash()));
+        assert_eq!(requests[1], format!("/v2 {} {codings}, {CODINGS}", hash()));
     }
 }
 
@@ -284,7 +307,7 @@ async fn cancelled_reads() {
             }
         }
         assert_eq!(text(&client, addr, "/v2").await, new());
-        let hash = Dictionary::new(large().into_bytes()).hash();
+        let hash = Dictionary::new(large()).unwrap().hash();
         let hash = hash.to_header_value();
         assert!(taken(&log)[1].contains(hash.to_str().unwrap()));
     }

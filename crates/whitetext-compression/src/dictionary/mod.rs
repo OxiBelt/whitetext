@@ -1,5 +1,5 @@
 //! Compression Dictionary Transport (RFC 9842): the fields that negotiate a
-//! dictionary, and the `dcz` content coding.
+//! dictionary, and the content codings `dcb` and `dcz`.
 //!
 //! A server names the requests for which a response can be a dictionary
 //! with [`UseAsDictionary`]. When a client sends such a request, it adds the
@@ -9,13 +9,13 @@
 //! that. [`Store`] keeps the dictionaries of a client and chooses the one for
 //! a request.
 //!
-//! Of the two codings of the RFC, this crate decodes `dcz`
-//! (Dictionary-Compressed Zstandard) and encodes neither: the compression
-//! library behind it, `titanium-press`, has no encoder with a dictionary,
-//! and no Shared Brotli for `dcb`. A server can still answer with content
-//! that another tool compressed before (`zstd -D` or `--patch-from`), after
-//! the header that [`dcz_header`] makes: [`Offer::from_headers`] tells
-//! which dictionary the client has, and [`encoded_with`] sets the fields.
+//! [`DictionaryCoding`] names the two codings of the RFC: `dcz`
+//! (Dictionary-Compressed Zstandard), and with the feature `brotli` `dcb`
+//! (Dictionary-Compressed Brotli). This crate decodes them. A server can
+//! answer with content that another tool compressed before (`brotli -D`,
+//! `zstd --patch-from`), after the header that [`DictionaryCoding::header`]
+//! makes: [`Offer::from_headers`] tells which dictionary the client has, and
+//! [`encoded_with`] sets the fields.
 //!
 //! # Security
 //!
@@ -24,23 +24,23 @@
 //! cookies (§10): a client keeps and clears them like its cookies. A server
 //! asks [`is_readable`] before it uses one for a cross-origin request.
 
-mod dcz;
+mod coding;
 mod pattern;
 mod store;
 
 use alloc::string::String;
-use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 use core::fmt;
 
 use titanium_press::checksum::Sha256;
+use titanium_press::dictionary as press;
 use whitetext_core::field::{InvalidField, Weight};
 use whitetext_core::negotiation::{AcceptEncoding, add_vary};
 use whitetext_core::sf::{self, BareItem, InnerList, Item, Key, ListEntry};
 use whitetext_core::{HeaderMap, HeaderName, HeaderValue};
 
-pub(crate) use dcz::Decoder;
-pub use dcz::{dcz_header, max_window};
+pub use coding::{DictionaryCoding, max_window};
 pub use pattern::{InvalidPattern, MatchPattern};
 pub use store::Store;
 
@@ -51,14 +51,19 @@ pub const AVAILABLE_DICTIONARY: HeaderName = HeaderName::from_static("available-
 /// `Dictionary-ID` (§2.3).
 pub const DICTIONARY_ID: HeaderName = HeaderName::from_static("dictionary-id");
 
-/// The name of the content coding Dictionary-Compressed Zstandard (§5).
-pub const DCZ: &str = "dcz";
-
 /// The type of a link to a dictionary for later requests (§3).
 pub const LINK_RELATION: &str = "compression-dictionary";
 
 /// The longest `id` of a dictionary, in characters (§2.1.3).
 pub const MAX_ID_LEN: usize = 1024;
+
+/// The shortest dictionary, in bytes. Zstandard has no use for a shorter
+/// one (RFC 8878 §5).
+pub const MIN_DICTIONARY_LEN: usize = 8;
+
+/// The longest dictionary, in bytes: 128 MiB, which is also the largest
+/// window that `dcz` allows.
+pub const MAX_DICTIONARY_LEN: usize = press::MAX_SIZE;
 
 /// The SHA-256 hash that names a dictionary (§2.2).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -95,42 +100,69 @@ impl fmt::Debug for DictionaryHash {
 }
 
 /// A dictionary: its content, which clones share, and its hash.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Dictionary {
-    data: Arc<[u8]>,
-    hash: DictionaryHash,
-}
+#[derive(Clone)]
+pub struct Dictionary(press::Dictionary);
 
 impl Dictionary {
     /// The dictionary with this content, as it is after the removal of any
-    /// content coding.
-    pub fn new(data: impl Into<Arc<[u8]>>) -> Self {
-        let data = data.into();
-        Self {
-            hash: DictionaryHash::of(&data),
-            data,
+    /// content coding. Fails if it has fewer than [`MIN_DICTIONARY_LEN`] or
+    /// more than [`MAX_DICTIONARY_LEN`] bytes.
+    pub fn new(data: impl AsRef<[u8]>) -> Result<Self, InvalidDictionary> {
+        let data = data.as_ref();
+        if data.len() < MIN_DICTIONARY_LEN {
+            return Err(InvalidDictionary);
         }
+        let options = press::DictionaryOptions {
+            max_size: MAX_DICTIONARY_LEN,
+        };
+        press::Dictionary::with_options(data, options)
+            .map(Self)
+            .map_err(|_| InvalidDictionary)
     }
 
     /// The content.
     pub fn data(&self) -> &[u8] {
-        &self.data
+        self.0.bytes()
     }
 
     /// The hash.
     pub fn hash(&self) -> DictionaryHash {
-        self.hash
+        DictionaryHash(self.0.digest())
     }
 }
+
+impl PartialEq for Dictionary {
+    fn eq(&self, other: &Self) -> bool {
+        self.hash() == other.hash() && self.data() == other.data()
+    }
+}
+
+impl Eq for Dictionary {}
 
 impl fmt::Debug for Dictionary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Dictionary")
-            .field("len", &self.data.len())
-            .field("hash", &self.hash)
+            .field("len", &self.data().len())
+            .field("hash", &self.hash())
             .finish()
     }
 }
+
+/// Content that is too short or too long for a dictionary
+/// ([`Dictionary::new`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidDictionary;
+
+impl fmt::Display for InvalidDictionary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "a dictionary has {MIN_DICTIONARY_LEN} to {MAX_DICTIONARY_LEN} bytes"
+        )
+    }
+}
+
+impl core::error::Error for InvalidDictionary {}
 
 /// The value of a `Use-As-Dictionary` field (§2.1): the response can be a
 /// dictionary for some later requests.
@@ -278,18 +310,28 @@ pub struct Offer {
     /// The identifier in `Dictionary-ID`, empty for none. It helps to find
     /// the dictionary, but only the hash says what its content is (§2.1.3).
     pub id: String,
+    /// The codings that the client accepts, which it prefers first; those
+    /// of the same weight are in the order of [`DictionaryCoding::ALL`].
+    /// There is at least one, and the build may not have all of them.
+    pub codings: Vec<DictionaryCoding>,
 }
 
 impl Offer {
     /// The offer in the fields of a request whose `Accept-Encoding` allows
-    /// `dcz`; `None` if there is no valid one.
+    /// `dcb` or `dcz`; `None` if there is no valid one.
     pub fn from_headers(headers: &HeaderMap) -> Option<Self> {
         let accept = AcceptEncoding::from_headers(headers)?.ok()?;
         // `*` does not stand for a coding that needs a dictionary.
-        let named = accept.preferences().iter().any(|p| p.value() == DCZ);
-        if !named || accept.quality(DCZ) == Weight::ZERO {
+        let named = |name| accept.preferences().iter().any(|p| p.value() == name);
+        let mut codings: Vec<_> = DictionaryCoding::ALL
+            .iter()
+            .map(|&coding| (accept.quality(coding.name()), coding))
+            .filter(|&(weight, coding)| named(coding.name()) && weight != Weight::ZERO)
+            .collect();
+        if codings.is_empty() {
             return None;
         }
+        codings.sort_by_key(|&(weight, _)| Reverse(weight));
         let item = |name| {
             Item::parse_lines(headers.get_all(name).map(HeaderValue::as_bytes))
                 .ok()
@@ -303,16 +345,18 @@ impl Offer {
         Some(Self {
             hash: DictionaryHash(hash.as_byte_sequence()?.try_into().ok()?),
             id,
+            codings: codings.into_iter().map(|(_, coding)| coding).collect(),
         })
     }
 }
 
 /// Offers `dictionary`, which was stored with the identifier `id`, in the
 /// fields of a request: `Available-Dictionary`, `Dictionary-ID` unless `id`
-/// is empty, and `dcz` in `Accept-Encoding` after what is there.
+/// is empty, and the dictionary codings of the build in `Accept-Encoding`
+/// after what is there.
 ///
-/// Without an `Accept-Encoding`, the request gets one of `dcz` alone, so set
-/// that of the other codings first.
+/// Without an `Accept-Encoding`, the request gets one of those codings
+/// alone, so set that of the others first.
 pub fn offer(headers: &mut HeaderMap, dictionary: DictionaryHash, id: &str) {
     headers.insert(AVAILABLE_DICTIONARY, dictionary.to_header_value());
     headers.remove(DICTIONARY_ID);
@@ -321,29 +365,32 @@ pub fn offer(headers: &mut HeaderMap, dictionary: DictionaryHash, id: &str) {
     }
     // In one line, since not every server reads more than one.
     let mut codings = Vec::new();
-    for value in headers.get_all(HeaderName::ACCEPT_ENCODING) {
-        if !value.as_bytes().is_empty() {
-            codings.extend_from_slice(value.as_bytes());
-            codings.extend_from_slice(b", ");
+    let present = headers.get_all(HeaderName::ACCEPT_ENCODING);
+    let added = DictionaryCoding::supported().map(|coding| coding.name().as_bytes());
+    for value in present.map(HeaderValue::as_bytes).chain(added) {
+        if !value.is_empty() {
+            if !codings.is_empty() {
+                codings.extend_from_slice(b", ");
+            }
+            codings.extend_from_slice(value);
         }
     }
-    codings.extend_from_slice(DCZ.as_bytes());
     if let Ok(value) = HeaderValue::from_vec(codings) {
         headers.insert(HeaderName::ACCEPT_ENCODING, value);
     }
 }
 
-/// Sets the fields of a response whose content is `dcz` in place of the
+/// Sets the fields of a response whose content is in `coding` in place of the
 /// representation that `headers` describes: `Content-Encoding`, and `Vary`
 /// with `Accept-Encoding` and `Available-Dictionary` (§6.2).
 /// `Content-Length`, `Accept-Ranges`, `Content-Digest` and `Repr-Digest`
 /// are removed, and a strong `ETag` becomes a weak one.
 ///
-/// Other responses for the same URL, which are not `dcz`, need the `Vary`
-/// too: [`vary`] adds it.
-pub fn encoded_with(headers: &mut HeaderMap) {
+/// Other responses for the same URL, which no dictionary was used for, need
+/// the `Vary` too: [`vary`] adds it.
+pub fn encoded_with(headers: &mut HeaderMap, coding: DictionaryCoding) {
     vary(headers);
-    headers.insert(HeaderName::CONTENT_ENCODING, HeaderValue::from_static(DCZ));
+    headers.insert(HeaderName::CONTENT_ENCODING, coding.to_header_value());
     headers.remove(HeaderName::CONTENT_LENGTH);
     headers.remove(HeaderName::ACCEPT_RANGES);
     for name in &crate::negotiate::CODED_DIGESTS {
@@ -353,7 +400,7 @@ pub fn encoded_with(headers: &mut HeaderMap) {
 }
 
 /// Adds `Accept-Encoding` and `Available-Dictionary` to the `Vary` of a
-/// response whose URL also has `dcz` ones.
+/// response whose URL also has ones that were compressed with a dictionary.
 pub fn vary(headers: &mut HeaderMap) {
     add_vary(headers, &HeaderName::ACCEPT_ENCODING);
     add_vary(headers, &AVAILABLE_DICTIONARY);

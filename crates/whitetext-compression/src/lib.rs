@@ -14,9 +14,9 @@
 //! | `zstd` | `zstd` | RFC 8878, windows of at most 8 MB (RFC 9659) |
 //!
 //! All are on by default. The feature `dictionary`, which is not, adds
-//! `dictionary`: compression dictionaries and the decoder of the `dcz`
-//! coding (RFC 9842). The `compress` coding (LZW, RFC 9110 §8.4.1.1)
-//! is not supported.
+//! `dictionary`: compression dictionaries and the decoders of the codings
+//! `dcz` and, with `brotli`, `dcb` (RFC 9842). The `compress` coding (LZW,
+//! RFC 9110 §8.4.1.1) is not supported.
 //!
 //! - [`ContentCoding`]: the codings, and those of a message
 //!   ([`content_codings`]);
@@ -52,9 +52,9 @@
 //! Every decoder returns an error for malformed input and never panics on it. A
 //! few encoded bytes can stand for many megabytes, so a decoder writes into the
 //! caller's buffer and keeps no more than the window of the format: 32 KiB for
-//! `gzip` and `deflate`, 16 MiB for `br` and 8 MiB for `zstd`; `dcz` adds a
-//! copy of the dictionary and up to 128 MiB. Whoever collects the output has to
-//! bound it, with [`DecodeOptions::max_output`] for instance.
+//! `gzip` and `deflate`, 16 MiB for `br` and `dcb`, 8 MiB for `zstd` and up
+//! to 128 MiB for `dcz`, depending on the dictionary. Whoever collects the
+//! output has to bound it, with [`DecodeOptions::max_output`] for instance.
 //!
 //! Compressing a secret together with data that an attacker chooses can
 //! give the secret away through the length of the result, over TLS too

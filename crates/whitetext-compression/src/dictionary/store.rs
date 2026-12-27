@@ -84,8 +84,7 @@ impl Store {
     /// Keeps `dictionary`, the content of the response to a request for
     /// `uri` with the field `field`. `policy` has the caching fields of the
     /// response. Returns whether it is kept, which takes a dictionary that
-    /// [`accepts`](Self::accepts) allows, that is not empty and that there
-    /// is room for.
+    /// [`accepts`](Self::accepts) allows and that there is room for.
     ///
     /// It takes the place of an earlier dictionary from the same URL, or
     /// with the same absolute path as its `match`, and of the oldest ones
@@ -107,7 +106,7 @@ impl Store {
         let size =
             OVERHEAD + uri.to_string().len() + field.dictionary_id().len() + named + pattern.size();
         let size = size.saturating_add(len);
-        if len == 0 || size > self.max_bytes {
+        if size > self.max_bytes {
             return false;
         }
         let origin = pattern.origin().clone();

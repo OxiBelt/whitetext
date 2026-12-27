@@ -99,19 +99,22 @@ impl From<UnsupportedCoding> for DecodeError {
 }
 
 impl DecodeError {
-    fn new(coding: &'static str, error: CodecError) -> Self {
+    fn new(coding: &'static str, error: deflate::DecodeError) -> Self {
         use deflate::DecodeError as Format;
+        #[cfg(feature = "dictionary")]
+        use titanium_press::dictionary::DictionaryError;
         match error {
-            CodecError::Format(Format::OutputLimit) => Self::OutputLimit,
-            CodecError::Format(Format::Truncated) => Self::Truncated,
-            CodecError::Format(Format::TrailingData) => Self::TrailingData,
+            Format::OutputLimit => Self::OutputLimit,
+            Format::Truncated => Self::Truncated,
+            Format::TrailingData => Self::TrailingData,
             #[cfg(feature = "zstd")]
-            CodecError::Format(Format::Zstd(zstd::FormatError::WindowTooLarge)) => {
-                Self::WindowTooLarge
-            }
-            CodecError::Format(error) => Self::Malformed(Malformed { coding, error }),
+            Format::Zstd(zstd::FormatError::WindowTooLarge) => Self::WindowTooLarge,
+            // Content without the header does not name the dictionary either.
             #[cfg(feature = "dictionary")]
-            CodecError::Dictionary => Self::OtherDictionary,
+            Format::Dictionary(DictionaryError::InvalidHeader | DictionaryError::Mismatch) => {
+                Self::OtherDictionary
+            }
+            error => Self::Malformed(Malformed { coding, error }),
         }
     }
 }
@@ -174,20 +177,6 @@ pub enum Status {
     Continue,
 }
 
-/// Why a [`Codec`] failed.
-pub(crate) enum CodecError {
-    Format(deflate::DecodeError),
-    /// The data is for another dictionary.
-    #[cfg(feature = "dictionary")]
-    Dictionary,
-}
-
-impl From<deflate::DecodeError> for CodecError {
-    fn from(error: deflate::DecodeError) -> Self {
-        Self::Format(error)
-    }
-}
-
 /// A streaming decoder of a format. Its methods are those of
 /// `titanium_press::stream::Decode`, which only the types of that crate
 /// have.
@@ -196,7 +185,7 @@ pub(crate) trait Codec: Send + Sync {
         &mut self,
         input: &[u8],
         output: &mut [u8],
-    ) -> Result<deflate::Progress, CodecError>;
+    ) -> Result<deflate::Progress, deflate::DecodeError>;
     fn is_done(&self) -> bool;
     fn accepts_input(&self) -> bool;
 }
@@ -206,8 +195,8 @@ impl<D: stream::Decode + Send + Sync> Codec for D {
         &mut self,
         input: &[u8],
         output: &mut [u8],
-    ) -> Result<deflate::Progress, CodecError> {
-        stream::Decode::decompress(self, input, output).map_err(CodecError::Format)
+    ) -> Result<deflate::Progress, deflate::DecodeError> {
+        stream::Decode::decompress(self, input, output)
     }
 
     fn is_done(&self) -> bool {
@@ -349,24 +338,24 @@ impl Decoder {
     }
 
     /// A decoder like that of [`for_codings`](Self::for_codings), which
-    /// also decodes `dcz` content (RFC 9842 §5) that was compressed with
-    /// `dictionary`. Content for another dictionary is
-    /// [`DecodeError::OtherDictionary`].
+    /// also decodes `dcz` and, with the feature `brotli`, `dcb` content (RFC
+    /// 9842 §4, §5) that was compressed with `dictionary`. Content for
+    /// another dictionary is [`DecodeError::OtherDictionary`].
     ///
-    /// The decoder has a copy of the dictionary, and a window of up to
-    /// [`max_window`](crate::dictionary::max_window).
+    /// The decoder shares the content of the dictionary. Its window has up
+    /// to 16 MiB for `dcb` and up to
+    /// [`max_window`](crate::dictionary::max_window) for `dcz`.
     #[cfg(feature = "dictionary")]
     pub fn with_dictionary<S: AsRef<str>>(
         names: &[S],
         options: &DecodeOptions,
         dictionary: &crate::dictionary::Dictionary,
     ) -> Result<Self, UnsupportedCoding> {
-        use crate::dictionary::{DCZ, Decoder};
+        use crate::dictionary::DictionaryCoding;
         Self::build(names, options, |name, max_output| {
-            name.eq_ignore_ascii_case(DCZ).then(|| {
-                let codec = Decoder::new(dictionary, max_output);
-                Layer::with_codec(DCZ, Box::new(codec))
-            })
+            let coding = DictionaryCoding::from_name(name)?;
+            let codec = coding.decoder(dictionary, max_output)?;
+            Some(Layer::with_codec(coding.name(), codec))
         })
     }
 

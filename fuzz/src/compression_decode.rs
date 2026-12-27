@@ -1,12 +1,13 @@
 //! `compression_decode`: the content decoders of `whitetext-compression`
-//! (RFC 1950, RFC 1951, RFC 1952, RFC 7932, RFC 8878, RFC 9659, and `dcz`
-//! of RFC 9842).
+//! (RFC 1950, RFC 1951, RFC 1952, RFC 7932, RFC 8878, RFC 9659, and `dcb`
+//! and `dcz` of RFC 9842).
 //!
 //! The input is a coding list selector, a limit, the piece sizes of the
-//! input and of the output, then the content. For `dcz` the harness puts the
-//! header in front of the content, except for a selector bit.
+//! input and of the output, then the content. For `dcb` and `dcz` the
+//! harness puts the header in front of the content, except for a selector
+//! bit.
 
-use whitetext_compression::dictionary::{Dictionary, dcz_header};
+use whitetext_compression::dictionary::{Dictionary, DictionaryCoding};
 use whitetext_compression::{DecodeError, DecodeOptions, Decoder, Status};
 
 use crate::input::Input;
@@ -24,12 +25,14 @@ pub(crate) const CODINGS: &[&[&str]] = &[
     &["dcz", "gzip"],
     &["zstd", "br", "gzip"],
     &[],
+    &["dcb"],
+    &["dcb", "deflate"],
 ];
 
 /// The dictionary of the harness.
 pub(crate) fn dictionary() -> Dictionary {
     let text = b"The quick brown fox jumps over the lazy dog. ".repeat(20);
-    Dictionary::new(text)
+    Dictionary::new(text).unwrap()
 }
 
 /// The `compression_decode` fuzz target.
@@ -46,8 +49,11 @@ pub fn compression_decode(data: &[u8]) {
     let outputs = input.short_field();
     let dictionary = dictionary();
     let mut content = Vec::new();
-    if names == ["dcz"] && flags & 2 == 0 {
-        content.extend_from_slice(&dcz_header(dictionary.hash()));
+    if let [name] = names
+        && let Some(coding) = DictionaryCoding::from_name(name)
+        && flags & 2 == 0
+    {
+        content.extend_from_slice(&coding.header(dictionary.hash()));
     }
     content.extend_from_slice(input.rest());
 

@@ -1017,7 +1017,7 @@ project's compression library; the crate wraps them, so that no type of
 | `gzip` | `gzip`, and `x-gzip` when read | RFC 1952: one or more members, each checked against its CRC-32 and length |
 | `deflate` | `deflate` | RFC 1950 around RFC 1951, checked against its Adler-32. `DecodeOptions::raw_deflate` also reads the bare RFC 1951 data that some servers send (RFC 9110 §8.4.1.2); off by default |
 | `brotli` | `br` | RFC 7932: windows of at most 16 MiB, no large-window extension |
-| `dictionary` (`compression-dictionary` in `whitetext`) | `dcz`, decoding only | RFC 9842 ([Dictionaries](#compression-dictionaries-rfc-9842)) |
+| `dictionary` (`compression-dictionary` in `whitetext`) | `dcz`, and `dcb` with `brotli`; decoding only | RFC 9842 ([Dictionaries](#compression-dictionaries-rfc-9842)) |
 | `zstd` | `zstd` | RFC 8878, as updated by RFC 9659: a frame whose window is over 8 MB is refused, and the encoder's levels stop at 19, the last one without a larger window |
 
 - **Decoding.** A `Decoder` is one streaming state machine for all of a
@@ -1059,31 +1059,32 @@ Dictionary Transport without I/O.
   that follows all alternatives at once, so no pattern makes it backtrack.
   Patterns have at most 1024 characters and 32 groups, and comparing them
   with a URL has a budget, over which none matches.
-- `offer` adds `Available-Dictionary`, `Dictionary-ID` and `dcz` to a
-  request, and `Offer` reads them on a server. `encoded_with` and `vary` set
-  the fields of the response, and `is_readable` is the check of §9.3.3 for
-  cross-origin requests.
-- `Decoder::with_dictionary` decodes `dcz`. Content for another dictionary
-  than the one that the decoder has is an error before any of it is decoded.
-  The window is limited to 8 MB or 1.25 times the dictionary, whichever is
-  greater, and 128 MB in all (§5).
+- `offer` adds `Available-Dictionary`, `Dictionary-ID` and the codings of
+  the build (`DictionaryCoding`) to a request, and `Offer` reads them on a
+  server. `encoded_with` and `vary` set the fields of the response, and
+  `is_readable` is the check of §9.3.3 for cross-origin requests.
+- `Dictionary` holds 8 bytes to 128 MiB, which its clones and the codecs
+  share, and their hash.
+- `Decoder::with_dictionary` decodes `dcb` and `dcz`. Content for another
+  dictionary than the one that the decoder has is an error before any of it
+  is decoded. The window of `dcb` is at most 16 MB (§4), and that of `dcz` 8
+  MB or 1.25 times the dictionary, whichever is greater, and 128 MB in all
+  (§5).
 - `Store` keeps the dictionaries of a client while their responses are fresh
   and chooses the one for a request (§2.2): at most 32 for each origin and
   1024 in all, with a limit on their bytes, URLs and patterns included.
 
 `client::Dictionaries` puts a store into the Tokio client. It works on both
 sides of the cache: a response from the cache can become a dictionary, and
-`dcz` content is decoded before the cache stores it, so the cache never
-depends on a dictionary. The content of a response with `Use-As-Dictionary`
-is copied while the application reads it, up to a limit, and kept at its end;
-nothing is fetched only for its use as a dictionary. Dictionaries are used
-for `https`, `localhost` and loopback addresses, and for origins that the
-application names (§8).
+`dcb` and `dcz` content is decoded before the cache stores it, so the cache
+never depends on a dictionary. The content of a response with
+`Use-As-Dictionary` is copied while the application reads it, up to a limit,
+and kept at its end; nothing is fetched only for its use as a dictionary.
+Dictionaries are used for `https`, `localhost` and loopback addresses, and
+for origins that the application names (§8).
 
-Encoding `dcz` waits for a Zstandard encoder with a dictionary in
-`titanium-press`, and `dcb` for Shared Brotli (RFC 9841). Until then a server
-can send `dcz` content that another tool compressed, after `dcz_header`, and
-a client never offers `dcb`.
+Encoding is not implemented yet. A server can send content that another
+tool compressed, after `DictionaryCoding::header`.
 
 In `whitetext`, a coded body wraps another one and codes its data as it is
 read, in the reader's task: there is no task or queue in between, so

@@ -21,7 +21,9 @@
 use std::time::Duration;
 
 use whitetext::client::{Client, Dictionaries};
-use whitetext::compression::dictionary::{self, Dictionary, Offer, UseAsDictionary};
+use whitetext::compression::dictionary::{
+    self, Dictionary, DictionaryCoding, Offer, UseAsDictionary,
+};
 use whitetext::compression::{
     ContentCoding, DecodeOptions, EncodeOptions, content_codings, decode_response, encode_request,
 };
@@ -214,7 +216,7 @@ async fn answer(request: Request<Body>) -> Response<Body> {
             dictionary::vary(&mut head.headers);
             match with_dictionary(request.headers()) {
                 Some(content) => {
-                    dictionary::encoded_with(&mut head.headers);
+                    dictionary::encoded_with(&mut head.headers, DictionaryCoding::Dcz);
                     let name = HeaderName::from_static(CODING_FIELD);
                     head.headers.insert(name, HeaderValue::from_static("dcz"));
                     Response::new(head, Body::from(content))
@@ -236,7 +238,8 @@ async fn answer(request: Request<Body>) -> Response<Body> {
 /// The `dcz` content for a request that offers the first version.
 fn with_dictionary(request: &HeaderMap) -> Option<Vec<u8>> {
     let offer = Offer::from_headers(request)?;
-    if offer.hash != Dictionary::new(FIRST_TEXT.as_bytes()).hash() {
+    let dictionary = Dictionary::new(FIRST_TEXT).ok()?;
+    if offer.hash != dictionary.hash() || !offer.codings.contains(&DictionaryCoding::Dcz) {
         return None;
     }
     let text: String = DCZ.split_whitespace().collect();

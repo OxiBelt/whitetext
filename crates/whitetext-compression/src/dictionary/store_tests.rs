@@ -22,14 +22,17 @@ fn policy(control: &'static str) -> CachePolicy {
     CachePolicy::new(&CacheOptions::private(), &request, &response, at(0), at(0))
 }
 
+/// After the data of each dictionary, so that it is long enough.
+const PADDING: &[u8] = b"-padding";
+
 fn insert(store: &mut Store, path: &str, field: &UseAsDictionary, data: &[u8]) -> bool {
-    let dictionary = Dictionary::new(data);
+    let dictionary = Dictionary::new([data, PADDING].concat()).unwrap();
     store.insert(&uri(path), field, dictionary, &policy("max-age=60"), at(0))
 }
 
 fn select<'a>(store: &'a Store, path: &str, destination: Option<&str>) -> Option<&'a [u8]> {
     let found = store.select(&uri(path), destination, at(1));
-    found.map(|(dictionary, _)| dictionary.data())
+    found.map(|(dictionary, _)| dictionary.data().strip_suffix(PADDING).unwrap())
 }
 
 #[test]
@@ -79,7 +82,7 @@ fn only_fresh_responses() {
     let mut store = Store::new(100_000);
     let field = UseAsDictionary::new("/*");
     let mut add = |control, now| {
-        let dictionary = Dictionary::new(*b"data");
+        let dictionary = Dictionary::new(b"the data").unwrap();
         store.insert(&uri("/d"), &field, dictionary, &policy(control), at(now))
     };
     assert!(!add("no-store", 0));
@@ -145,7 +148,6 @@ fn limits() {
         &field("/d/*"),
         &vec![1; 2 * size]
     ));
-    assert!(!insert(&mut store, "/4", &field("/d/*"), b""));
     assert_eq!(store.len(), 2);
     store.clear();
     assert_eq!((store.len(), store.size()), (0, 0));
@@ -170,7 +172,7 @@ fn hostile_dictionaries() {
     let mut store = Store::new(100 << 20);
     for i in 0..MAX_ENTRIES + 10 {
         let uri = Uri::from_bytes(format!("https://{i}.example/").as_bytes()).unwrap();
-        let dictionary = Dictionary::new(*b"a");
+        let dictionary = Dictionary::new(b"the data").unwrap();
         let field = UseAsDictionary::new("/*");
         assert!(store.insert(&uri, &field, dictionary, &policy("max-age=60"), at(0)));
     }

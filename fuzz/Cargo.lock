@@ -732,9 +732,9 @@ dependencies = [
 
 [[package]]
 name = "titanium-press"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dd465941fd58decb7890729df802c2f25e123ad02c87085ade856cdaa9bf4c4"
+checksum = "6387145b770f41819486f2d4a62f7df7716995dba7a456637e01d7f310e94e3e"
 
 [[package]]
 name = "typenum"

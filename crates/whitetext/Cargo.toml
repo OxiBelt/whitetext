@@ -250,8 +250,9 @@ brotli = ["compression", "whitetext-compression/brotli"]
 zstd = ["compression", "whitetext-compression/zstd"]
 # Compression Dictionary Transport (RFC 9842):
 # `whitetext::compression::dictionary`, the fields that negotiate a
-# dictionary and the decoder of `dcz`, and with `h1` `client::Dictionaries`;
-# enables `zstd`, `sf` and `cache`, which tells how long one is fresh.
+# dictionary and the decoder of `dcz`, with `brotli` also that of `dcb`, and
+# with `h1` `client::Dictionaries`; enables `zstd`, `sf` and `cache`, which
+# tells how long one is fresh.
 compression-dictionary = ["zstd", "sf", "cache", "whitetext-compression/dictionary"]
 # MIME entities (RFC 2045): `whitetext::mime`, the header fields of body
 # parts and the content transfer encodings.

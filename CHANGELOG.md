@@ -78,14 +78,16 @@ published crate of the workspace (docs/Maintenance.md#releases).
 - `whitetext`: `client::Dictionaries` with `client::Builder::dictionaries`
   (features `h1` and `compression-dictionary`) keeps the responses that
   servers offer as compression dictionaries (RFC 9842), offers the best one
-  for a request and decodes `dcz` responses. The sans-I/O part is
-  `dictionary::Store` in `whitetext-compression`.
+  for a request and decodes `dcb` (with the feature `brotli`) and `dcz`
+  responses. The sans-I/O part is `dictionary::Store` in
+  `whitetext-compression`.
 - `whitetext-compression`: the `dictionary` feature
   (`compression-dictionary` in `whitetext`), `dictionary`: Compression
   Dictionary Transport (RFC 9842) without I/O. `UseAsDictionary` and
   `MatchPattern` (URL Patterns without regular expressions), `offer` and
-  `Offer`, and `Decoder::with_dictionary`, which decodes `dcz`. Encoding
-  `dcz`, and the `dcb` coding, are not supported.
+  `Offer`, and `Decoder::with_dictionary`, which decodes `dcz` and, with
+  the feature `brotli`, `dcb` (`DictionaryCoding`). Encoding them is not
+  supported.
 - `whitetext`: `server::Compress` encodes the responses of a service in the
   content coding that the request's `Accept-Encoding` prefers, and
   `server::Decompress` decodes the content of requests, up to 64 MiB by
@@ -99,7 +101,7 @@ published crate of the workspace (docs/Maintenance.md#releases).
 - New crate `whitetext-compression`, which `whitetext` adds as
   `whitetext::compression` with the features `gzip`, `deflate`, `brotli`
   and `zstd`: the HTTP content codings without I/O, over the codecs of
-  `titanium-press` 0.1. `Decoder` decodes one coding or all of a
+  `titanium-press` 0.2. `Decoder` decodes one coding or all of a
   `Content-Encoding`, with a limit on the decoded size, and refuses `zstd`
   windows over 8 MB (RFC 9659); `Encoder` encodes and flushes;
   `negotiate::ResponsePolicy` chooses a response's coding from
