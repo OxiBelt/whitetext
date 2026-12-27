@@ -193,6 +193,7 @@ run in cleartext and over TLS.
 | `CDN-Loop` field | RFC 8586: entries, identifiers, counting, `cdn_loop` module (sans-I/O) | Done |
 | `CDN-Loop` in the server | RFC 8586: `server::DetectCdnLoop` refuses loops and adds the entry | Done |
 | Client certificate fields | RFC 9440: `Client-Cert`, `Client-Cert-Chain`, sanitizing and `Vary` rules, `client_cert` module (sans-I/O) | Done |
+| Client certificates in the server | RFC 9440: `server::ForwardClientCert` for reverse proxies, `server::AcceptClientCert` for the servers behind them | Done |
 | Well-known URIs | RFC 8615: names, paths, URIs, `well_known` module (sans-I/O) | Done |
 | Well-known URIs in the client and server | RFC 8615: `server::WellKnownRoutes`, `Client::well_known` | Done |
 | Capsule Protocol | RFC 9297: capsules, `DATAGRAM`, `Capsule-Protocol`, `capsule` module (sans-I/O); HTTP/3 datagrams wait for HTTP/3 | Done |

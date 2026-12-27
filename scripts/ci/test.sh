@@ -32,6 +32,8 @@ run -p whitetext --no-default-features --features h1,memento --locked
 run -p whitetext --no-default-features --features h1,forwarded --locked
 run -p whitetext --no-default-features --features h1,proxy-status --locked
 run -p whitetext --no-default-features --features h1,cdn-loop --locked
+run -p whitetext --no-default-features --features h1,client-cert --locked
+run -p whitetext --no-default-features --features h1,client-cert,tls --locked
 run -p whitetext --no-default-features --features h1,well-known --locked
 run -p whitetext --no-default-features --features h1,capsule --locked
 run -p whitetext --no-default-features --features h1,connect-udp --locked

@@ -75,6 +75,8 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,forwarded --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,proxy-status --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,cdn-loop --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,client-cert --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,client-cert,tls --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,well-known --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,capsule --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-udp --locked -- -D warnings

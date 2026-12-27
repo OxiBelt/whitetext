@@ -29,6 +29,11 @@
 //! looped back through a CDN (RFC 8586) and adds the CDN's `CDN-Loop`
 //! entry to the others.
 //!
+//! With the `client-cert` feature, [`ForwardClientCert`] passes the client
+//! certificate of a TLS connection on in `Client-Cert` (RFC 9440), as a
+//! reverse proxy does for the servers behind it, and [`AcceptClientCert`]
+//! hands it to the service of such a server.
+//!
 //! With the `well-known` feature, [`WellKnownRoutes`] serves well-known
 //! URIs (RFC 8615) with documents or handlers of their own.
 //!
@@ -92,6 +97,7 @@
 #[cfg(any(
     feature = "basic",
     feature = "bearer",
+    feature = "client-cert",
     feature = "digest-auth",
     feature = "mutual",
     feature = "scram"
@@ -103,6 +109,8 @@ mod basic;
 mod bearer;
 #[cfg(feature = "cdn-loop")]
 mod cdn_loop;
+#[cfg(feature = "client-cert")]
+mod client_cert;
 #[cfg(feature = "compression")]
 mod compression;
 #[cfg(feature = "conditional")]
@@ -164,6 +172,7 @@ use crate::body::Body;
 #[cfg(any(
     feature = "basic",
     feature = "bearer",
+    feature = "client-cert",
     feature = "digest-auth",
     feature = "mutual",
     feature = "scram"
@@ -175,6 +184,8 @@ pub use basic::{BasicLogin, RequireBasic};
 pub use bearer::RequireBearer;
 #[cfg(feature = "cdn-loop")]
 pub use cdn_loop::DetectCdnLoop;
+#[cfg(feature = "client-cert")]
+pub use client_cert::{AcceptClientCert, ForwardClientCert};
 #[cfg(feature = "compression")]
 pub use compression::{Compress, DEFAULT_MAX_DECODED, Decompress};
 #[cfg(feature = "conditional")]

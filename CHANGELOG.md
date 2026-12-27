@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext` (`client-cert`): `server::ForwardClientCert` wraps the
+  service of a TLS terminating reverse proxy, so that each request it
+  forwards carries the certificate of its connection in `Client-Cert` (RFC
+  9440) and nothing that the client wrote there, and
+  `server::AcceptClientCert` hands the certificate to the service behind
+  the proxy.
 - `whitetext-core` (`client-cert`): the `Client-Cert` and
   `Client-Cert-Chain` fields (RFC 9440), which tell a server the client
   certificate that a TLS terminating reverse proxy verified:
