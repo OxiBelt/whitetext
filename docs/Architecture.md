@@ -982,6 +982,18 @@ Dictionary Transport without I/O.
   than the one that the decoder has is an error before any of it is decoded.
   The window is limited to 8 MB or 1.25 times the dictionary, whichever is
   greater, and 128 MB in all (§5).
+- `Store` keeps the dictionaries of a client while their responses are fresh
+  and chooses the one for a request (§2.2): at most 32 for each origin, and a
+  limit on the bytes of all.
+
+`client::Dictionaries` puts a store into the Tokio client. It works on both
+sides of the cache: a response from the cache can become a dictionary, and
+`dcz` content is decoded before the cache stores it, so the cache never
+depends on a dictionary. The content of a response with `Use-As-Dictionary`
+is copied while the application reads it, up to a limit, and kept at its end;
+nothing is fetched only for its use as a dictionary. Dictionaries are used
+for `https`, `localhost` and loopback addresses, and for origins that the
+application names (§8).
 
 Encoding `dcz` waits for a Zstandard encoder with a dictionary in
 `titanium-press`, and `dcb` for Shared Brotli (RFC 9841). Until then a server

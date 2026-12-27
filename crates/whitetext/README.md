@@ -53,7 +53,8 @@ decoded or encoded as they are read. With `h1`,
 it, `server::Compress` encodes the responses of a service and
 `server::Decompress` decodes its requests. `compression-dictionary` adds
 the negotiation of compression dictionaries and the decoder of `dcz` (RFC
-9842).
+9842), and with `h1` `client::Dictionaries`, with which a client keeps and
+uses them.
 
 See the [project README](https://github.com/OxiBelt/whitetext#readme).
 

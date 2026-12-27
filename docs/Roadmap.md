@@ -89,7 +89,7 @@ The content codings live in `whitetext-compression`
 | Client | Decoded responses (`client::Builder::decompress`), coded bodies and requests (`whitetext::compression`) | Done |
 | Server | Encoded responses (`server::Compress`), decoded requests (`server::Decompress`) | Done |
 | Dictionaries, sans-I/O | RFC 9842: fields, URL Patterns, decoding of `dcz` | Done |
-| Dictionaries, high-level API | The client's dictionary store | Planned |
+| Dictionaries, client | `client::Dictionaries`: keeps the dictionaries of responses, offers them and decodes `dcz` | Done |
 | Dictionaries, encoding | Encoding `dcz` and the `dcb` coding wait for `titanium-press`, which has no Zstandard encoder with a dictionary and no Shared Brotli | Waits for `titanium-press` |
 
 ## Header fields

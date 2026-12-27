@@ -95,6 +95,7 @@ jobs:
           cargo clippy -p whitetext-compression --all-targets --no-default-features --features dictionary --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features gzip --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression-dictionary --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,gzip,zstd --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features tls --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls --locked -- -D warnings

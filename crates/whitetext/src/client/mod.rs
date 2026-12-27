@@ -108,11 +108,15 @@ mod connect_tcp;
 mod connect_udp;
 #[cfg(feature = "cookie")]
 mod cookie;
+#[cfg(feature = "compression-dictionary")]
+mod dictionary;
 #[cfg(feature = "digest-auth")]
 mod digest;
 mod exchange;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(any(feature = "cookie", feature = "compression-dictionary"))]
+mod loopback;
 #[cfg(feature = "mutual")]
 mod mutual;
 mod pool;
@@ -166,6 +170,10 @@ pub use bearer::BearerAuthenticator;
 pub use cache::MemoryCache;
 #[cfg(feature = "cookie")]
 pub use cookie::CookieJar;
+#[cfg(feature = "compression-dictionary")]
+pub(crate) use dictionary::Keeper;
+#[cfg(feature = "compression-dictionary")]
+pub use dictionary::{DEFAULT_MAX_DICTIONARIES, DEFAULT_MAX_DICTIONARY, Dictionaries};
 #[cfg(feature = "digest-auth")]
 pub use digest::DigestAuthenticator;
 #[cfg(feature = "mutual")]
@@ -274,6 +282,9 @@ struct Config {
     /// Asks for encoded responses and decodes them.
     #[cfg(feature = "compression")]
     decompress: Option<DecodeOptions>,
+    /// Keeps compression dictionaries and offers them.
+    #[cfg(feature = "compression-dictionary")]
+    dictionaries: Option<Dictionaries>,
 }
 
 impl Default for Config {
@@ -309,6 +320,8 @@ impl Default for Config {
             cookie_jar: None,
             #[cfg(feature = "compression")]
             decompress: None,
+            #[cfg(feature = "compression-dictionary")]
+            dictionaries: None,
         }
     }
 }
@@ -684,6 +697,21 @@ impl Client {
             self.add_cookies(&mut head);
             Request::new(head, body)
         };
+        #[cfg(feature = "compression-dictionary")]
+        let kept = self.dictionary_request(&request.head);
+        let result = self.through_cache(request, on_informational).await;
+        #[cfg(feature = "compression-dictionary")]
+        let result =
+            result.map(|(response, source)| (self.keep_dictionary(kept, response), source));
+        result
+    }
+
+    /// Answers `request` from the cache, if there is one, or sends it.
+    async fn through_cache(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<(Response<Body>, Source), Error> {
         #[cfg(feature = "cache")]
         if let Some(cache) = &self.inner.config.cache {
             return cache::send(self, cache, request, on_informational).await;
@@ -702,11 +730,18 @@ impl Client {
         let (mut head, body) = request.into_parts();
         #[cfg(feature = "cookie")]
         let cookie_target = self.cookie_target(&head);
+        #[cfg(feature = "compression-dictionary")]
+        let (offered, method) = (self.offer_dictionary(&mut head), head.method.clone());
         let key = self.prepare(&mut head, &body)?;
         // Boxed, since this is most of the state of a request, which the
         // futures of all layers above, and the caller's, would hold inline.
         let exchange = Box::pin(self.dispatch(&key, head, body, on_informational));
         let response = exchange.await;
+        #[cfg(feature = "compression-dictionary")]
+        let response = match offered {
+            Some(offered) => response.map(|r| self.decode_dictionary(&method, r, &offered)),
+            None => response,
+        };
         #[cfg(feature = "cookie")]
         if let Ok(response) = &response {
             self.store_cookies(cookie_target.as_ref(), &response.head);
@@ -941,26 +976,4 @@ impl Inner {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    /// Applications hold this future inline, often several at once.
-    #[test]
-    fn the_future_of_a_request_is_small() {
-        let client = super::Client::new();
-        let uri = super::Uri::from_bytes(b"http://a/").unwrap();
-        let head = super::RequestHead::from_uri(super::Method::GET, uri);
-        let request = super::Request::new(head, super::Body::empty());
-        let size = size_of_val(&client.request(request));
-        assert!(size <= 8 << 10, "{size} bytes");
-    }
-
-    #[cfg(feature = "origin-frame")]
-    #[test]
-    fn h2c_ignores_origin_frames() {
-        let mut config = whitetext_h2::Config::default();
-        config.initial_origin = Some("https://example.com".into());
-        let builder = super::Client::builder().http2_config(config);
-        let http2 = builder.config.http2.as_ref();
-        assert!(http2.is_some_and(|c| c.initial_origin.is_none()));
-    }
-}
+mod tests;
