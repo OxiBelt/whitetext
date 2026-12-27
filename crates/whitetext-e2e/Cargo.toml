@@ -90,6 +90,9 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     # The JSON and CBOR scenarios (src/data.rs).
     "cbor",
     "json",
+    # The JSON Patch and JSON Merge Patch scenarios (src/patches.rs).
+    "json-merge-patch",
+    "json-patch",
     # The Internet-Draft scenarios (src/drafts.rs).
     "no-vary-search",
     "pre-denied",

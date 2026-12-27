@@ -65,6 +65,8 @@
 //!   ([`forms`]);
 //! - `data-client <protocol> <base> <convert | store>` and
 //!   `data-server <protocol> <port>`: JSON and CBOR content ([`data`]);
+//! - `patch-client <protocol> <base>` and `patch-server <protocol> <port>`:
+//!   JSON Patch and JSON Merge Patch ([`patches`]);
 //! - `drafts-client <protocol> <base> <all | upload>` and
 //!   `drafts-server <protocol> <port>`: resumable uploads,
 //!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
@@ -93,6 +95,7 @@ mod fields;
 mod forms;
 mod groupware;
 mod hints;
+mod patches;
 mod proxy;
 mod schedule;
 mod semantics;
@@ -175,6 +178,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      form-server <protocol> <port> | \
                      data-client <protocol> <base> <convert | store> | \
                      data-server <protocol> <port> | \
+                     patch-client <protocol> <base> | \
+                     patch-server <protocol> <port> | \
                      drafts-client <protocol> <base> <all | upload> | \
                      drafts-server <protocol> <port>>";
 
@@ -369,6 +374,16 @@ fn main() -> ExitCode {
         ["data-server", protocol, port] => {
             match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
                 Ok(port) => runtime(report(data::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["patch-client", protocol, base] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(patches::client(protocol, base))),
+            Err(code) => code,
+        },
+        ["patch-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(patches::server(protocol, port))),
                 Err(code) => code,
             }
         }
