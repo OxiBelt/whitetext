@@ -103,15 +103,15 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(len(lines), len(names))
         self.assertTrue(all(line.startswith("PENDING ") for line in lines))
 
-    def test_checks_have_unique_names_and_cleartext_protocols(self) -> None:
+    def test_checks_have_unique_names_and_http_protocols(self) -> None:
         names = [check.name for check in semantics.CURL_CHECKS]
         self.assertEqual(len(names), len(set(names)))
         for check in semantics.CURL_CHECKS:
-            self.assertTrue(set(semantics.protocols_of(check)) <= set(semantics.CLEARTEXT))
+            self.assertTrue(set(semantics.protocols_of(check)) <= set(semantics.HTTP))
             self.assertTrue(check.path.startswith("/"))
 
-    def test_cleartext_protocols_are_whitetext_capabilities(self) -> None:
-        for protocol in semantics.CLEARTEXT:
+    def test_http_protocols_are_whitetext_capabilities(self) -> None:
+        for protocol in semantics.HTTP:
             self.assertIsNotNone(e2e.PROTOCOLS[protocol].capability)
 
     def test_every_suite_runs_them(self) -> None:
@@ -121,7 +121,8 @@ class ScenarioTest(unittest.TestCase):
                 self.assertIn(f"whitetext -> {suite} (http1, semantics)", names)
                 self.assertIn("curl -> whitetext (h2c, semantics redirect)", names)
                 self.assertEqual(len(names), len(set(names)))
-                self.assertFalse(any("tls" in name for name in names))
+                self.assertIn(f"whitetext -> {suite} (http1-tls, semantics)", names)
+                self.assertIn("curl -> whitetext (h2, semantics redirect)", names)
 
     def test_constants_match_the_peer(self) -> None:
         source = PEER_SOURCE.read_text()

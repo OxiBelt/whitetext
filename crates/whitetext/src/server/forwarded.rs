@@ -73,6 +73,7 @@ pub struct Forwarding {
     by: Disclose,
     host: bool,
     proto: bool,
+    secure: bool,
     incoming: Incoming,
 }
 
@@ -83,6 +84,7 @@ impl Default for Forwarding {
             by: Disclose::Nothing,
             host: false,
             proto: true,
+            secure: false,
             incoming: Incoming::Keep,
         }
     }
@@ -114,10 +116,19 @@ impl Forwarding {
         self
     }
 
-    /// Whether to add `proto`: `http`, since the server speaks HTTP over
-    /// cleartext TCP (`h2c` too).
+    /// Whether to add `proto`: `https` for connections over TLS, `http` for
+    /// others (`h2c` too).
     pub fn proto(mut self, enabled: bool) -> Self {
         self.proto = enabled;
+        self
+    }
+
+    /// Whether the requests come over TLS (default no), which `proto`
+    /// tells. [`Server`](super::Server) sets it for each of its
+    /// connections, whatever the value here; it is for callers of
+    /// [`apply`](Self::apply).
+    pub fn secure(mut self, secure: bool) -> Self {
+        self.secure = secure;
         self
     }
 
@@ -149,7 +160,8 @@ impl Forwarding {
             element = element.with_host(authority.clone());
         }
         if self.proto {
-            element = element.with_proto(Scheme::HTTP);
+            let secure = self.secure;
+            element = element.with_proto(if secure { Scheme::HTTPS } else { Scheme::HTTP });
         }
         element
     }
