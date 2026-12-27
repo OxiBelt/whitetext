@@ -175,7 +175,8 @@
 //! `webdav-mkcol`; `POST` of new members with `webdav-add-member`; and
 //! quotas with `webdav-quota`; ordering types, `ORDERPATCH` and
 //! positioned `MKCOL`, `COPY` and `MOVE` with `webdav-ordering`; and
-//! redirect references with `webdav-redirectref`.
+//! redirect references with `webdav-redirectref`; and `SEARCH` with
+//! `webdav-search`.
 //!
 //! The content codings are features as well, off by default. Any of them
 //! turns on `compression`, which adds `whitetext::compression`: the
