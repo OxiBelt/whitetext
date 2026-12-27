@@ -29,13 +29,13 @@ use whitetext::integrity::Integrity;
 use whitetext::resumable_upload::upload_complete;
 use whitetext::security::crypto::rustcrypto::provider;
 use whitetext::security::digest_fields::IntegrityField;
-use whitetext::server::{DeclinePurpose, ResumableUploads, Server};
+use whitetext::server::{DeclinePurpose, ResumableUploads};
 use whitetext::{
     Body, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
     StatusCode, Uri, pre_denied,
 };
 
-use crate::BODY;
+use crate::{BODY, transport};
 
 /// How long the client may take for all its checks.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -58,9 +58,8 @@ fn checksum(data: &[u8]) -> u32 {
         .fold(0u32, |sum, &byte| sum.wrapping_add(u32::from(byte)))
 }
 
-pub(crate) async fn server(h2: bool, port: u16) -> Result<(), Failure> {
-    let server = Server::builder()
-        .http2(h2)
+pub(crate) async fn server(protocol: &str, port: u16) -> Result<(), Failure> {
+    let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;
@@ -245,9 +244,8 @@ async fn digest(client: &Client, base: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-async fn search(h2: bool, base: &str) -> Result<(), Failure> {
-    let client = Client::builder()
-        .http2_prior_knowledge(h2)
+async fn search(protocol: &str, base: &str) -> Result<(), Failure> {
+    let client = transport::client(protocol)?
         .cache(MemoryCache::new(1 << 20))
         .build();
     let mut bodies = Vec::new();
@@ -279,14 +277,14 @@ async fn search(h2: bool, base: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-pub(crate) async fn client(h2: bool, base: &str, set: &str) -> Result<(), Failure> {
+pub(crate) async fn client(protocol: &str, base: &str, set: &str) -> Result<(), Failure> {
     let all = match set {
         "all" => true,
         "upload" => false,
         _ => return Err(format!("unknown check set `{set}`")),
     };
     let checks = async {
-        let client = Client::builder().http2_prior_knowledge(h2).build();
+        let client = transport::client(protocol)?.build();
         let mut results = vec![
             ("upload optimistic", upload(&client, base, false, all).await),
             ("upload careful", upload(&client, base, true, all).await),
@@ -294,7 +292,7 @@ pub(crate) async fn client(h2: bool, base: &str, set: &str) -> Result<(), Failur
         if all {
             results.push(("prefetch", prefetch(&client, base).await));
             results.push(("unencoded-digest", digest(&client, base).await));
-            results.push(("no-vary-search", search(h2, base).await));
+            results.push(("no-vary-search", search(protocol, base).await));
         }
         let mut failed = Vec::new();
         for (name, result) in results {

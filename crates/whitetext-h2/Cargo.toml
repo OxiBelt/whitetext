@@ -31,6 +31,9 @@ alt-svc = ["whitetext-core/alt-svc"]
 # The `ORIGIN` frame (RFC 8336) and the Origin Set of a connection, which
 # apply only to `h2` connections: clients ignore the frame over `h2c`.
 origin-frame = []
+# The requirements of HTTP/2 on the TLS connection under it (RFC 9113
+# §9.2): `whitetext_h2::tls`, for `h2` connections only.
+tls = []
 
 [dependencies]
 whitetext-core.workspace = true

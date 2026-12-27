@@ -31,6 +31,7 @@ pub const TARGETS: &[Target] = &[
     ("core_range", crate::core_range, core_range),
     ("core_redirect", crate::core_redirect, core_redirect),
     ("core_semantics", crate::core_semantics, core_semantics),
+    ("core_tls", crate::core_tls, crate::core_tls::seeds),
     ("core_uri", crate::core_uri, core_uri),
     ("iri_origin", crate::iri_origin, iri_origin),
     ("core_query", crate::core_query, core_query),
@@ -178,6 +179,26 @@ pub const TARGETS: &[Target] = &[
         "cookie_jar",
         crate::cookie_jar,
         crate::seeds_cookie::cookie_jar,
+    ),
+    (
+        "compression_decode",
+        crate::compression_decode,
+        crate::seeds_compression::compression_decode,
+    ),
+    (
+        "compression_dictionary",
+        crate::compression_dictionary,
+        crate::seeds_compression::compression_dictionary,
+    ),
+    (
+        "compression_encode",
+        crate::compression_encode,
+        crate::seeds_compression::compression_encode,
+    ),
+    (
+        "compression_negotiation",
+        crate::compression_negotiation,
+        crate::seeds_compression::compression_negotiation,
     ),
 ];
 

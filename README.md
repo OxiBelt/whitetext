@@ -4,10 +4,11 @@ An HTTP library written in Rust with high-level and low-level APIs for
 HTTP/1.1, HTTP/2 (`h2` over TLS and `h2c` over cleartext TCP) and, later,
 HTTP/3.
 
-whitetext is in initial development. HTTP/1.1 is implemented, without TLS:
+whitetext is in initial development. HTTP/1.1 is implemented:
 the shared types, the low-level layer and the high-level client and server
-on Tokio. HTTP/2 over cleartext (`h2c`) is implemented in the same layers,
-and HTTPS and `h2` wait for the TLS integration.
+on Tokio. HTTP/2 over cleartext (`h2c`) is implemented in the same layers.
+Both also run over TLS (feature `tls`, with
+[browntls](https://github.com/OxiBelt/browntls)).
 
 - `crates/whitetext`: the crate applications depend on. It holds the
   high-level client and server API and re-exports the low-level protocol
@@ -15,6 +16,10 @@ and HTTPS and `h2` wait for the TLS integration.
   on by default) ([README](crates/whitetext/README.md)).
 - `crates/whitetext-core`: protocol-independent HTTP types shared by every
   layer ([README](crates/whitetext-core/README.md)).
+- `crates/whitetext-compression`: the HTTP content codings `gzip`,
+  `deflate`, `br` and `zstd` without I/O, as `whitetext::compression` with
+  the features `gzip`, `deflate`, `brotli` and `zstd`
+  ([README](crates/whitetext-compression/README.md)).
 - `crates/whitetext-h1`: the HTTP/1.1 low-level connection layer
   ([README](crates/whitetext-h1/README.md)).
 - `crates/whitetext-h2`: the HTTP/2 low-level connection layer, for `h2` and
