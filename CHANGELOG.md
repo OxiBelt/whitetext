@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `json_patch::request` and `json_merge_patch::request` make
+  `PATCH` requests, and `read` in both modules and `patch::read_json`, which
+  takes either format, read them with checks of the media type, content
+  coding and size; `content::ReadError` has the 415 response with
+  `Accept-Patch` for other formats.
 - `whitetext-core`: JSON Merge Patch (RFC 7396) in the `json_merge_patch`
   module, behind the `json-merge-patch` feature (passed on by `whitetext`).
   With `json-patch` too, `patch::JsonPatchFormat` picks the format from a

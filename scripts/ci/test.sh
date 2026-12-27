@@ -48,6 +48,7 @@ run -p whitetext --no-default-features --features h1,no-vary-search --locked
 run -p whitetext --no-default-features --features h1,resumable-upload --locked
 run -p whitetext --no-default-features --features h1,cookie --locked
 run -p whitetext --no-default-features --features h1,json,cbor --locked
+run -p whitetext --no-default-features --features h1,json-patch,json-merge-patch --locked
 run -p whitetext --no-default-features --features h1,tls --locked
 run -p whitetext --features tls --locked
 run -p whitetext --no-default-features --features h1,multipart --locked
