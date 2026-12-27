@@ -55,11 +55,17 @@ targets=()
 case "${CROSS_TARGET:-}" in
   '') ;;
   riscv64gc-unknown-linux-musl)
-    apk add --no-cache qemu-riscv64
+    apk add --no-cache clang qemu-riscv64
     # Rust links this target dynamically by default and would need a RISC-V
     # C toolchain; rustdoc does not read the target's RUSTFLAGS.
     flags='-C linker=rust-lld -C linker-flavor=ld.lld -C target-feature=+crt-static'
     flags+=' -C link-self-contained=yes'
+    # The musl of the Rust target leaves new threads' stacks misaligned, which
+    # breaks cryptography in them; the assembly file explains and fixes it.
+    clone_align=/tmp/musl-riscv64-clone-align.o
+    clang --target=riscv64-unknown-linux-musl -march=rv64gc -mabi=lp64d \
+      -c scripts/ci/musl-riscv64-clone-align.s -o "${clone_align}"
+    flags+=" -C link-arg=--wrap=__clone -C link-arg=${clone_align}"
     export CARGO_BUILD_TARGET="${CROSS_TARGET}"
     export CARGO_PROFILE_DEV_OPT_LEVEL=2
     export CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUSTFLAGS="${flags}"

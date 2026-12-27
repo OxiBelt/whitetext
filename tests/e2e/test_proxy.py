@@ -119,12 +119,12 @@ class ChecksTest(unittest.TestCase):
 
     def test_forwarded(self) -> None:
         good = "for=172.18.0.4;by=_nginx;proto=http\n\n1.1"
-        self.assertIsNone(proxy.check_forwarded("nginx", 0, good, ""))
-        self.assertIsNotNone(proxy.check_forwarded("httpd", 0, good, ""))
+        self.assertIsNone(proxy.check_forwarded("nginx", "http", 0, good, ""))
+        self.assertIsNotNone(proxy.check_forwarded("httpd", "http", 0, good, ""))
         two = "for=172.18.0.4;by=_nginx;proto=http\nfor=10.0.0.1\n\n1.1"
-        self.assertIsNotNone(proxy.check_forwarded("nginx", 0, two, ""))
+        self.assertIsNotNone(proxy.check_forwarded("nginx", "http", 0, two, ""))
         quoted = 'for="[2001:db8::1]";by=_nginx;proto=http\n\n1.1'
-        self.assertIsNotNone(proxy.check_forwarded("nginx", 0, quoted, ""))
+        self.assertIsNotNone(proxy.check_forwarded("nginx", "http", 0, quoted, ""))
         for suite in e2e.SUITES:
             self.assertIn(suite, proxy.SUITE_BY)
 
@@ -167,9 +167,10 @@ class ScenarioTest(unittest.TestCase):
                 ("curl", "forwarded"), ("whitetext", "connect-udp"), ("whitetext", "connect-tcp"),
             })
             for scenario in scenarios:
-                self.assertEqual(scenario.capabilities, {
-                    e2e.PROTOCOLS[scenario.protocol].capability
-                })
+                needed = {e2e.PROTOCOLS[scenario.protocol].capability}
+                if scenario.server == "peer":
+                    needed.add(e2e.PROTOCOLS[proxy.BACKEND].capability)
+                self.assertEqual(scenario.capabilities, needed)
 
     def test_run_proxy(self) -> None:
         fake = FakeRun()
@@ -180,8 +181,20 @@ class ScenarioTest(unittest.TestCase):
                 continue
             e2e.run_scenario(fake, suite, scenario, servers)  # type: ignore[arg-type]
         self.assertEqual(servers, {
-            "proxy:http1": "whitetext-proxy-http1", "proxy:h2c": "whitetext-proxy-h2c",
+            f"proxy:{name}": f"whitetext-proxy-{name}" for name in proxy.PROTOCOLS
         })
+        self.assertIn(
+            ("client", "tcp-client", "h2",
+             "https://whitetext-proxy-h2:8080/.well-known/masque/tcp/{target_host}/{target_port}/",
+             proxy.TCP_TARGET),
+            fake.calls,
+        )
+        self.assertIn(
+            ("client", "udp-client", "http/1.1-tls",
+             "https://server:8445/.well-known/masque/udp/{target_host}/{target_port}/",
+             proxy.UDP_TARGET),
+            fake.calls,
+        )
         self.assertIn(
             ("client", "udp-client", "h2c",
              "http://whitetext-proxy-h2c:8080/.well-known/masque/udp/{target_host}/{target_port}/",
@@ -209,6 +222,7 @@ class ScenarioTest(unittest.TestCase):
         urls = {call[2] for call in fake.calls if call[0] == "curl"}
         self.assertLessEqual({
             "http://server:8083/forwarded",
+            "https://server:8445/forwarded",
             "http://whitetext-proxy-h2c:8080/unreachable",
             "http://whitetext-proxy-http1:8080/.well-known/whitetext-e2e",
         }, urls)
@@ -236,11 +250,13 @@ class PeerTest(unittest.TestCase):
     def test_suites_proxy_to_the_peer(self) -> None:
         backend = f"{proxy.host(proxy.BACKEND)}:{proxy.WHITETEXT_PORT}"
         nginx = (e2e.PEER_DIR / "nginx.conf").read_text()
-        self.assertIn(f"listen {proxy.SUITE_PROXY_PORT};", nginx)
+        self.assertIn(f"listen {proxy.SUITE_PROXY_PORTS['http1']};", nginx)
+        self.assertIn(f"listen {proxy.SUITE_PROXY_PORTS['http1-tls']} ssl;", nginx)
         self.assertIn(f"set $backend {backend};", nginx)
         self.assertIn(f"by={proxy.SUITE_BY['nginx']};", nginx)
         httpd = (e2e.PEER_DIR / "httpd.conf").read_text()
-        self.assertIn(f"Listen {proxy.SUITE_PROXY_PORT}", httpd)
+        for port in proxy.SUITE_PROXY_PORTS.values():
+            self.assertIn(f"Listen {port}\n", httpd)
         for path, token in (
             (proxy.TEMPLATE_PATH, "connect-udp"), (proxy.TCP_TEMPLATE_PATH, "connect-tcp"),
         ):

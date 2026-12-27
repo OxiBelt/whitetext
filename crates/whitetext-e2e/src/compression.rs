@@ -26,13 +26,13 @@ use whitetext::compression::{
     ContentCoding, DecodeOptions, EncodeOptions, content_codings, decode_response, encode_request,
 };
 use whitetext::encoding;
-use whitetext::server::{Compress, Decompress, Server};
+use whitetext::server::{Compress, Decompress};
 use whitetext::{
     Body, HeaderMap, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
     StatusCode, Uri,
 };
 
-use crate::{H2C, MAX_BODY};
+use crate::{MAX_BODY, transport};
 
 /// The first version of a text, and a dictionary.
 pub(crate) const FIRST: &str = "/compression/v1";
@@ -56,7 +56,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// Runs the client checks against `base` (scheme and authority).
 pub(crate) async fn client(protocol: &str, base: &str, codings: &str) -> Result<(), String> {
     let checks = async {
-        let builder = || Client::builder().http2_prior_knowledge(protocol == H2C);
+        let builder = || transport::client(protocol);
         let mut failed = Vec::new();
         let mut check = |name: &str, result: Result<(), String>| match result {
             Ok(()) => println!("PASS {name}"),
@@ -66,7 +66,7 @@ pub(crate) async fn client(protocol: &str, base: &str, codings: &str) -> Result<
             }
         };
         let (echo, names): (Vec<_>, Vec<_>) = codings.split(',').partition(|name| *name == "echo");
-        let plain = builder().build();
+        let plain = builder()?.build();
         for name in names {
             let coding =
                 ContentCoding::from_name(name).ok_or_else(|| format!("unknown coding `{name}`"))?;
@@ -76,7 +76,7 @@ pub(crate) async fn client(protocol: &str, base: &str, codings: &str) -> Result<
                 check(&name, request(&plain, base, coding).await);
             }
         }
-        let client = builder().decompress(DecodeOptions::new()).build();
+        let client = builder()?.decompress(DecodeOptions::new()).build();
         check("decompress", get(&client, base, FIRST).await.map(|_| ()));
         check("dictionary", dictionaries(protocol, base).await);
         if failed.is_empty() {
@@ -156,8 +156,7 @@ async fn request(client: &Client, base: &str, coding: ContentCoding) -> Result<(
 async fn dictionaries(protocol: &str, base: &str) -> Result<(), String> {
     // The run's network has no TLS for whitetext.
     let dictionaries = Dictionaries::new().treat_as_secure(base);
-    let client = Client::builder()
-        .http2_prior_knowledge(protocol == H2C)
+    let client = transport::client(protocol)?
         .decompress(DecodeOptions::new())
         .dictionaries(dictionaries.clone())
         .build();
@@ -176,8 +175,7 @@ async fn dictionaries(protocol: &str, base: &str) -> Result<(), String> {
 
 /// Serves the paths on `port`.
 pub(crate) async fn server(protocol: &str, port: u16) -> Result<(), String> {
-    let server = Server::builder()
-        .http2(protocol == H2C)
+    let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;
