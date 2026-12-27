@@ -6,6 +6,15 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: JSON Patch (RFC 6902) in the `json_patch` module, behind
+  the `json-patch` feature (passed on by `whitetext`): `Patch` reads and
+  writes `application/json-patch+json` and applies its operations to a
+  `json::Value` whole or not at all, within `ApplyLimits` on the steps and
+  the memory of copies; `ApplyError::status` is the answer to the `PATCH`
+  request. The json-patch-tests suite runs in its tests.
+- `whitetext-core`: `json::Value::is_equivalent` and
+  `json::Number::is_equivalent` compare by meaning: numbers by their exact
+  value, objects without regard to the order of members.
 - `whitetext-core`: JSON Pointer (RFC 6901) in the `json_pointer` module,
   behind the `json-pointer` feature (passed on by `whitetext`):
   `JsonPointer` is read from text, a URI fragment or tokens and names a

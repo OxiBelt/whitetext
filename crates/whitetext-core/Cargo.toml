@@ -79,6 +79,8 @@ client-hints = ["sf"]
 json = []
 # JSON Pointer (RFC 6901): `whitetext_core::json_pointer`.
 json-pointer = ["json"]
+# JSON Patch (RFC 6902): `whitetext_core::json_patch`.
+json-patch = ["json-pointer", "patch"]
 # CBOR (RFC 8949): `whitetext_core::cbor`.
 cbor = []
 # Problem Details for HTTP APIs (RFC 9457):
@@ -207,6 +209,10 @@ form-data = ["multipart", "content-disposition"]
 [[test]]
 name = "sf_suite"
 required-features = ["sf"]
+
+[[test]]
+name = "json_patch_suite"
+required-features = ["json-patch"]
 
 [[test]]
 name = "uri_template_suite"

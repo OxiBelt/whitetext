@@ -158,11 +158,19 @@ impl JsonPointer {
     /// The value that the pointer names in `document`, to change it; see
     /// [`resolve`](Self::resolve).
     pub fn resolve_mut<'v>(&self, document: &'v mut Value) -> Option<&'v mut Value> {
-        raw_tokens(&self.0).try_fold(document, |value, token| match value {
-            Value::Object(object) => object.get_mut(&unescape(token)),
-            Value::Array(array) => array.get_mut(array_index(token)?),
-            _ => None,
-        })
+        walk_mut(&self.0, document)
+    }
+
+    /// The value that the pointer without its last token names, to change
+    /// it, and that token, without escapes; `None` for the empty pointer
+    /// too.
+    #[cfg(feature = "json-patch")]
+    pub(crate) fn resolve_parent_mut<'v>(
+        &self,
+        document: &'v mut Value,
+    ) -> Option<(&'v mut Value, Cow<'_, str>)> {
+        let (parent, last) = self.0.rsplit_once('/')?;
+        Some((walk_mut(parent, document)?, unescape(last)))
     }
 }
 
@@ -203,6 +211,15 @@ fn raw_tokens(text: &str) -> impl DoubleEndedIterator<Item = &str> {
     tokens
 }
 
+/// [`JsonPointer::resolve_mut`] for the text of a pointer.
+fn walk_mut<'v>(text: &str, document: &'v mut Value) -> Option<&'v mut Value> {
+    raw_tokens(text).try_fold(document, |value, token| match value {
+        Value::Object(object) => object.get_mut(&unescape(token)),
+        Value::Array(array) => array.get_mut(array_index(token)?),
+        _ => None,
+    })
+}
+
 /// Resolves the escapes of a token in one pass, so that `~01` becomes `~1`
 /// and not `/` (§4).
 fn unescape(token: &str) -> Cow<'_, str> {
@@ -223,7 +240,7 @@ fn unescape(token: &str) -> Cow<'_, str> {
 
 /// `array-index` (§4): digits without a leading zero. An index beyond
 /// `usize` is beyond any array, as is `-`.
-fn array_index(token: &str) -> Option<usize> {
+pub(crate) fn array_index(token: &str) -> Option<usize> {
     let digits = token.bytes().all(|b| b.is_ascii_digit());
     if !digits || (token.len() > 1 && token.starts_with('0')) {
         return None;

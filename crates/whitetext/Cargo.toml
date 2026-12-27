@@ -119,6 +119,8 @@ sunset = ["whitetext-core/sunset"]
 json = ["whitetext-core/json"]
 # JSON Pointer (RFC 6901): `whitetext::json_pointer`.
 json-pointer = ["json", "whitetext-core/json-pointer"]
+# JSON Patch (RFC 6902): `whitetext::json_patch`.
+json-patch = ["json-pointer", "patch", "whitetext-core/json-patch"]
 # CBOR (RFC 8949): `whitetext::cbor`, with requests and responses whose
 # content is CBOR.
 cbor = ["whitetext-core/cbor"]
