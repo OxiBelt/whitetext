@@ -42,12 +42,21 @@ run -p whitetext --no-default-features --features h1,pre-denied --locked
 run -p whitetext --no-default-features --features h1,no-vary-search --locked
 run -p whitetext --no-default-features --features h1,resumable-upload --locked
 run -p whitetext --no-default-features --features h1,cookie --locked
+run -p whitetext --no-default-features --features h1,tls --locked
+run -p whitetext --features tls --locked
 run -p whitetext --no-default-features --features h1,basic --locked
 run -p whitetext --no-default-features --features h1,bearer --locked
 run -p whitetext --no-default-features --features h1,digest-auth,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,scram,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,mutual,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,gzip,zstd --locked
+run -p whitetext-compression --no-default-features --locked
+run -p whitetext-compression --no-default-features --features gzip --locked
+run -p whitetext-compression --no-default-features --features deflate --locked
+run -p whitetext-compression --no-default-features --features brotli --locked
+run -p whitetext-compression --no-default-features --features zstd --locked
+run -p whitetext-compression --no-default-features --features dictionary --locked
 run -p whitetext-security --no-default-features --locked
 run -p whitetext-security --no-default-features --features basic --locked
 run -p whitetext-security --no-default-features --features bearer --locked

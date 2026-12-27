@@ -1,0 +1,95 @@
+//! The connections of each protocol: cleartext TCP, or TLS with the test
+//! PKI that the harness mounts at `/pki` (`tests/e2e/gen-pki.sh`), where
+//! ALPN selects the HTTP version.
+
+use std::sync::Arc;
+
+use whitetext::client::{self, Client};
+use whitetext::server::{self, Server};
+use whitetext::tls::browntls::pki_types::pem::PemObject;
+use whitetext::tls::browntls::pki_types::{CertificateDer, PrivateKeyDer};
+use whitetext::tls::browntls::{ClientConfig, RootCertStore, ServerConfig};
+
+/// The authority that every certificate of the run chains to.
+const CA: &str = "/pki/ca.crt";
+/// The certificate and key of every server of the run.
+const CERTIFICATE: &str = "/pki/server.crt";
+const KEY: &str = "/pki/server.key";
+
+/// What a protocol of the harness runs over.
+struct Transport {
+    tls: bool,
+    http2: bool,
+}
+
+fn transport(protocol: &str) -> Transport {
+    Transport {
+        tls: matches!(protocol, "http/1.1-tls" | "h2" | "wss" | "wss-h2"),
+        http2: matches!(protocol, "h2c" | "h2" | "ws-h2c" | "wss-h2"),
+    }
+}
+
+/// The URI scheme of `protocol`'s requests.
+pub(crate) fn scheme(protocol: &str) -> &'static str {
+    if transport(protocol).tls {
+        "https"
+    } else {
+        "http"
+    }
+}
+
+/// The HTTP version of `protocol`, as curl writes it.
+pub(crate) fn version(protocol: &str) -> &'static str {
+    if transport(protocol).http2 {
+        "2"
+    } else {
+        "1.1"
+    }
+}
+
+/// A client that speaks only `protocol`: over TLS it trusts only [`CA`]
+/// and leaves the choice to ALPN, and over HTTP/2 tunnels and WebSockets
+/// are extended `CONNECT` streams.
+pub(crate) fn client(protocol: &str) -> Result<client::Builder, String> {
+    let Transport { tls, http2 } = transport(protocol);
+    let builder = Client::builder();
+    if !tls {
+        return Ok(builder.http2_prior_knowledge(http2));
+    }
+    let mut roots = RootCertStore::empty();
+    for certificate in certificates(CA)? {
+        roots
+            .add(certificate)
+            .map_err(|error| format!("{CA}: {error}"))?;
+    }
+    let config = ClientConfig::builder()
+        .with_root_certificates(Arc::new(roots))
+        .with_no_client_auth();
+    Ok(builder
+        .tls(config)
+        .https_http2(http2)
+        .https_extended_connect(http2))
+}
+
+/// A server of `protocol`: with HTTP/2 it also speaks HTTP/1.1, and
+/// accepts the extended `CONNECT`.
+pub(crate) fn server(protocol: &str) -> Result<server::Builder, String> {
+    let Transport { tls, http2 } = transport(protocol);
+    let builder = Server::builder().http2(http2).extended_connect(http2);
+    if !tls {
+        return Ok(builder);
+    }
+    let key = PrivateKeyDer::from_pem_file(KEY).map_err(|error| format!("{KEY}: {error}"))?;
+    let config = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(certificates(CERTIFICATE)?, key)
+        .map_err(|error| format!("{CERTIFICATE}: {error}"))?;
+    Ok(builder.tls(config))
+}
+
+fn certificates(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
+    let pem = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+    CertificateDer::pem_slice_iter(&pem)
+        .collect::<Result<_, _>>()
+        .map_err(|error| format!("{path}: {error}"))
+}
