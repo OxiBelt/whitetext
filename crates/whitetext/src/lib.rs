@@ -15,10 +15,12 @@
 //!
 //! The high-level API speaks HTTP/1.1 over TCP, and HTTP/2 over cleartext
 //! (`h2c`) with the `h2` feature: the server with prior knowledge or after
-//! `Upgrade`, the client with prior knowledge. HTTPS waits for the TLS
-//! integration. Each protocol is also a feature that adds its
-//! low-level crate as a module, for applications that drive the I/O
-//! themselves:
+//! `Upgrade`, the client with prior knowledge. With the `tls` feature,
+//! `whitetext::tls` holds what HTTP over TLS needs, and
+//! `server::Builder::tls` and `client::Builder::tls` add HTTPS: HTTP/1.1
+//! and HTTP/2 (`h2`), as ALPN selects. Each protocol is also a
+//! feature that adds its low-level crate as a module, for applications that
+//! drive the I/O themselves:
 //!
 //! | Feature | Module | Crate | Protocol |
 //! |---|---|---|---|
@@ -71,11 +73,11 @@
 //!
 //! | Feature | RFC | High-level API |
 //! |---|---|---|
-//! | `extended-connect` | RFC 8441 | `server::Builder::extended_connect`, [`RequestHead::protocol`] in the `h2c` client |
+//! | `extended-connect` | RFC 8441 | `server::Builder::extended_connect`, [`RequestHead::protocol`] in the client, `client::Builder::https_extended_connect` with `tls` |
 //! | `priority` | RFC 9218 | `whitetext::priority`; the `h2c` server sends responses in the order of their priorities |
 //! | `alt-svc` | RFC 7838 | `whitetext::alt_svc`, `server::Builder::alt_svc`, `client::Client::alternatives` |
 //! | `origin-frame` | RFC 8336 | None yet: `whitetext::h2` only, since the frame applies to `h2` over TLS |
-//! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: `ws://` in the client and the server, over `h2c` with `extended-connect` |
+//! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: WebSocket in the client and the server, `wss://` with `tls`, and over HTTP/2 with `extended-connect` |
 //!
 //! The optional field syntaxes of `whitetext-core` are features of the same
 //! name, re-exported at the root with the other shared types:
@@ -164,6 +166,24 @@
 //! | `webdav-search` | `whitetext::webdav_search` | `SEARCH` with `DAV:basicsearch` (RFC 5323) |
 //! | `webdav-versioning` | `whitetext::webdav_versioning` | Versioning (RFC 3253) |
 //!
+//! The content codings are features as well, off by default. Any of them
+//! turns on `compression`, which adds `whitetext::compression`: the
+//! decoders, the encoders and the choice of a response's coding of
+//! `whitetext-compression`, without I/O, and bodies that are decoded or
+//! encoded as they are read. With `h1`, `client::Builder::decompress`
+//! asks servers for encoded content and decodes it, `server::Compress`
+//! encodes the responses of a service and `server::Decompress` decodes its
+//! requests. `client::Dictionaries` keeps the compression dictionaries of a
+//! client.
+//!
+//! | Feature | Coding | Specification |
+//! |---|---|---|
+//! | `gzip` | `gzip` | RFC 1952 |
+//! | `deflate` | `deflate` | RFC 1950, RFC 1951 |
+//! | `brotli` | `br` | RFC 7932 |
+//! | `zstd` | `zstd` | RFC 8878, RFC 9659 |
+//! | `compression-dictionary` | `dcz`, decoding only | RFC 9842 |
+//!
 //! The `security` feature adds the HTTP security mechanisms of
 //! `whitetext-security` as `whitetext::security`, with the cryptography
 //! provider of the `rustcrypto` feature (on by default). Each mechanism is
@@ -214,6 +234,8 @@ pub mod capsule;
 #[cfg(feature = "h1")]
 pub mod client;
 pub mod clock;
+#[cfg(feature = "compression")]
+pub mod compression;
 #[cfg(feature = "connect-tcp")]
 pub mod connect_tcp;
 #[cfg(feature = "connect-udp")]
@@ -233,6 +255,8 @@ pub mod proxy_status;
 mod random;
 #[cfg(feature = "h1")]
 pub mod server;
+#[cfg(feature = "tls")]
+pub mod tls;
 #[cfg(all(feature = "h1", any(feature = "ws", feature = "capsule")))]
 mod tunnel;
 #[cfg(feature = "webdav")]

@@ -103,6 +103,17 @@ cargo clippy -p whitetext-h2 --all-targets --no-default-features --locked -- -D 
 cargo clippy -p whitetext --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1 --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h2 --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features std --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features gzip --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features deflate --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features brotli --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features zstd --locked -- -D warnings
+cargo clippy -p whitetext-compression --all-targets --no-default-features --features dictionary --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features gzip --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression-dictionary --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,gzip,zstd --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features security --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,basic --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,bearer --locked -- -D warnings
@@ -143,6 +154,9 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,no-v
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,resumable-upload --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features resumable-upload --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,cookie --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features tls --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --features tls --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,multipart --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features multipart --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,form-data --locked -- -D warnings
@@ -220,7 +234,8 @@ The Docker end-to-end matrix runs HTTP clients and servers in separate
 containers: nginx and Apache httpd with curl as the reference client, over
 HTTP/1.1, h2c and h2, on Linux x86-64 and Linux aarch64 runners only; it does
 not run on Windows or macOS. Its whitetext scenarios run for the protocols
-whitetext implements (HTTP/1.1 over TCP so far) and are pending for the others.
+whitetext implements (HTTP/1.1, `h2c`, `h2` and WebSockets, over TCP and TLS)
+and are pending for the others.
 It needs a Linux host with Docker, OpenSSL and the musl target of the host;
 see [Docker end-to-end tests](tests/e2e/README.md):
 

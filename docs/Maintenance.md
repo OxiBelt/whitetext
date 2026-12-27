@@ -2,11 +2,11 @@
 
 ## Current baseline
 
-whitetext has a Cargo workspace (`whitetext-core`, `whitetext-h1`,
-`whitetext-h2`, `whitetext-security`, `whitetext-ws`, the unpublished
-placeholder `whitetext-h3`, the crate
-applications depend on, `whitetext`, and the unpublished end-to-end peer
-`whitetext-e2e`) described in
+whitetext has a Cargo workspace (`whitetext-core`,
+`whitetext-compression`, `whitetext-h1`, `whitetext-h2`,
+`whitetext-security`, `whitetext-ws`, the unpublished placeholder
+`whitetext-h3`, the crate applications depend on, `whitetext`, and the
+unpublished end-to-end peer `whitetext-e2e`) described in
 [Architecture](Architecture.md), with no published releases. The
 [contributor guide](../CONTRIBUTING.md) owns workflow and commit rules; the
 [security policy](../SECURITY.md) owns disclosure and support.
@@ -105,7 +105,8 @@ dependency for its features, sources, build scripts, licences, maintenance
 and `unsafe` code, and record the reason for it here.
 
 `whitetext-core`, `whitetext-h1`, `whitetext-h2` and `whitetext-ws` have no
-external dependencies. `whitetext-security` keeps its cryptography behind a
+external dependencies. `whitetext-compression` has one, the project's own
+codecs. `whitetext-security` keeps its cryptography behind a
 provider interface, like browntls; its RustCrypto provider (feature
 `rustcrypto`) holds the cryptographic dependencies until the project's own
 browntls primitives are released and can back a second provider.
@@ -123,6 +124,9 @@ browntls primitives are released and can back a second provider.
 | Dependency | Used by | Why | Review notes |
 |---|---|---|---|
 | `tokio` (`>= 1.53`, the newest LTS line, as in browntls) | `whitetext` | The runtime of the high-level API: TCP sockets, I/O traits, tasks, channels and timers (features `net`, `io-util`, `rt`, `sync`, `time`, `macros`) | MIT; the de facto Rust async runtime, maintained by the Tokio project. Its transitive dependencies (`mio`, `socket2`, `libc` or `windows-sys`, `bytes`, `pin-project-lite`, and `tokio-macros` with `syn`, `quote`, `proc-macro2`, `unicode-ident` at build time) are MIT or Apache-2.0 (`unicode-ident` also Unicode-3.0) and come from crates.io. They contain `unsafe` code for system calls and buffers; no build scripts run beyond the proc-macro crates. |
+| `titanium-press` (`0.1`, default features off; `std` through the feature of that name) | `whitetext-compression` | The formats of the content codings: gzip, zlib and DEFLATE, Brotli and Zstandard, both ways | Apache-2.0; the OxiBelt project's own crate, in pure Rust. No dependencies (its optional `tokio` feature is not used), no build script. Its `unsafe` code is confined to the SIMD paths of the checksums, DEFLATE and Zstandard for x86-64 and AArch64, chosen by run-time detection with `std`. It contains formats that whitetext does not use (xz, bzip2, LZ4), which the linker drops. Built with `opt-level = 3` in the dev profile, since its codecs are too slow for the tests otherwise. |
+| `browntls` (`0.1`, features `std`, `native`, `tokio`, `coop`; `tls12` with ours) | `whitetext` (`tls`) | TLS 1.3 (and 1.2) for HTTPS: connections, certificate verification and Tokio streams | Apache-2.0; the project's own TLS library, on its own primitives (`browntls-crypto`, whose `unsafe` code is SIMD and assembly behind CPU detection), needs x86-64-v3 like whitetext and Rust 1.101.0. Default features (`tls12`, `logging`) are off. It pulls `browntls-core`, `browntls-pki` and `browntls-tokio`, `getrandom` (with `libc`), `idna` for server names with the ICU4X crates (`icu_*`, `zerovec`, `yoke`, `tinystr` and others, Unicode-3.0; their build scripts read an environment variable and generate nothing), and `fluent-uri` with `borrow-or-share` (MIT-0, which `deny.toml` allows as browntls's does) and `ref-cast`; the rest is MIT or Apache-2.0, all from crates.io. |
+| `p256` (`0.14`, features `alloc`, `ecdsa`, `pkcs8`; dev-dependency) | `whitetext` tests | Signs the certificates that the TLS tests make when they run, so that no private key is checked in | As below; tests only, never built into the library. |
 | `zeroize` (`1.8`) | `whitetext-security`; `whitetext` (`basic`, `digest-auth`) | Clears key material (the padded HMAC key block, PBKDF2 blocks, hash outputs) when dropped; the RustCrypto hashes use its `zeroize` feature to clear their states, which hold keyed HMAC states. In `whitetext`, clears the passwords that the `Basic` and `Digest` authenticators of the client and the `Basic` logins of the server hold | Apache-2.0 OR MIT; RustCrypto. No dependencies with the `alloc` feature; `unsafe` volatile writes and a compiler fence, which is its purpose. Already a dependency of `aes-gcm`. |
 | `md-5`, `sha1`, `sha2` (`0.11`, feature `zeroize`; `oid` for `sha1` and `sha2`) | `whitetext-security` (`rustcrypto`) | Hashes of the RustCrypto provider: MD5 for Digest authentication with older peers (RFC 7616), SHA-1 for SCRAM-SHA-1 and HOBA (RFC 7804, RFC 7486), the SHA-2 family for everything else; `oid` names the hash in the `DigestInfo` of RSASSA-PKCS1-v1_5 | MIT OR Apache-2.0; RustCrypto. `no_std`, default features off. They pull `digest`, `block-buffer`, `crypto-common`, `hybrid-array`, `typenum`, `ctutils`, `cmov`, `cpubits`, `cfg-if` and `cpufeatures` (CPU detection with `unsafe` `cpuid`, a build script that only reads the target), all MIT OR Apache-2.0 from crates.io; `sha2` and `sha1` use `unsafe` SIMD intrinsics behind runtime detection. |
 | `aes-gcm` (`0.11`, features `aes`, `zeroize`) | `whitetext-security` (`rustcrypto`) | AES-128-GCM of the RustCrypto provider, for the `aes128gcm` content coding (RFC 8188) | Apache-2.0 OR MIT; RustCrypto, constant-time AES and GHASH with hardware backends (AES-NI, PCLMULQDQ, ARMv8) behind runtime detection, which use `unsafe` intrinsics. It pulls `aead`, `aes`, `cipher`, `ctr`, `ghash`, `polyval`, `universal-hash` and `inout`, all MIT OR Apache-2.0 from crates.io. Default features (`alloc`, `getrandom`) are off. |
@@ -172,8 +176,9 @@ The workspace version on `main` is always `0.0.0-dev`, the exact pins
 between the workspace crates are `=0.0.0-dev`, and nothing is published
 (`publish = false` in `[workspace.package]`). The released crates are listed
 in publication order in `RELEASE_CRATES` of
-`scripts/release/release_contract.py`: `whitetext-core`, `whitetext-h1`,
-`whitetext-h2`, `whitetext-security`, `whitetext-ws`, then `whitetext`.
+`scripts/release/release_contract.py`: `whitetext-core`,
+`whitetext-compression`, `whitetext-h1`, `whitetext-h2`,
+`whitetext-security`, `whitetext-ws`, then `whitetext`.
 `whitetext-h3` and `whitetext-e2e` are not released. The repository checks
 run `release_contract.py check-dev` on every change, and the Rust
 workflow's package job runs `release_contract.py package-check`, which
@@ -254,7 +259,7 @@ same staged archives:
 
    ```sh
    cd "$release_tmp/stage"
-   for crate in whitetext-core whitetext-h1 whitetext-h2 whitetext-security whitetext-ws whitetext; do
+   for crate in whitetext-core whitetext-compression whitetext-h1 whitetext-h2 whitetext-security whitetext-ws whitetext; do
      cargo publish --package "$crate" --allow-dirty --locked \
        --registry crates-io --no-verify --target-dir "$release_tmp/target"
    done

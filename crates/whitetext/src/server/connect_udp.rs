@@ -37,7 +37,7 @@ type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 ///
 /// A request for `connect-udp` (an HTTP/1.1 `Upgrade` or, with
 /// [`Builder::extended_connect`](super::Builder::extended_connect), an
-/// `h2c` extended `CONNECT`) must match the proxy's [`Template`]: one
+/// HTTP/2 extended `CONNECT`) must match the proxy's [`Template`]: one
 /// that breaks §3.2 or §3.4 gets 400, one outside the template 404. The
 /// proxy resolves a DNS name before it answers (§3.1), within 10 seconds,
 /// takes the first address that [`allow`](Self::allow) accepts (an
@@ -82,7 +82,7 @@ type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 ///     Response::new(ResponseHead::new(StatusCode::NOT_FOUND), Body::empty())
 /// })
 /// .allow(|addr| addr.port() == 53 && !addr.ip().is_loopback());
-/// // HTTP/1.1 upgrades only; for h2c add `Builder::extended_connect(true)`.
+/// // HTTP/1.1 upgrades only; for HTTP/2 add `Builder::extended_connect(true)`.
 /// Server::bind("0.0.0.0:8080").await?.serve(proxy).await?;
 /// # Ok(())
 /// # }

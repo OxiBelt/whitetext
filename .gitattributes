@@ -4,3 +4,5 @@
 *.md text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+# The dictionary of the compression scenarios is known by its hash.
+tests/e2e/peer/compression/* text eol=lf

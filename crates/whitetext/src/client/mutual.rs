@@ -61,8 +61,8 @@ const MAX_PATHS: usize = 16;
 /// A 401-INIT is answered when its request went to the space's origin,
 /// its realm is the space's (any realm of the origin if the space has
 /// none), its validation method is `host` (`tls-server-end-point` and
-/// `tls-unique` need TLS channel bindings, which this phase of whitetext
-/// cannot give), its algorithm is one that the provider supports, and
+/// `tls-unique` need TLS channel bindings, which the client does not
+/// give), its algorithm is one that the provider supports, and
 /// its `auth-scope` covers the origin (RFC 8120 §5; a wildcard scope over
 /// a public suffix such as `*.com` is not detected). The first such
 /// challenge is answered, whatever its `reason`. The value `vh` that
@@ -232,9 +232,7 @@ impl MutualAuthenticator {
     /// Whether the credentials may be used with an `http` origin (default
     /// `false`). Mutual does not expose the password there, but nothing
     /// protects the requests and responses that it authenticates, which
-    /// an attacker on the path can read and change. Until the TLS
-    /// integration, the client speaks only `http`, so the authenticator
-    /// answers nothing without it.
+    /// an attacker on the path can read and change.
     pub fn allow_insecure_http(mut self, allowed: bool) -> Self {
         self.allow_insecure_http = allowed;
         self

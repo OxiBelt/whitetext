@@ -19,17 +19,18 @@ jobs; their CI coverage is the unit test matrix of the
 
 | Suite | Server | Protocols |
 |---|---|---|
-| `nginx` | nginx 1.31 | `http1`, `h2c`, `http1-tls`, `h2`, `ws` |
-| `httpd` | Apache httpd 2.4 | `http1`, `h2c`, `h2c-upgrade`, `http1-tls`, `h2`, `ws`, `ws-h2c` |
+| `nginx` | nginx 1.31 | `http1`, `h2c`, `http1-tls`, `h2`, `ws`, `wss` |
+| `httpd` | Apache httpd 2.4 | `http1`, `h2c`, `h2c-upgrade`, `http1-tls`, `h2`, `ws`, `ws-h2c`, `wss`, `wss-h2` |
 
 The protocols are HTTP/1.1 over TCP (`http1`), h2c with prior knowledge
 (`h2c`), h2c by the HTTP/1.1 `Upgrade` of RFC 7540 (`h2c-upgrade`, deprecated
 by RFC 9113 and run as a peer baseline only), and HTTP/1.1 and h2 over TLS
-selected with ALPN (`http1-tls`, `h2`). The WebSocket protocols are RFC
-6455 over HTTP/1.1 (`ws`) and over `h2c` by the extended `CONNECT` of RFC
-8441 (`ws-h2c`). curl 8.24 is the reference client of every suite; it has
-no WebSocket over HTTP/2. The peer images are the official images, pinned
-by digest in `tests/e2e/peer/` and updated by Dependabot.
+selected with ALPN (`http1-tls`, `h2`). The WebSocket protocols are RFC 6455
+over HTTP/1.1 (`ws`) and over `h2c` by the extended `CONNECT` of RFC 8441
+(`ws-h2c`), and both over TLS (`wss`, `wss-h2`). curl 8.24 is the reference
+client of every suite; it has no WebSocket over HTTP/2. The peer images are
+the official images, pinned by digest in `tests/e2e/peer/` and updated by
+Dependabot.
 
 ## Scenarios
 
@@ -44,7 +45,7 @@ by digest in `tests/e2e/peer/` and updated by Dependabot.
   `whitetext-e2e capabilities` reports and are pending for the others; the
   run fails if the binary reports a name no protocol of the harness has.
 - **Header fields**: `GET /fields` from curl against the suite's server for
-  every protocol but `ws` and `ws-h2c` (`curl -> nginx (h2, fields)`), and
+  every protocol but the WebSocket ones (`curl -> nginx (h2, fields)`), and
   the two whitetext directions for the protocols whitetext reports
   (`whitetext -> nginx (http1, fields)`). The suites' servers and the
   `whitetext-e2e` server answer it with fixed `Link`, `Link-Template`,
@@ -53,8 +54,8 @@ by digest in `tests/e2e/peer/` and updated by Dependabot.
   per field, which the harness compares with `FIELDS_SUMMARY` before it checks
   the body and the version; curl reports what it received with
   `%{header_json}`, which must match `FIELDS`.
-- **Semantics** (`semantics.py`): HTTP semantics and caching for the
-  cleartext protocols whitetext has. `whitetext-e2e semantics-client` checks
+- **Semantics** (`semantics.py`): HTTP semantics and caching for `http1`,
+  `h2c`, `http1-tls` and `h2`. `whitetext-e2e semantics-client` checks
   conditional requests (`If-None-Match` and `If-Modified-Since`, matching
   and not), a range, a redirect (unfollowed, then followed) and a hit of
   the client cache against the suite's server and against the whitetext
@@ -65,18 +66,36 @@ by digest in `tests/e2e/peer/` and updated by Dependabot.
   with 406, and an HTTP/1.0 request. The suites' servers serve `/e2e.txt`
   as a static file and redirect `/redirect` to it.
 - **Cookies** (`cookies.py`, draft-ietf-httpbis-rfc6265bis-22): for the
-  cleartext protocols whitetext has. The suites' servers
+  same protocols. The suites' servers
   (`peer/nginx-cookies.conf`, `peer/httpd.conf`) and the whitetext cookie
   server (`cookie-server`, reachable as `cookies-<protocol>` on port 8091)
   set `a`, `b` (`HttpOnly`), `s` (`Secure`) and `__Host-h` on
   `/cookies/set`, remove `a` on `/cookies/clear`, and echo the request's
   `Cookie` value in `x-echo-cookie` on `/cookies/echo`. curl's cookie
   engine gets `/cookies/set` then `/cookies/echo` from both servers and
-  must send `a` and `b` only, since the connection is not secure;
+  must send `a` and `b` only over TCP, which is not secure, and all four
+  over TLS;
   `whitetext-e2e cookie-client` does the same with a `client::CookieJar`
   and checks the removal. curl's own `Cookie` field with a `$Version`
   item, a quoted value and a nameless cookie must come back parsed by the
   whitetext server (`x-cookie-names`).
+- **Content codings and dictionaries** (`codings.py`): for the
+  same protocols. The suites' servers
+  (`peer/nginx-compression.conf`, `peer/httpd.conf`) and the whitetext
+  compression server (`compression-server`, reachable as
+  `compression-<protocol>` on port 8094) serve two versions of a text,
+  `/compression/v1` and `/compression/v2`: nginx in `gzip` (RFC 1952),
+  httpd also in `br` (RFC 7932), whitetext in `deflate` (RFC 1950,
+  RFC 1951) and `zstd` (RFC 8878, RFC 9659) too. curl asks for each coding,
+  decodes it, and checks `Content-Encoding`, `Vary` and the size. The first
+  version says that it is a dictionary for the second (RFC 9842), which all
+  servers then send as `dcz`, compressed by the reference implementation of
+  Zstandard. curl has no `dcz`, so it sends the fields and compares the
+  bytes; `whitetext-e2e compression-client` keeps the dictionary and
+  decodes the content. curl also posts content that Python encoded in
+  `gzip`, `deflate` and both to the whitetext server, and `compress`, which
+  gets 415 (Unsupported Media Type); the whitetext client posts every
+  coding. `dcz` is not encoded by whitetext, and `dcb` is not supported.
 - **Forms and `multipart` bodies** (`forms.py`, RFC 7578 and RFC 2046):
   for the cleartext protocols whitetext has. curl sends forms to the
   whitetext form server (`form-server`, reachable as `forms-<protocol>` on
@@ -92,34 +111,35 @@ by digest in `tests/e2e/peer/` and updated by Dependabot.
   `multipart/byteranges` body, and `mod_lua` of httpd (`peer/forms.lua`)
   reads a form of the client. nginx has no form parser.
 - **WebSocket**: neither nginx nor httpd is a WebSocket server, so the
-  suite's server is a proxy on port 8082 to the `whitetext-e2e` server of
-  `ws`, reachable as `whitetext-ws`: nginx and httpd over HTTP/1.1, and
-  httpd also takes RFC 8441 from the client (`H2WebSockets`) and turns it
-  into an HTTP/1.1 `Upgrade`. The scenarios of `ws` are curl and the
-  `whitetext-e2e` client through the proxy (`whitetext -> httpd ->
-  whitetext`), and curl against the `whitetext-e2e` server. curl cannot
-  speak `ws-h2c`, so its scenarios are the `whitetext-e2e` client through
-  httpd, and that client against a `whitetext-e2e` server of `ws-h2c`
-  (`whitetext-ws-h2c`). The
-  whitetext server sends the body as a text message first. On `/greeting`
-  it then closes with no status code, for curl, which cannot send and
-  writes the payload of every frame it receives, close frames included,
-  to its output. On any other path it echoes messages; the whitetext
-  client uses the well-known URI `/.well-known/whitetext-e2e` (RFC 8307),
-  which it parses as a WebSocket URI (RFC 6455 §3), sends a message of
-  its own, expects the greeting and the echo, closes normally and prints
-  the greeting. The client
-  sends first because httpd 2.4.72 may hold the server's first message of
-  an RFC 8441 tunnel until the client sends (seen with a plain Python
-  backend too). The version checked is the one of the handshake's
-  response: `1.1` for the 101 of `ws`, `2` for the 200 of `ws-h2c`.
-  Subprotocols: the whitetext client offers `whitetext-e2e-unknown`, then
-  `whitetext-e2e`, and fails unless the server, through the proxies too,
-  chose `whitetext-e2e`. Extensions: curl offers `permessage-deflate`
-  (RFC 7692), which whitetext leaves out with all compression for now;
-  curl writes the response head (`--dump-header -`), and the scenario
-  fails if it names any extension (RFC 7692 §5: a server declines by
-  naming none).
+  suite's server is a proxy on port 8082 (8444 over TLS) to the
+  `whitetext-e2e` server of `ws`, reachable as `whitetext-ws`: nginx and
+  httpd over HTTP/1.1, and httpd also takes RFC 8441 from the client
+  (`H2WebSockets`) and turns it into an HTTP/1.1 `Upgrade`. The scenarios of
+  `ws` are curl and the `whitetext-e2e` client through the proxy (`whitetext
+  -> httpd -> whitetext`), and curl against the `whitetext-e2e` server. curl
+  cannot speak `ws-h2c`, so its scenarios are the `whitetext-e2e` client
+  through httpd, and that client against a `whitetext-e2e` server of
+  `ws-h2c` (`whitetext-ws-h2c`). `wss` and `wss-h2` have the same scenarios
+  with TLS between the client and the proxy, which httpd ends for `wss-h2`
+  too, and with whitetext servers over TLS for the direct ones. The
+  whitetext server sends the body as a text message first. On `/greeting` it
+  then closes with no status code, for curl, which cannot send and writes
+  the payload of every frame it receives, close frames included, to its
+  output. On any other path it echoes messages; the whitetext client uses
+  the well-known URI `/.well-known/whitetext-e2e` (RFC 8307), which it
+  parses as a WebSocket URI (RFC 6455 §3), sends a message of its own,
+  expects the greeting and the echo, closes normally and prints the
+  greeting. The client sends first because httpd 2.4.72 may hold the
+  server's first message of an RFC 8441 tunnel until the client sends (seen
+  with a plain Python backend too). The version checked is the one of the
+  handshake's response: `1.1` for the 101 of `ws` and `wss`, `2` for the 200
+  of the others. Subprotocols: the whitetext client offers
+  `whitetext-e2e-unknown`, then `whitetext-e2e`, and fails unless the
+  server, through the proxies too, chose `whitetext-e2e`. Extensions: curl
+  offers `permessage-deflate` (RFC 7692), which whitetext leaves out with
+  all compression for now; curl writes the response head (`--dump-header
+  -`), and the scenario fails if it names any extension (RFC 7692 §5: a
+  server declines by naming none).
 
 - **QUERY** (RFC 10008): for each protocol whitetext runs, curl and the
   `whitetext-e2e` client send `QUERY` with `BODY` as `text/plain` content
@@ -135,19 +155,20 @@ by digest in `tests/e2e/peer/` and updated by Dependabot.
   the request is open (`whitetext -> whitetext (http1, incremental POST)`).
 
 The capability names are `http/1.1` (`http1`), `h2c` (`h2c`),
-`http/1.1-tls` (`http1-tls`), `h2` (`h2`), `ws` (`ws`) and `ws-h2c`
-(`ws-h2c`); `h2c-upgrade` is a peer baseline only. whitetext reports
-`http/1.1`, `h2c`, `ws` and `ws-h2c`, both ways: the `h2c` client uses
-prior knowledge, and the `h2c` server also accepts `Upgrade: h2c`, which
-the harness does not run against it. TLS, and with it `wss://`, waits for
-the TLS integration.
+`http/1.1-tls` (`http1-tls`), `h2` (`h2`), and `ws`, `ws-h2c`, `wss` and
+`wss-h2`, which are the names of their protocols; `h2c-upgrade` is a peer
+baseline only. whitetext reports all of them, both ways: the `h2c` client
+uses prior knowledge, and the `h2c` server also accepts `Upgrade: h2c`,
+which the harness does not run against it. Over TLS, ALPN selects the
+version: the `http/1.1-tls` client and server offer HTTP/1.1 only, and
+those of `h2` offer both.
 
 The peer's commands are `client <capability> <url>`, which prints the body,
 a newline and the HTTP version as the harness runs curl,
 `query <capability> <url>` and `incremental <capability> <url>`, which do
 the same for a `QUERY` request and an incremental `POST`, and
 `server <capability> <port>`, which answers `GET` and `HEAD` for any path
-with the same body as the suites' servers (and, for `ws` and `ws-h2c`,
+with the same body as the suites' servers (and, for the WebSocket ones,
 WebSocket handshakes as above), `QUERY` with its content, an incremental
 `POST` with an echo, and adds the
 header fields for `/fields`. `fields <capability> <url>` fetches like
@@ -157,15 +178,15 @@ harness starts one `whitetext-e2e` server per protocol, reachable as
 `semantics-client <capability> <base>` and `semantics-server <capability>
 <port>` run the semantics scenarios. When a protocol lands, add it to
 `CAPABILITIES` and to these commands in the same change, and to
-`semantics.CLEARTEXT` if it should run the semantics scenarios; the
+`semantics.HTTP` if it should run the semantics scenarios; the
 harness unit tests check that every capability runs both ways in some
 suite, and QUERY and the incremental POST from curl and from whitetext.
 
 ## Authentication scenarios
 
 [`security.py`](security.py) defines the scenarios of HTTP authentication,
-which run after the plain and semantics ones, for the cleartext protocols
-whitetext has (`http1`, `h2c`):
+which run after the plain and semantics ones, over TCP and TLS (`http1`,
+`h2c`, `http1-tls`, `h2`):
 
 - **Peer servers**: curl and `whitetext-e2e auth-client` against the
   schemes the suite's server has on `/auth/<scheme>`: `Basic` (RFC 7617)
@@ -192,8 +213,8 @@ body, and with a wrong one, where it must be 401 (curl also checks the scheme of
 authenticator, so its requests start without credentials; curl sends `Basic`
 and `Bearer` credentials on the first request and answers the `Digest`
 challenge. The credentials are test values: `allow_insecure_http` lets the
-whitetext client send them over `http` on the run's own network until the TLS
-integration.
+whitetext client send them over `http` on the run's own network, and is not
+set over TLS.
 
 The peer's commands are `auth-server <protocol> <port> <host>`, where `host`
 is the name the clients reach it by (Mutual binds its verifiers to it), and
@@ -233,8 +254,8 @@ configuration:
 
 ## Proxy and tunnel scenarios
 
-[`proxy.py`](proxy.py) defines the scenarios of intermediaries, for the
-cleartext protocols whitetext has (`http1`, `h2c`). Their server is
+[`proxy.py`](proxy.py) defines the scenarios of intermediaries, over
+TCP and TLS (`http1`, `h2c`, `http1-tls`, `h2`). Their server is
 `whitetext-e2e proxy-server` (`crates/whitetext-e2e/src/proxy.rs`), which
 the harness starts per protocol as `whitetext-proxy-<protocol>`: a CDN-loop
 check, well-known routes and UDP and TCP proxies wrapped around a few
@@ -256,7 +277,8 @@ routes.
 - **UDP proxying** (RFC 9298): `whitetext-e2e udp-client` opens a tunnel
   with the default template to the UDP echo on the peer's loopback
   (`127.0.0.1:9000`, the only destination it allows), sends `BODY` and
-  expects `echo:` and `BODY` back; over `h2c` with the extended `CONNECT`.
+  expects `echo:` and `BODY` back; over HTTP/2 with the extended
+  `CONNECT`.
 - **TCP proxying** (CONNECT-TCP, draft-ietf-httpbis-connect-tcp-18):
   `whitetext-e2e tcp-client` opens a tunnel with the default template to
   the TCP echo on the peer's loopback (`127.0.0.1:9001`), sends `BODY` in a
@@ -264,26 +286,25 @@ routes.
   and `BODY` until the echo's `FINAL_DATA`. It then asks for
   `127.0.0.1:9`, which the peer prohibits, and expects 403 with
   `Proxy-Status: whitetext-e2e; error=destination_ip_prohibited`.
-- **Through the suites' proxies**: nginx and httpd proxy port 8083 to
-  `whitetext-proxy-http1` over HTTP/1.1, adding a `Forwarded` element
-  (RFC 7239: `for` the client's address, `by` an obfuscated `_nginx` or
-  `_httpd`, `proto`) and passing `Upgrade: connect-udp` and `connect-tcp`
+- **Through the suites' proxies**: nginx and httpd proxy port 8083, and 8445
+  over TLS, to `whitetext-proxy-http1` over HTTP/1.1, adding a `Forwarded`
+  element (RFC 7239: `for` the client's address, `by` an obfuscated `_nginx`
+  or `_httpd`, `proto`) and passing `Upgrade: connect-udp` and `connect-tcp`
   on (nginx with `$http_upgrade`, httpd with `upgrade=connect-udp` and
-  `upgrade=connect-tcp` on the templates' paths), as a CONNECT-TCP
-  gateway must (§5.3). nginx takes the 100 (Continue) that the peer sends
-  before its 101 for the final response and then never passes the upgrade
-  on, so it sends CONNECT-TCP requests to `/no-continue` and the
-  template's path, where the peer's `TcpProxy` has `send_continue(false)`.
-  curl's `GET /forwarded` gets the element as whitetext parsed and
-  wrote it, and the whitetext UDP and TCP clients tunnel through them.
-  Neither proxy forwards an HTTP/2 extended `CONNECT`, so `h2c` tunnels
-  reach the peer directly.
+  `upgrade=connect-tcp` on the templates' paths), as a CONNECT-TCP gateway
+  must (§5.3). nginx takes the 100 (Continue) that the peer sends before its
+  101 for the final response and then never passes the upgrade on, so it
+  sends CONNECT-TCP requests to `/no-continue` and the template's path,
+  where the peer's `TcpProxy` has `send_continue(false)`. curl's `GET
+  /forwarded` gets the element as whitetext parsed and wrote it, and the
+  whitetext UDP and TCP clients tunnel through them. Neither proxy forwards
+  an HTTP/2 extended `CONNECT`, so HTTP/2 tunnels reach the peer directly.
 
 ## Internet-Draft scenarios
 
 [`drafts.py`](drafts.py) defines the scenarios of the HTTP Internet-Drafts
-whitetext implements, for the cleartext protocols whitetext has (`http1`,
-`h2c`). Their server is `whitetext-e2e drafts-server`
+whitetext implements, over TCP and TLS (`http1`, `h2c`, `http1-tls`,
+`h2`). Their server is `whitetext-e2e drafts-server`
 (`crates/whitetext-e2e/src/drafts.rs`), which the harness starts per
 protocol as `whitetext-drafts-<protocol>` on port 8092.
 
@@ -338,8 +359,10 @@ each architecture even for protocols whose scenarios are pending.
 
 ## Test PKI
 
-`gen-pki.sh` generates a CA and a certificate for the server's network alias
-`server` on the host for each run. The harness copies them into a Docker
+`gen-pki.sh` generates a CA on the host for each run and one certificate for
+the network aliases of its servers: `server` and those of the `whitetext-e2e`
+servers over TLS (`certificate_names` in `e2e.py`). curl and the whitetext
+client trust only that CA. The harness copies them into a Docker
 volume of the run with `docker cp`, which also works with a remote daemon,
 and mounts the volume read-only at `/pki`. No key is committed.
 
