@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: form and `multipart` scenarios
+  (`tests/e2e/forms.py`) for `http1` and `h2c`: curl's forms to
+  `whitetext-e2e form-server`, and `form-client` with forms to it and to
+  `mod_lua` of httpd, and with `multipart/byteranges` from nginx and httpd.
 - Fuzzing: the `mime` topic: `mime_entity`, `mime_encoding`,
   `multipart_body` and `form_data`, which compare the parsers with models
   of the formats and check that pieces of any size give the same result.

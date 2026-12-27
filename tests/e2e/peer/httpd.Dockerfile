@@ -23,4 +23,6 @@ RUN base64 -d /usr/local/apache2/whitetext-e2e/compression/v2.dcz.base64 \
 # secret).
 COPY htpasswd /usr/local/apache2/conf/whitetext-e2e.htpasswd
 COPY htdigest /usr/local/apache2/conf/whitetext-e2e.htdigest
+# The form scenarios: a handler for mod_lua.
+COPY forms.lua /usr/local/apache2/conf/whitetext-e2e-forms.lua
 CMD ["httpd-foreground", "-f", "/usr/local/apache2/conf/whitetext-e2e.conf"]

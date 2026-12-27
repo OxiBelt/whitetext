@@ -96,6 +96,19 @@ Dependabot.
   `gzip`, `deflate` and both to the whitetext server, and `compress`, which
   gets 415 (Unsupported Media Type); the whitetext client posts every
   coding. `dcz` is not encoded by whitetext, and `dcb` is not supported.
+- **Forms and `multipart` bodies** (`forms.py`, RFC 7578 and RFC 2046):
+  for the cleartext protocols whitetext has. curl sends forms to the
+  whitetext form server (`form-server`, reachable as `forms-<protocol>` on
+  port 8093), whose answer lists the name, file name, media type and
+  content of each field: text and files, names with quotes in both of
+  curl's spellings, several files in a `multipart/mixed` value,
+  `quoted-printable` and `base64` content, a file of several megabytes
+  that waits for 100 (Continue), and forms that must be refused with 415,
+  413 and 400. `whitetext-e2e form-client` sends forms in memory and
+  streamed to the same server and reads a `multipart/alternative` body
+  from it. From the suites' servers it reads two ranges of `/e2e.txt` in a
+  `multipart/byteranges` body, and `mod_lua` of httpd (`peer/forms.lua`)
+  reads a form of the client. nginx has no form parser.
 - **WebSocket**: neither nginx nor httpd is a WebSocket server, so the
   suite's server is a proxy on port 8082 (8444 over TLS) to the
   `whitetext-e2e` server of `ws`, reachable as `whitetext-ws`: nginx and

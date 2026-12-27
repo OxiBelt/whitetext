@@ -64,6 +64,9 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "deflate",
     "gzip",
     "zstd",
+    # The form and multipart scenarios (src/forms.rs).
+    "form-data",
+    "multipart",
     # The Internet-Draft scenarios (src/drafts.rs).
     "no-vary-search",
     "pre-denied",
