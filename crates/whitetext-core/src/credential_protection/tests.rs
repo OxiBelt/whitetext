@@ -159,6 +159,17 @@ fn the_ends_of_the_rate_limit() {
         let mut free = RateLimit::new(1, Duration::ZERO);
         assert!((0..100).all(|_| free.take(now)));
     }
+    // The longest time is no shorter for being at the end of the range.
+    for max in [1, 2, 3, 1000] {
+        let mut slow = RateLimit::new(max, Duration::MAX);
+        for now in [Duration::ZERO, second, second * 1000] {
+            let taken = (0..max + 9).filter(|_| slow.take(now)).count();
+            let expected = if now.is_zero() { max } else { 0 };
+            assert_eq!(taken, expected as usize, "{max} at {now:?}");
+        }
+    }
+    let mut last = RateLimit::new(2, second);
+    assert_eq!((0..9).filter(|_| last.take(Duration::MAX)).count(), 2);
     // An interval below a nanosecond is not for free.
     let mut fast = RateLimit::new(3, Duration::from_nanos(2));
     assert_eq!((0..9).filter(|_| fast.take(second)).count(), 3);

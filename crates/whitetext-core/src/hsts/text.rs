@@ -43,6 +43,11 @@ impl KnownHosts {
     /// that a response already named, whose policy is newer, are skipped.
     /// Empty lines and lines that start with `#` do not count.
     ///
+    /// If that makes more hosts than the
+    /// [limit](Self::with_max_hosts), some give way as for a new host, and
+    /// lose their protection: read a text with the limit of the hosts that
+    /// it was written from, or a higher one.
+    ///
     /// Nothing changes if a line is invalid: going on without the hosts of
     /// a damaged file would silently give up their protection.
     pub fn merge_text(&mut self, text: &str, now: HttpDate) -> Result<usize, InvalidText> {
@@ -55,14 +60,8 @@ impl KnownHosts {
             entries.push(entry);
         }
         self.remove_expired(now);
-        let mut added = 0;
-        for (name, entry) in entries {
-            if entry.is_expired(now) || self.learned.contains_key(&name) {
-                continue;
-            }
-            added += usize::from(self.insert(name, entry));
-        }
-        Ok(added)
+        entries.retain(|(_, entry)| !entry.is_expired(now));
+        Ok(self.insert_new(entries))
     }
 }
 
