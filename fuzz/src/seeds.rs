@@ -200,6 +200,22 @@ pub const TARGETS: &[Target] = &[
         crate::compression_negotiation,
         crate::seeds_compression::compression_negotiation,
     ),
+    (
+        "mime_entity",
+        crate::mime_entity,
+        crate::seeds_mime::mime_entity,
+    ),
+    (
+        "mime_encoding",
+        crate::mime_encoding,
+        crate::seeds_mime::mime_encoding,
+    ),
+    (
+        "multipart_body",
+        crate::multipart_body,
+        crate::seeds_mime::multipart_body,
+    ),
+    ("form_data", crate::form_data, crate::seeds_mime::form_data),
 ];
 
 /// Programs for `ws_conn`: a server and a client receiving fragments,

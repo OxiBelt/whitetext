@@ -38,10 +38,13 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "cookie",
   "delta",
   "deprecation",
+  "form-data",
   "forwarded",
   "incremental",
   "iri",
   "link-template",
+  "mime",
+  "multipart",
   "negotiation",
   "no-vary-search",
   "origin",
@@ -537,6 +540,34 @@ bench = false
 [[bin]]
 name = "compression_negotiation"
 path = "fuzz_targets/compression_negotiation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mime_entity"
+path = "fuzz_targets/mime_entity.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mime_encoding"
+path = "fuzz_targets/mime_encoding.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "multipart_body"
+path = "fuzz_targets/multipart_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "form_data"
+path = "fuzz_targets/form_data.rs"
 test = false
 doc = false
 bench = false
