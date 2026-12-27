@@ -13,14 +13,16 @@ use crate::tunnel::{Reader, Transport, Writer};
 /// (RFC 9484): capsules in both directions, over either carrier:
 ///
 /// - HTTP/1.1: a `GET` with `Upgrade: <token>`, after whose 101 response
-///   the TCP connection carries the capsules;
-/// - HTTP/2 over cleartext (`h2c`) with the `extended-connect` feature: an
-///   extended `CONNECT` with the token as `:protocol` (RFC 8441), whose
-///   stream carries the capsules in its request and response bodies.
+///   the TCP or TLS connection carries the capsules;
+/// - HTTP/2, over TLS or in cleartext (`h2c`), with the
+///   `extended-connect` feature: an extended `CONNECT` with the token as
+///   `:protocol` (RFC 8441), whose stream carries the capsules in its request
+///   and response bodies.
 ///
 /// The client opens tunnels with
 /// [`Client::open_tunnel`](crate::client::Client::open_tunnel), over
-/// HTTP/2 when the client uses HTTP/2 with prior knowledge. A server
+/// HTTP/2 when the client uses HTTP/2 with prior knowledge, or for `https`
+/// with `Builder::https_extended_connect`. A server
 /// [`Service`](crate::server::Service) accepts them with
 /// [`Accept`](super::Accept): it answers with the response that
 /// [`Accept::accept`](super::Accept::accept) makes and spawns a task that
@@ -75,8 +77,10 @@ use crate::tunnel::{Reader, Transport, Writer};
 ///
 /// Call [`finish`](Self::finish) to end this direction of the stream
 /// cleanly: the TCP write side over HTTP/1.1, `END_STREAM` over HTTP/2.
-/// Dropping the tunnel without it drops the connection, or resets the
-/// HTTP/2 stream.
+/// Over TLS a closure alert goes before the end, which waits for a peer
+/// that does not read for at most five seconds. Dropping the tunnel without
+/// it drops the connection, which the peer reads as an error over TLS, or
+/// resets the HTTP/2 stream.
 #[derive(Debug)]
 pub struct Tunnel {
     sender: Sender,
@@ -180,9 +184,7 @@ impl Sender {
             return Ok(());
         }
         self.finished = true;
-        let flushed = self.writer.flush().await;
-        self.writer.shutdown().await;
-        flushed
+        self.writer.finish().await
     }
 }
 

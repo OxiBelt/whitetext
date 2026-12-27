@@ -47,8 +47,8 @@ unused ones).
 
 | Protocol | Transport | How it is selected | Crate | Status |
 |---|---|---|---|---|
-| HTTP/1.1 | TCP or TLS | Default; ALPN `http/1.1` over TLS | `whitetext-h1` | Implemented over TCP; TLS planned |
-| HTTP/2 (`h2`) | TLS | ALPN `h2` | `whitetext-h2` | Planned |
+| HTTP/1.1 | TCP or TLS | Default; ALPN `http/1.1` over TLS | `whitetext-h1` | Implemented |
+| HTTP/2 (`h2`) | TLS | ALPN `h2` | `whitetext-h2` | Implemented |
 | HTTP/2 (`h2c`) | TCP | Prior knowledge of HTTP/2 support; HTTP/1.1 `Upgrade: h2c` | `whitetext-h2` | Implemented; the client uses prior knowledge only |
 | HTTP/3 | QUIC | ALPN `h3`, `Alt-Svc` / HTTPS records | `whitetext-h3` | Waits for the QUIC library |
 
@@ -102,8 +102,7 @@ does for `browntls-core`:
   to the callback of `Client::request_with_informational`.
 
 HTTP/1.1 is the first protocol of the high-level API; the server and the
-client also speak `h2c`, and HTTPS and `h2` come with the TLS
-integration.
+client also speak `h2c`, and both protocols over TLS (see [TLS](#tls)).
 
 ## HTTP/2 (`whitetext-h2`)
 
@@ -293,9 +292,9 @@ as RFC 9113 alone says.
 
 | Extension | Feature | Sans-I/O | Tokio | Status |
 |---|---|---|---|---|
-| Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done over `h2c` |
-| Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done over `h2c` |
-| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done over `h2c` and HTTP/1.1, without using alternatives |
+| Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
+| Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
+| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, without using alternatives |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | waits for `h2` | Sans-I/O done; unused over `h2c` |
 
 #### Extended CONNECT (RFC 8441)
@@ -444,9 +443,9 @@ authoritative for. `Client::alternatives` returns the fresh ones and
 `Client::network_changed` drops those without `persist`.
 
 A client may use an alternative only with reasonable assurance that it
-speaks for the origin, such as a TLS certificate (§2.1), so nothing in
-whitetext connects to alternatives before TLS exists. The `Alt-Used`
-request field (§5) has the syntax of `Authority`.
+speaks for the origin, such as a TLS certificate (§2.1). The client does not
+connect to alternatives yet. The `Alt-Used` request field (§5) has the
+syntax of `Authority`.
 
 #### The `ORIGIN` frame (RFC 8336)
 
@@ -474,8 +473,8 @@ a proxy. With the `origin-frame` feature of `whitetext-h2`:
 
 `origin::parse` and `origin::serialize` give the ASCII serialization of
 origins (RFC 6454 §6.2) that `ALTSVC` uses too. Using the Origin Set to
-choose connections (§2.4) needs certificates, so the `whitetext` client and
-server leave the feature off until `h2` over TLS exists.
+choose connections (§2.4) is optional, and the `whitetext` client does not:
+it sends a connection only the requests for its own origin, over TLS too.
 
 ### Upgrade from HTTP/1.1
 
@@ -504,6 +503,109 @@ A request with content is not upgraded: RFC 7540 would have its content
 read in HTTP/1.1 before the switch while stream 1 is reported without
 content, an inconsistency that a proxy could forward.
 
+## TLS
+
+The sans-I/O part of `https` is the decisions around a TLS library. They
+depend on none:
+
+- `whitetext_core::tls` (feature `tls`): `ApplicationProtocol` maps the
+  ALPN identifiers `h2` and `http/1.1` to the protocol of a connection. A
+  handshake without a selected protocol means HTTP/1.1, since HTTP/2 over
+  TLS needs ALPN (RFC 9113 §3.2), and any other selection is an error,
+  `h2c` included (§3.1). `ServerIdentity::of` gives the identity that a
+  client checks the certificate against (RFC 9110 §4.3.4): the domain name
+  or IP address of the URI's authority, without its port. A host that no
+  certificate can name is refused before a connection is made, and so is a
+  name that ends in a number, which a resolver could take for an IPv4
+  address;
+- `whitetext_h2::tls` (feature `tls`): `check` applies RFC 9113 §9.2 to the
+  negotiated TLS version and cipher suite. HTTP/2 needs TLS 1.2 or newer,
+  and in TLS 1.2 none of the 276 suites of Appendix A; the caller ends the
+  connection with `INADEQUATE_SECURITY` otherwise.
+
+The Tokio part is in `whitetext`, with
+[browntls](https://github.com/OxiBelt/browntls) (feature `tls`; `tls12` adds
+TLS 1.2, which a configuration must still enable). `whitetext::tls` holds the
+types above, the `browntls` that whitetext uses, so that applications build
+their configurations with the same version, and `TlsError`.
+
+In the server:
+
+- `server::Builder::tls` takes a browntls `ServerConfig`: the application
+  owns certificates, client authentication, versions and cipher suites. The
+  server works on a copy in which it sets what HTTP depends on: the ALPN list
+  (`h2` with HTTP/2 on, then `http/1.1`), no early data, since requests in it
+  can be replayed (RFC 8470), and client authentication during the handshake,
+  not after it (RFC 9113 §9.2.3).
+- The handshake runs in the connection's task under a time limit of its own
+  (`tls_handshake_timeout`, 10 seconds). ALPN alone then selects the
+  protocol: the HTTP/2 preface is not looked for, and `Upgrade: h2c` is
+  ignored. An `h2` connection with prohibited TLS parameters gets `GOAWAY`
+  with `INADEQUATE_SECURITY`.
+- `server::serve_tls_connection` serves a browntls stream whose handshake the
+  application ran, such as one that chose the certificate configuration by
+  server name, and refuses one with early data or an unfinished handshake.
+- An HTTP/1.1 request over TLS gets the scheme `https` (RFC 9112 §3.3), and
+  `TlsInfo::for_request` tells the service about the connection: protocol,
+  version, cipher suite, server name and client certificates. It is the only
+  proof of TLS, since a client can write any scheme in a request. An origin
+  server must refuse requests for hosts that the connection's certificate is
+  not valid for (RFC 9110 §7.4). The server does not know which hosts those
+  are, so a service whose TLS configuration depends on the server name
+  checks it itself: answering 421 unless `TlsInfo::is_for` tells that the
+  connection was made for the request's host is the strict way.
+- `Forwarded` elements say `proto=https`, and connections that switched
+  protocols go to `on_tls_upgrade`.
+
+In the client:
+
+- `client::Builder::tls` takes a browntls `ClientConfig`, which decides what
+  certificates are trusted; without one, `https` is refused. The client sets
+  the ALPN list and turns off early data and client authentication after the
+  handshake.
+- The certificate must be valid for the host of the request
+  (`ServerIdentity`), a name or an IP address. A host that no certificate can
+  name fails before anything is sent.
+- ALPN selects HTTP/2 or HTTP/1.1 (`https_http2` turns the offer of `h2` off).
+  A request takes the host's HTTP/2 connection, then an idle HTTP/1.1
+  connection, and otherwise waits for a new one. Requests that need a new
+  connection to a host at the same time share one attempt, since only its
+  handshake tells whether they can share the connection (RFC 9113 §9.1); if
+  the server selects HTTP/1.1, the first takes it and the others open their
+  own. The attempt runs in a task of its own, so that a request that gives up
+  does not end it for the others. Without a connect timeout, it ends with the
+  last request that waits.
+- `connect_timeout` covers the TCP connection and the handshake. An `h2`
+  connection with prohibited TLS parameters fails with
+  `TlsError::InadequateSecurity`.
+- Connections are not shared between origins, whatever their certificates
+  allow (RFC 9113 §9.1.1), and `http` and `https` never share one.
+- `TlsInfo::for_response` tells about the connection of a response.
+- With `redirect`, redirects between `http` and `https` are followed as any
+  change of origin; a `RedirectPolicy` can refuse the ones to `http`.
+- WebSocket connections (`wss`) and tunnels (`open_tunnel`, `connect_udp` and
+  `connect_tcp` for `https` URIs) open an HTTP/1.1 connection of their own,
+  which offers only `http/1.1` by ALPN. `https_extended_connect` makes them
+  extended `CONNECT` streams of the host's `h2` connection instead (RFC
+  8441); since a server tells whether it accepts them only after the
+  handshake, that is a setting, and nothing falls back to HTTP/1.1.
+  `http2_prior_knowledge` has no say over `https`.
+- A connection handed to such a protocol sends its closure alert only when
+  the protocol closes it cleanly. An aborted CONNECT-TCP tunnel, or one
+  dropped early, ends without the alert, as
+  draft-ietf-httpbis-connect-tcp-18 §3.5 asks, and the peer reads an error. The
+  alert may wait for a peer that does not read, so a clean close takes at most
+  five seconds.
+
+A TLS stream may hold records back until it is flushed, so the connection
+drivers flush after they write. Closing one writes a closure alert, which a
+peer that does not read would hold up, so closing has a time limit too. A
+response whose body failed ends without the alert, so that the client can
+tell that it is cut short, and a client that closes without one is still
+answered (RFC 9112 §9.8). The client sends the alert when it drops a
+connection, as far as the transport takes it at once, and reports a response
+that the close delimits as incomplete when the alert is missing.
+
 ## WebSocket (`whitetext-ws`)
 
 `whitetext-ws` holds the WebSocket Protocol (RFC 6455) without I/O, on the
@@ -515,7 +617,7 @@ IANA after RFC 6455 are accepted, and RFC 9110 replaces RFC 2616 for the
 HTTP semantics (a 426 response carries `Upgrade`, and `Upgrade` in an
 HTTP/1.0 request is ignored), RFC 8307 allows well-known URIs (RFC 8615)
 in `ws` and `wss`, and RFC 7936 only changes the IANA procedure of the
-subprotocol registry. `wss` needs TLS and waits for browntls. No extension
+subprotocol registry. `wss` runs over [TLS](#tls). No extension
 (§9) is negotiated: `permessage-deflate` (RFC 7692) is compression, which
 whitetext leaves out for now, and a server declines an offer of it by
 answering without `Sec-WebSocket-Extensions` (RFC 7692 §5).
@@ -615,31 +717,31 @@ Dropping every handle closes with 1000 once the queued commands are
 written, and gives the connection `CLOSE_TIMEOUT` to do so even if the
 peer stops reading.
 
-The transport is either the TCP connection after an HTTP/1.1 101
+The transport is either the TCP or TLS connection after an HTTP/1.1 101
 response, split into halves, or the request and response bodies of an
-`h2c` extended `CONNECT` stream (RFC 8441), where finishing the outgoing
+HTTP/2 extended `CONNECT` stream (RFC 8441), where finishing the outgoing
 body (`END_STREAM`) takes the place of closing TCP. The output goes into
 that body in pieces of at most 16 KiB, copied only once the body has
 room.
 
 - The client (`Client::websocket`, `Client::websocket_with`) maps `ws` to
-  `http` and refuses `wss` until TLS. `Client::websocket` parses `ws` and
+  `http` and `wss` to `https`. `Client::websocket` parses `ws` and
   `wss` URIs with `whitetext_ws::uri` and fails on an invalid one, such as
   one with a fragment (§4.1 step 1). Over HTTP/1.1 the handshake opens a
   connection of its own, never pooled, and checks the 101 response
-  before the frames flow; with HTTP/2 prior knowledge it sends the
-  extended `CONNECT` on the host's shared connection. Over HTTP/1.1 the
-  client resolves the host itself and holds a lock per IP address and
-  port from before the TCP connection until the handshake succeeded or
-  failed, so at most one of its WebSocket connections to an address is
-  CONNECTING at a time, whatever host name each used (§4.1 step 2); the
-  lock is forgotten once nobody holds or waits for it. Keys and masks
-  come from the operating system through `getrandom`, as RFC 6455 asks
-  for a strong source of entropy (§10.3): masks are drawn 64 at a time,
-  and a key or first batch of masks that cannot be drawn fails the
+  before the frames flow; with HTTP/2 prior knowledge, or for
+  `wss` with `https_extended_connect`, it sends the extended `CONNECT` on the
+  host's shared connection. Over HTTP/1.1 the client resolves the host itself
+  and holds a lock per IP address and port from before the TCP connection until
+  the handshake succeeded or failed, so at most one of its WebSocket
+  connections to an address is CONNECTING at a time, whatever host name each
+  used (§4.1 step 2); the lock is forgotten once nobody holds or waits for it.
+  Keys and masks come from the operating system through `getrandom`, as RFC
+  6455 asks for a strong source of entropy (§10.3): masks are drawn 64 at a
+  time, and a key or first batch of masks that cannot be drawn fails the
   handshake before the request is sent. Should a later batch fail, the
-  connection goes on with masks from SipHash keyed with the standard
-  library's `RandomState` rather than stop mid-connection.
+  connection goes on with masks from SipHash keyed with the standard library's
+  `RandomState` rather than stop mid-connection.
 - The server's service reads the handshake with `Accept::read`, which
   answers an invalid one with 400 or 426, and answers with the response of
   `Accept::accept`. Over HTTP/1.1 that response's body carries a one-shot
@@ -986,10 +1088,9 @@ With `h1`, the `basic` and `bearer` features of `whitetext` add:
   challenges of requests to that origin and realm, so a server cannot
   obtain credentials meant for another. Since passwords and tokens travel
   in clear text over `http` (RFC 7617 §4, RFC 6750 §5.3), they answer an
-  `http` origin only after `allow_insecure_http`; with no TLS yet, every
-  use needs that opt-in. The client has no hook that adds fields to every
-  request, so a token sent before any challenge goes in `Authorization`
-  on the request.
+  `http` origin only after `allow_insecure_http`. The client has no hook
+  that adds fields to every request, so a token sent before any challenge
+  goes in `Authorization` on the request.
 - to the server, `server::RequireBasic` and `server::RequireBearer`,
   wrappers of a `server::AuthenticatedService` (a service that also gets
   the identity the check returned, since requests carry no extensions).
@@ -1129,7 +1230,7 @@ With `h1`, `mutual` adds `client::MutualAuthenticator` and
 
 - The authenticator works only through the request's session. A 401-INIT of
   its protection space whose validation method is `host` (the TLS methods need
-  channel bindings that this phase cannot give) and whose `auth-scope` covers
+  channel bindings that the client does not give) and whose `auth-scope` covers
   the origin gets a req-KEX-C1, built by `mutual::Client` for the request's
   scheme, host and port (the `vh` of `validation=host`), and the 401-KEX-S1 of
   that realm gets the session's req-VFY-C. The response must then carry `vks` in
@@ -1183,14 +1284,13 @@ With `h1`, `mutual` adds `client::MutualAuthenticator` and
   holds pushes out the key exchanges of others, so that new logins fail while it
   lasts.
 
-TLS-only rules, such as sending `Bearer` tokens over TLS only, wait for the
-TLS integration; until then the opt-in above stands in for them.
+On `http`, the opt-in above stands in for rules such as sending `Bearer`
+tokens over TLS only.
 
 ## Open design questions
 
 These are decided in the milestones that need them, not in the scaffold:
 
-- the TLS integration for `h2` and HTTPS (ALPN and certificate handling);
 - the interface to the QUIC library that `whitetext-h3` will build on;
 - whether the high-level client supports other protocol switches
   (`Upgrade`, plain `CONNECT` tunnels) than WebSocket; it refuses them for

@@ -232,6 +232,12 @@ impl Driver {
                 else => Woke::Deadline,
             }
         };
+        let woke = match woke {
+            // A TLS connection cut without a closure alert is closed as a
+            // TCP connection is.
+            Woke::Read(Err(error)) if is_eof(&error) => Woke::Read(Ok(false)),
+            woke => woke,
+        };
         match woke {
             Woke::Written(Ok(n)) => {
                 self.conn.consume_transmit(n);
@@ -314,6 +320,12 @@ impl Driver {
         }
         Err(())
     }
+}
+
+/// Whether `error` is the unexpected end of the transport.
+fn is_eof(error: &Error) -> bool {
+    matches!(error.kind(), ErrorKind::Io(error)
+        if error.kind() == std::io::ErrorKind::UnexpectedEof)
 }
 
 /// Closes the transport once the output is written: after the closing

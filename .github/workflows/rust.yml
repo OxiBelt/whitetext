@@ -96,6 +96,9 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features gzip --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,gzip,zstd --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features tls --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --features tls --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features security --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,basic --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,bearer --locked -- -D warnings
@@ -225,7 +228,8 @@ jobs:
   test-musl:
     name: Test (${{ matrix.toolchain }}, Alpine ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # The riscv64 jobs take 40 to 60 minutes, by the speed of the runner.
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:

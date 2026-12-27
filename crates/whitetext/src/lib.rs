@@ -15,10 +15,12 @@
 //!
 //! The high-level API speaks HTTP/1.1 over TCP, and HTTP/2 over cleartext
 //! (`h2c`) with the `h2` feature: the server with prior knowledge or after
-//! `Upgrade`, the client with prior knowledge. HTTPS waits for the TLS
-//! integration. Each protocol is also a feature that adds its
-//! low-level crate as a module, for applications that drive the I/O
-//! themselves:
+//! `Upgrade`, the client with prior knowledge. With the `tls` feature,
+//! `whitetext::tls` holds what HTTP over TLS needs, and
+//! `server::Builder::tls` and `client::Builder::tls` add HTTPS: HTTP/1.1
+//! and HTTP/2 (`h2`), as ALPN selects. Each protocol is also a
+//! feature that adds its low-level crate as a module, for applications that
+//! drive the I/O themselves:
 //!
 //! | Feature | Module | Crate | Protocol |
 //! |---|---|---|---|
@@ -71,11 +73,11 @@
 //!
 //! | Feature | RFC | High-level API |
 //! |---|---|---|
-//! | `extended-connect` | RFC 8441 | `server::Builder::extended_connect`, [`RequestHead::protocol`] in the `h2c` client |
+//! | `extended-connect` | RFC 8441 | `server::Builder::extended_connect`, [`RequestHead::protocol`] in the client, `client::Builder::https_extended_connect` with `tls` |
 //! | `priority` | RFC 9218 | `whitetext::priority`; the `h2c` server sends responses in the order of their priorities |
 //! | `alt-svc` | RFC 7838 | `whitetext::alt_svc`, `server::Builder::alt_svc`, `client::Client::alternatives` |
 //! | `origin-frame` | RFC 8336 | None yet: `whitetext::h2` only, since the frame applies to `h2` over TLS |
-//! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: `ws://` in the client and the server, over `h2c` with `extended-connect` |
+//! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: WebSocket in the client and the server, `wss://` with `tls`, and over HTTP/2 with `extended-connect` |
 //!
 //! The optional field syntaxes of `whitetext-core` are features of the same
 //! name, re-exported at the root with the other shared types:
@@ -241,6 +243,8 @@ pub mod proxy_status;
 mod random;
 #[cfg(feature = "h1")]
 pub mod server;
+#[cfg(feature = "tls")]
+pub mod tls;
 #[cfg(all(feature = "h1", any(feature = "ws", feature = "capsule")))]
 mod tunnel;
 #[cfg(feature = "webdav")]
