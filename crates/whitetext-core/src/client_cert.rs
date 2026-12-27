@@ -36,7 +36,8 @@
 //! request it forwards, with [`replace`] or [`remove`], and a server must
 //! read them only from a proxy that does so, over a connection that nobody
 //! else can use. Forward proxies must not add the fields, and clients must
-//! not send them (§2.4).
+//! not send them (§2.4). The trailer section has no such fields: do not
+//! merge it into the header section behind a proxy.
 //!
 //! This module checks that a value is a DER SEQUENCE, as every certificate
 //! is, not that it is a certificate, nor whether it is valid: the proxy
@@ -52,6 +53,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::header::remove_reserved;
 use crate::sf::{BareItem, Item, List};
 use crate::{HeaderMap, HeaderName, HeaderValue, field};
 
@@ -170,7 +172,8 @@ impl fmt::Debug for ClientCert {
 
 /// Puts `cert` into `headers`, those of a request that a reverse proxy
 /// forwards, in place of what the client sent; with `None`, for a
-/// connection without a client certificate, only removes that (§2.4).
+/// connection without a client certificate, only removes that (§2.4), as
+/// [`remove`] does.
 pub fn replace(headers: &mut HeaderMap, cert: Option<&ClientCert>) {
     remove(headers);
     let Some(cert) = cert else {
@@ -182,28 +185,17 @@ pub fn replace(headers: &mut HeaderMap, cert: Option<&ClientCert>) {
     }
 }
 
-/// Removes the fields from `headers` and tells whether there were any. A
-/// proxy may also refuse a request that has them with 400 (§2.4).
+/// Removes the fields from `headers`, and their names from `Connection`,
+/// and tells whether there were any. A proxy may also refuse a request that
+/// has them with 400 (§2.4).
 ///
-/// Names that differ only by `_` for `-`, such as `Client_Cert`, count as
-/// the fields: gateways to CGI and similar interfaces map both to one
-/// variable, through which a client could forge the field.
+/// It is [`remove_reserved`](crate::header::remove_reserved) for the two
+/// fields: names with `_` for `-`, such as `Client_Cert`, count too.
 pub fn remove(headers: &mut HeaderMap) -> bool {
-    let before = headers.len();
-    headers.retain(|name, _| {
-        !is_like(name, &HeaderName::CLIENT_CERT) && !is_like(name, &HeaderName::CLIENT_CERT_CHAIN)
-    });
-    headers.len() != before
-}
-
-/// Whether `name` is `field` when `_` counts as `-`.
-fn is_like(name: &HeaderName, field: &HeaderName) -> bool {
-    let (name, field) = (name.as_str().as_bytes(), field.as_str().as_bytes());
-    name.len() == field.len()
-        && name
-            .iter()
-            .zip(field)
-            .all(|(&n, &f)| n == f || (n == b'_' && f == b'-'))
+    remove_reserved(
+        headers,
+        &[HeaderName::CLIENT_CERT, HeaderName::CLIENT_CERT_CHAIN],
+    )
 }
 
 /// Says in `headers`, those of an origin server's response that depends on

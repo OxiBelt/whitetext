@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use whitetext_core::HeaderMap;
-use whitetext_core::header::{HeaderName, HeaderValue};
+use whitetext_core::header::{HeaderValue, remove_reserved};
 use whitetext_core::sf::{BareItem, Item};
 use zeroize::Zeroize;
 
@@ -51,14 +51,10 @@ impl Export {
         }
     }
 
-    /// Removes the field from `headers` and tells whether it was there.
-    ///
-    /// Names that differ only by `_` for `-` count as the field, since
-    /// gateways to CGI and similar interfaces map both to one variable.
+    /// Removes the field from `headers`, and its name from `Connection`, and
+    /// tells whether there was anything: [`remove_reserved`] for this field.
     pub fn remove(headers: &mut HeaderMap) -> bool {
-        let before = headers.len();
-        headers.retain(|name, _| !is_like_export(name));
-        headers.len() != before
+        remove_reserved(headers, &[CONCEALED_AUTH_EXPORT])
     }
 
     /// The export that `headers` carry, `None` without the field. It is
@@ -94,17 +90,6 @@ impl Export {
         value.set_sensitive(true);
         value
     }
-}
-
-/// Whether `name` is the field when `_` counts as `-`.
-fn is_like_export(name: &HeaderName) -> bool {
-    let field = CONCEALED_AUTH_EXPORT;
-    let (name, field) = (name.as_str().as_bytes(), field.as_str().as_bytes());
-    name.len() == field.len()
-        && name
-            .iter()
-            .zip(field)
-            .all(|(&n, &f)| n == f || (n == b'_' && f == b'-'))
 }
 
 /// Keying material is secret.

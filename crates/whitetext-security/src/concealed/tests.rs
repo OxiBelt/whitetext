@@ -89,7 +89,7 @@ fn rfc_example_header() {
     assert!(proof.signature.ends_with(b".sys"));
     assert_eq!(
         format!("{proof:?}"),
-        "Proof { key_id: basement, signature_scheme: 2055, .. }"
+        "Proof { key_id_len: 8, signature_scheme: 2055, .. }"
     );
 }
 
@@ -174,6 +174,12 @@ fn targets() {
     assert_eq!(Target::of(&head), None);
     head.scheme = Some("other".parse().unwrap());
     assert_eq!(Target::of(&head), None, "no default port");
+
+    let mut connect =
+        RequestHead::from_uri(Method::CONNECT, "https://example.com/".parse().unwrap());
+    assert_eq!(Target::of(&connect), None);
+    connect.protocol = Some("websocket".parse().unwrap());
+    assert_eq!(Target::of(&connect), Some(target("https://example.com/")));
 }
 
 #[test]
@@ -435,6 +441,8 @@ fn export_header() {
     headers.append(name.clone(), HeaderValue::from_static("forged"));
     let cgi: HeaderName = "concealed_auth-export".parse().unwrap();
     headers.append(cgi, HeaderValue::from_static("forged"));
+    let options = HeaderValue::from_static("Concealed-Auth-Export");
+    headers.append(HeaderName::CONNECTION, options);
     Export::replace(&mut headers, Some(&export));
     assert_eq!(headers.len(), 1);
     assert_eq!(headers.get(&name), Some(&value));

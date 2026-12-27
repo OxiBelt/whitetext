@@ -84,7 +84,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use whitetext_core::header::HeaderName;
-use whitetext_core::{Authority, RequestHead, Scheme};
+use whitetext_core::{Authority, Method, RequestHead, Scheme};
 
 use crate::crypto::CryptoError;
 
@@ -151,11 +151,14 @@ impl Target {
     /// it is sent, so a client that changes the case of the host does so
     /// before.
     ///
-    /// `None` for a request that has no scheme or no authority: a `CONNECT`
-    /// request that is not an extended one, for which RFC 9729 does not say
-    /// what the scheme is, or one read from HTTP/1.1 to which the caller
-    /// has not added the scheme.
+    /// `None` for a request that has no scheme or no authority, such as one
+    /// read from HTTP/1.1 to which the caller has not added the scheme, and
+    /// for a `CONNECT` request that is not an extended one: it has no
+    /// scheme, and RFC 9729 does not say what to sign for it.
     pub fn of(request: &RequestHead) -> Option<Self> {
+        if request.method == Method::CONNECT && request.protocol.is_none() {
+            return None;
+        }
         Self::new(request.scheme.as_ref()?, request.authority.as_ref()?)
     }
 }

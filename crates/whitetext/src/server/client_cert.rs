@@ -4,7 +4,7 @@
 use std::future::Future;
 
 use whitetext_core::client_cert::{self, ClientCert};
-use whitetext_core::{HeaderMap, HeaderName, Request, Response, ResponseHead, StatusCode, field};
+use whitetext_core::{Request, Response, ResponseHead, StatusCode};
 
 use super::Service;
 use super::auth::AuthenticatedService;
@@ -23,6 +23,12 @@ use crate::body::Body;
 /// that varies on the fields gets `Vary: *` on its way back, since the
 /// client does not know them.
 ///
+/// It has to see the requests as the server got them, before any wrapper
+/// replaces their heads or bodies. The head in
+/// [`Upgraded::request`](super::Upgraded::request) is the one that the
+/// client sent: a proxy that forwards from there calls
+/// [`client_cert::remove`] on it, or keeps the head that its service got.
+///
 /// It only prepares the request: the service forwards it, over a
 /// connection that nobody else can read or write (§4). The server behind
 /// the proxy must take requests from the proxy only, or clients could send
@@ -35,7 +41,9 @@ use crate::body::Body;
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// use whitetext::client::Client;
 /// use whitetext::server::{ForwardClientCert, Server};
-/// use whitetext::{Authority, Body, Request, Response, ResponseHead, Scheme, StatusCode};
+/// use whitetext::{
+///     Authority, Body, HeaderName, Request, Response, ResponseHead, Scheme, StatusCode,
+/// };
 ///
 /// let client = Client::new();
 /// let backend = Authority::from_bytes(b"127.0.0.1:8080")?;
@@ -44,6 +52,7 @@ use crate::body::Body;
 ///     async move {
 ///         request.head.scheme = Some(Scheme::HTTP);
 ///         request.head.authority = Some(backend);
+///         request.head.headers.remove(HeaderName::HOST);
 ///         client.request(request).await.unwrap_or_else(|_| {
 ///             Response::new(ResponseHead::new(StatusCode::BAD_GATEWAY), Body::empty())
 ///         })
@@ -79,8 +88,9 @@ impl<S> ForwardClientCert<S> {
         self
     }
 
-    /// Whether a request that already has one of the fields is refused
-    /// with 400 (Bad Request) instead of losing them (default off, §2.4).
+    /// Whether to refuse a request that already has one of the fields,
+    /// or their names in `Connection` with 400 (Bad Request) instead of
+    /// losing them (default off, §2.4).
     pub fn refuse_forged(mut self, enabled: bool) -> Self {
         self.refuse_forged = enabled;
         self
@@ -146,9 +156,8 @@ impl<S: Service> Service for ForwardClientCert<S> {
 /// the service's decision; it may answer 403 (Forbidden) (§2.4).
 ///
 /// A request whose fields are malformed gets 400 (Bad Request). Every
-/// response of the service gets `Vary: Client-Cert`, so that no cache
-/// serves it to another client, unless it already has it, or
-/// `Cache-Control: no-store`.
+/// response of the service gets `Vary: Client-Cert`, unless it already has
+/// it, so that no cache serves it to another client.
 ///
 /// ```no_run
 /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -199,21 +208,10 @@ impl<S: AuthenticatedService<Option<ClientCert>>> Service for AcceptClientCert<S
                 return bad_request();
             };
             let mut response = answer.await;
-            if !is_no_store(response.headers()) {
-                client_cert::vary(response.headers_mut());
-            }
+            client_cert::vary(response.headers_mut());
             response
         }
     }
-}
-
-/// Whether no cache may store a response with `headers` (RFC 9111
-/// §5.2.2.5).
-fn is_no_store(headers: &HeaderMap) -> bool {
-    headers
-        .get_all(HeaderName::CACHE_CONTROL)
-        .flat_map(|value| field::list(value.as_bytes()))
-        .any(|directive| directive.eq_ignore_ascii_case(b"no-store"))
 }
 
 fn bad_request() -> Response<Body> {

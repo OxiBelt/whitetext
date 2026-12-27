@@ -38,13 +38,8 @@ fn get(uri: &str, fields: &[(&'static str, &str)]) -> Request<Body> {
 /// A server behind a proxy: answers with the lengths of the certificate
 /// and of its chain.
 async fn backend() -> u16 {
-    let answer = |request: Request<Body>, cert: Option<ClientCert>| async move {
-        let mut head = ResponseHead::new(StatusCode::OK);
-        let path = request.head.path.as_ref().map_or("", |p| p.path());
-        if path == "/no-store" {
-            let value = HeaderValue::from_static("private, No-Store");
-            head.headers.insert(HeaderName::CACHE_CONTROL, value);
-        }
+    let answer = |_: Request<Body>, cert: Option<ClientCert>| async move {
+        let head = ResponseHead::new(StatusCode::OK);
         let text = match cert {
             Some(cert) => format!("{} {}", cert.certificate().len(), cert.chain().len()),
             None => "none".into(),
@@ -56,7 +51,10 @@ async fn backend() -> u16 {
 
 /// The service of a proxy in front of the server on `port`.
 fn forward(port: u16) -> impl Service {
-    let client = Client::new();
+    forward_with(Client::new(), port)
+}
+
+fn forward_with(client: Client, port: u16) -> impl Service {
     move |mut request: Request<Body>| {
         let client = client.clone();
         async move {
@@ -93,10 +91,6 @@ async fn behind_the_proxy() {
     ];
     let response = client.request(get(&uri, &fields)).await.unwrap();
     assert_eq!(text(response).await, "2 2");
-
-    let response = client.request(get(&format!("{uri}no-store"), &fields));
-    let response = response.await.unwrap();
-    assert!(vary(response.headers()).is_empty());
 
     for fields in [
         &[("client-cert", "MAA=")][..],
@@ -234,4 +228,26 @@ async fn optional_certificates() {
     let client = Client::builder().tls(pki.mutual_client_config(&[])).build();
     let response = client.request(get(&uri, &forged)).await.unwrap();
     assert_eq!(text(response).await, format!("{} 0", pki.client.der.len()));
+}
+
+/// A client cannot have the next hop drop its certificate.
+#[cfg(all(feature = "tls", feature = "h2"))]
+#[tokio::test]
+async fn nominated_fields() {
+    let pki = tls_support::Pki::new();
+    let backend = backend().await;
+    let h2c = Client::builder().http2_prior_knowledge(true).build();
+    for to_backend in [Client::new(), h2c] {
+        let forward = forward_with(to_backend, backend);
+        let server = Server::builder().tls(pki.mutual_server_config());
+        let server = server.bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        tokio::spawn(server.serve(ForwardClientCert::new(forward)));
+        let client = Client::builder().tls(pki.mutual_client_config(&[]));
+        let client = client.https_http2(false).build();
+        let fields = [("connection", "client-cert")];
+        let request = get(&format!("https://localhost:{port}/"), &fields);
+        let response = client.request(request).await.unwrap();
+        assert_eq!(text(response).await, format!("{} 0", pki.client.der.len()));
+    }
 }
