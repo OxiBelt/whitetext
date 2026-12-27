@@ -63,11 +63,19 @@ pub(crate) fn ws_deflate() -> Vec<Vec<u8>> {
         b"\xc1\x08\xf3\x48\xcd\xc9\xc9\x07\x00\x00",
         b"\xc2\x0d\xf2\x48\x05\x00\x00\x00\xff\xff\xca\xc9\xc9\x07\x00",
         b"\xc1\x01\x00",
+        // Empty final blocks, each a new stream.
+        b"\xc2\x0a\x03\x00\x03\x00\x03\x00\x03\x00\x03\x00",
     ] {
         raw.extend_from_slice(example);
     }
     let mut seeds = Vec::new();
-    for (agreed, own, limit) in [(0, 6, 0), (3, 0x31, 3), (4, 0x19, 0), (0x0d, 0x75, 4)] {
+    for (agreed, own, limit) in [
+        (0, 6, 0),
+        (3, 0x31, 3),
+        (4, 0x19, 0),
+        (0x0d, 0x75, 4),
+        (0x13, 0x10, 0),
+    ] {
         let mut seed = vec![agreed, own, limit];
         for (op, from_client) in [(0, 1), (0, 0), (2, 1), (2, 0), (1, 1), (3, 1)] {
             seed.extend_from_slice(&[op, from_client]);

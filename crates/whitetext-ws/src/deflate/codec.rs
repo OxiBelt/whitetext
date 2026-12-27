@@ -17,6 +17,11 @@ const TAIL: [u8; 4] = [0x00, 0x00, 0xff, 0xff];
 /// §2).
 const WINDOW: usize = 1 << MAX_WINDOW_BITS;
 
+/// The payload octets of a message that pay for each new stream after
+/// the first: a new stream copies up to 32 KiB of window, which a final
+/// block of two octets would otherwise buy.
+const PAYLOAD_PER_STREAM: usize = 1024;
+
 /// Why a message could not be decompressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InflateError {
@@ -66,6 +71,8 @@ impl Codec {
                 inflater: None,
                 ended: false,
                 history: Vec::new(),
+                fed: 0,
+                streams: 0,
             },
         }
     }
@@ -167,6 +174,10 @@ struct Decompressor {
     /// The last 32 KiB of the earlier messages, if the peer keeps its
     /// window, to start a new stream with.
     history: Vec<u8>,
+    /// The payload octets of the message so far.
+    fed: usize,
+    /// The new streams started in the message so far.
+    streams: usize,
 }
 
 impl Decompressor {
@@ -180,6 +191,9 @@ impl Decompressor {
         max: usize,
         tail: bool,
     ) -> Result<(), InflateError> {
+        if !tail {
+            self.fed = self.fed.saturating_add(input.len());
+        }
         while !input.is_empty() {
             if self.ended {
                 if tail {
@@ -203,6 +217,11 @@ impl Decompressor {
                 }
             };
             message.truncate(len + progress.produced);
+            // The tail is an empty stored block, which adds nothing: output
+            // from it means the message ended inside a block.
+            if tail && progress.produced > 0 {
+                return Err(InflateError::Invalid);
+            }
             if message.len() > max {
                 return Err(InflateError::TooBig);
             }
@@ -223,6 +242,8 @@ impl Decompressor {
 
     fn end_message(&mut self, message: &mut Vec<u8>, max: usize) -> Result<(), InflateError> {
         self.feed(&TAIL, message, max, true)?;
+        self.fed = 0;
+        self.streams = 0;
         if self.reset {
             if let Some(inflater) = &mut self.inflater {
                 inflater.reset();
@@ -236,7 +257,17 @@ impl Decompressor {
 
     /// Starts a new DEFLATE stream within the same window: the earlier
     /// messages, if the peer keeps its window, and the message so far.
+    ///
+    /// Each message may start two new streams (one where the last
+    /// message's stream ended, one after its own final block), and one
+    /// more for each [`PAYLOAD_PER_STREAM`] octets of its payload; a peer
+    /// that starts more would make the receiver copy windows faster than
+    /// it sends data, and its message is refused as invalid.
     fn restart(&mut self, message: &[u8]) -> Result<(), InflateError> {
+        if self.streams > 1 + self.fed / PAYLOAD_PER_STREAM {
+            return Err(InflateError::Invalid);
+        }
+        self.streams += 1;
         self.ended = false;
         let inflater = self.inflater.get_or_insert_with(Inflater::new);
         inflater.reset();

@@ -262,3 +262,50 @@ fn windows_keep_the_last_32_kib() {
     keep_last(&mut w, &[4; WINDOW + 7]);
     assert_eq!(w, vec![4; WINDOW]);
 }
+
+#[test]
+fn new_streams_are_paid_for() {
+    // A window to copy, then final blocks of two octets, each a new
+    // stream: refused before they cost much.
+    let mut c = default_codec();
+    let a = vec![b'a'; WINDOW];
+    let payload = send(&mut default_codec(), &a).unwrap();
+    assert_eq!(receive(&mut c, &[&payload], MAX).unwrap(), a);
+    let empty_finals = [0x03, 0x00].repeat(4096);
+    assert_eq!(
+        receive(&mut c, &[&empty_finals], MAX),
+        Err(InflateError::Invalid)
+    );
+    // Streams that each carry a kilobyte of payload are fine: stored
+    // blocks with BFINAL set, one after the other in one message.
+    let mut c = default_codec();
+    let mut x = 1u32;
+    let noise: Vec<u8> = (0..1500)
+        .map(|_| {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (x >> 16) as u8
+        })
+        .collect();
+    let mut payload = Vec::new();
+    for _ in 0..4 {
+        let mut deflater = Deflater::new(Level::NONE);
+        deflater.write(&noise, &mut payload);
+        deflater.finish(&mut payload);
+    }
+    assert_eq!(receive(&mut c, &[&payload], MAX).unwrap(), noise.repeat(4));
+    // And so are messages that each end with a final block and the
+    // octet of §7.2.3.4, every one a new stream.
+    let hello = [0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x00];
+    for _ in 0..100 {
+        assert_eq!(receive(&mut c, &[&hello], MAX).unwrap(), HELLO);
+    }
+}
+
+#[test]
+fn messages_must_end_between_blocks() {
+    // "Hello" cut inside its block: the tail would decode as more of it.
+    assert_eq!(
+        receive(&mut default_codec(), &[&[0xf2, 0x48, 0xcd]], MAX),
+        Err(InflateError::Invalid)
+    );
+}

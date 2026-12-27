@@ -668,8 +668,13 @@ whose BFINAL is set (§7.2.3.4) continues in a new stream on the same
 window: the decompressor of `titanium-press` takes no preset window, so
 the last 32 KiB (the earlier messages, kept when the peer keeps its
 window, and the message so far) go through it as a stored block whose
-output is dropped. Invalid compressed data fails the connection with
-1007. Which of several problems in one message is reported first may
+output is dropped. That copy is up to 32 KiB, so a message may start two
+new streams and one more per KiB of its payload, which keeps final blocks
+of two octets from costing more than the data they come in. A message
+that ends inside a block (the appended `00 00 ff ff` decodes to data) is
+invalid. Invalid compressed data fails the connection with 1007. Without
+peer context takeover, the last 32 KiB of messages are kept for such a
+new stream. Which of several problems in one message is reported first may
 depend on how its octets are split, since a piece is decompressed whole
 before its text is checked.
 

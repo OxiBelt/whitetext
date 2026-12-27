@@ -52,7 +52,10 @@
 //! within the connection's limit on messages, which applies to their
 //! decompressed size; their payload, all frames together, is bounded by
 //! twice the limit and a kilobyte. A stream that ends (a block with
-//! BFINAL set, §7.2.3.4) goes on in a new one on the same window.
+//! BFINAL set, §7.2.3.4) goes on in a new one on the same window; since
+//! that copies the window, a message may start two new streams and one
+//! more per kilobyte of its payload. A message must end between blocks:
+//! the appended `00 00 ff ff` may not decode to data.
 //! Data that does not decompress fails the connection with 1007; RSV1 on
 //! a control frame or a continuation frame with 1002 (§6.1).
 

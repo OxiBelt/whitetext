@@ -2,7 +2,7 @@
 //! `permessage-deflate` (RFC 7692).
 //!
 //! Input: a byte of agreed parameters (no context takeover on either side,
-//! a limit on the server's window), a byte of each end's own settings
+//! limits on each side's window), a byte of each end's own settings
 //! (level, no context takeover, smallest message compressed), a limit
 //! selector, then operations: the client or the server sends a message,
 //! what one end sent reaches the other in pieces, or a client receives a
@@ -11,7 +11,7 @@
 //! A client and a server that agreed on the parameters exchange messages:
 //! each arrives as it was sent, in order, whatever the pieces, unless it
 //! is over the limit, which fails the connection with 1009. A data frame
-//! carries RSV1 only if compressed, and a server limited to a window
+//! carries RSV1 only if compressed, and an end limited to a window
 //! compresses only messages that fit it, without context takeover. Two
 //! more clients receive the raw octets, one as given and one byte by byte:
 //! they report the same events and fail together, with the same error
@@ -33,8 +33,9 @@ pub fn ws_deflate(data: &[u8]) {
     let mut params = Params::default();
     params.server_no_context_takeover = agreed & 1 != 0;
     params.client_no_context_takeover = agreed & 2 != 0;
-    params.server_max_window_bits =
-        [None, Some(8), Some(12), Some(15)][usize::from(agreed >> 2 & 3)];
+    let bits = [None, Some(8), Some(12), Some(15)];
+    params.server_max_window_bits = bits[usize::from(agreed >> 2 & 3)];
+    params.client_max_window_bits = bits[usize::from(agreed >> 4 & 3)];
     let own = input.byte();
     let settings = |own: u8| {
         let mut config = deflate::Config::default();
@@ -82,10 +83,14 @@ pub fn ws_deflate(data: &[u8]) {
                 if sent.is_ok() {
                     let out = &from.pending_transmit()[before..];
                     let rsv = last_frame(out).rsv;
-                    // A server limited to a window compresses only what
-                    // fits in it.
-                    if let Some(bits) = params.server_max_window_bits.filter(|&b| b < 15)
-                        && !from_client
+                    // An end limited to a window compresses only what fits
+                    // in it.
+                    let limit = if from_client {
+                        params.client_max_window_bits
+                    } else {
+                        params.server_max_window_bits
+                    };
+                    if let Some(bits) = limit.filter(|&b| b < 15)
                         && rsv != 0
                     {
                         assert!(len(&message) <= 1 << bits);
@@ -101,7 +106,12 @@ pub fn ws_deflate(data: &[u8]) {
                     (&mut s, &mut c, &mut to_client)
                 };
                 let out = from.pending_transmit().to_vec();
-                check_frames(&out, to_server_side, &params, &server_deflate);
+                let own = if to_server_side {
+                    &client_deflate
+                } else {
+                    &server_deflate
+                };
+                check_frames(&out, to_server_side, &params, own);
                 from.consume_transmit(out.len());
                 let step = 1 + usize::from(input.byte());
                 let mut result = Ok(());
@@ -190,15 +200,26 @@ fn last_frame(mut out: &[u8]) -> FrameHeader {
     last.expect("a frame was sent")
 }
 
-/// Checks the frames one end sent: RSV1 only on data frames, and a server
+/// Checks the frames one end sent: RSV1 only on data frames, and an end
 /// whose window is limited compresses without context takeover.
-fn check_frames(mut out: &[u8], from_client: bool, params: &Params, server: &deflate::Config) {
+fn check_frames(mut out: &[u8], from_client: bool, params: &Params, own: &deflate::Config) {
     while let Ok(Some((header, len))) = FrameHeader::decode(out) {
         assert!(header.rsv == 0 || header.rsv == RSV1);
         if header.rsv == RSV1 {
             assert!(matches!(header.opcode, OpCode::TEXT | OpCode::BINARY));
-            if !from_client && params.server_max_window_bits.is_some_and(|b| b < 15) {
-                assert!(params.server_no_context_takeover || server.no_context_takeover);
+            let (limit, reset) = if from_client {
+                (
+                    params.client_max_window_bits,
+                    params.client_no_context_takeover,
+                )
+            } else {
+                (
+                    params.server_max_window_bits,
+                    params.server_no_context_takeover,
+                )
+            };
+            if limit.is_some_and(|b| b < 15) {
+                assert!(reset || own.no_context_takeover);
             }
         }
         out = &out[len + header.payload_len as usize..];
