@@ -120,6 +120,10 @@ pub enum ErrorKind {
     /// or longer than the limit. The data read so far is what came before.
     #[cfg(feature = "compression")]
     ContentCoding(whitetext_compression::DecodeError),
+    /// A `multipart` body (RFC 2046) does not parse: a delimiter or a header
+    /// section is invalid, it is over a limit, or it is cut short.
+    #[cfg(feature = "multipart")]
+    Multipart(whitetext_core::multipart::Error),
     /// A resumable upload (draft-ietf-httpbis-resumable-upload-16) could
     /// not be completed by [`Client::upload`].
     ///
@@ -291,6 +295,8 @@ impl fmt::Display for Error {
             ErrorKind::Integrity(error) => write!(f, "integrity check failed: {error}"),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => error.fmt(f),
+            #[cfg(feature = "multipart")]
+            ErrorKind::Multipart(error) => error.fmt(f),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
             ErrorKind::Upload(error) => error.fmt(f),
         }
@@ -329,6 +335,8 @@ impl std::error::Error for Error {
             ErrorKind::Integrity(error) => Some(error),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => Some(error),
+            #[cfg(feature = "multipart")]
+            ErrorKind::Multipart(error) => Some(error),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
             ErrorKind::Upload(error) => Some(error),
             _ => None,

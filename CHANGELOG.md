@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `multipart` bodies with Tokio (feature `multipart`):
+  `multipart::Reader` gives the parts of a `Body` as they arrive, such as
+  those of a `multipart/byteranges` response, `multipart::channel` makes a
+  `Body` whose parts are sent one by one, and `multipart::random_boundary`
+  draws a boundary that content cannot foresee. `ErrorKind::Multipart`
+  reports a body that does not parse.
 - `whitetext-core`: the `form-data` feature (passed on by `whitetext`),
   `form_data`: forms in `multipart/form-data` (RFC 7578) with a streaming
   `Parser`, `FieldHead` for the names, file names and types of the fields,
