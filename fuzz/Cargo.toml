@@ -532,6 +532,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "compression_dictionary_encode"
+path = "fuzz_targets/compression_dictionary_encode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "compression_encode"
 path = "fuzz_targets/compression_encode.rs"
 test = false

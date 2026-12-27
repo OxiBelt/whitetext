@@ -422,6 +422,16 @@ sources = [
 ]
 harness = ["fuzz/src/compression_dictionary.rs", "fuzz/src/seeds_compression.rs"]
 
+[targets.compression_dictionary_encode]
+topic = "compression"
+sources = [
+  "crates/whitetext-compression/src/encode.rs",
+  "crates/whitetext-compression/src/decode.rs",
+  "crates/whitetext-compression/src/dictionary/coding.rs",
+  "crates/whitetext-compression/src/dictionary/mod.rs",
+]
+harness = ["fuzz/src/compression_encode.rs", "fuzz/src/compression_decode.rs", "fuzz/src/seeds_compression.rs"]
+
 [targets.compression_encode]
 topic = "compression"
 sources = [
@@ -436,6 +446,7 @@ topic = "compression"
 sources = [
   "crates/whitetext-compression/src/negotiate.rs",
   "crates/whitetext-compression/src/coding.rs",
+  "crates/whitetext-compression/src/dictionary/mod.rs",
   "crates/whitetext-core/src/negotiation.rs",
 ]
 harness = ["fuzz/src/compression_negotiation.rs", "fuzz/src/seeds_compression.rs"]
