@@ -35,8 +35,9 @@
 //! (RFC 7692): a client offers it with `Options::deflate`, a server
 //! accepts it with `Accept::deflate`, and `WebSocket::deflate` tells
 //! whether the handshake agreed to it. Neither end does by default, since
-//! keeping the window between messages takes memory (about 700 KiB per
-//! connection at the default level, see `DeflateConfig`).
+//! the compressor that keeps its window between messages takes about
+//! 640 KiB per connection at the default level (`DeflateConfig::level`),
+//! and receiving keeps another 64 KiB or so of windows.
 //!
 //! ```no_run
 //! use whitetext::server::Server;

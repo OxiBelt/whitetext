@@ -819,7 +819,8 @@ room.
   `Accept::deflate`, each with a `DeflateConfig`; `WebSocket::deflate`
   gives the agreed `DeflateParams`, and the task's `whitetext-ws`
   connection compresses and decompresses. Neither end does by default:
-  the compressor that keeps its window takes about 640 KiB a connection.
+  the compressor that keeps its window takes about 640 KiB a connection,
+  and the receiving side about 64 KiB of windows.
   `Accept::extensions` lists what the client offered.
 
 ## Header fields

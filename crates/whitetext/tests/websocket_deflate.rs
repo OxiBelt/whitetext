@@ -71,10 +71,14 @@ async fn next(socket: &mut WebSocket) -> Message {
 }
 
 async fn open(client: &Client, uri: &str, deflate: bool) -> WebSocket {
+    open_with(client, uri, deflate.then(DeflateConfig::default)).await
+}
+
+async fn open_with(client: &Client, uri: &str, deflate: Option<DeflateConfig>) -> WebSocket {
     let head = RequestHead::from_uri(Method::GET, Uri::from_bytes(uri.as_bytes()).unwrap());
     let mut options = Options::default();
-    if deflate {
-        options = options.deflate(DeflateConfig::default());
+    if let Some(config) = deflate {
+        options = options.deflate(config);
     }
     client.websocket_with(head, options).await.unwrap().0
 }
@@ -109,6 +113,14 @@ async fn http1_compression() {
     exchange(socket, false).await;
     let socket = open(&client, &format!("ws://{addr}/deflate"), false).await;
     exchange(socket, false).await;
+    // Without context takeover on either side, as the client asks.
+    let mut config = DeflateConfig::default();
+    config.no_context_takeover = true;
+    config.peer_no_context_takeover = true;
+    let socket = open_with(&client, &format!("ws://{addr}/deflate"), Some(config)).await;
+    let params = *socket.deflate().unwrap();
+    assert!(params.client_no_context_takeover && params.server_no_context_takeover);
+    exchange(socket, true).await;
 }
 
 #[cfg(feature = "extended-connect")]

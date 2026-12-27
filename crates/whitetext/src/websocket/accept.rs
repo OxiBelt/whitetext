@@ -39,11 +39,13 @@ pub struct Accept {
 
 impl fmt::Debug for Accept {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Accept")
-            .field("handshake", &self.handshake)
+        let mut f = f.debug_struct("Accept");
+        f.field("handshake", &self.handshake)
             .field("head", &self.head)
-            .field("config", &self.config)
-            .finish_non_exhaustive()
+            .field("config", &self.config);
+        #[cfg(feature = "permessage-deflate")]
+        f.field("deflate", &self.deflate);
+        f.finish_non_exhaustive()
     }
 }
 
@@ -92,7 +94,10 @@ impl Accept {
     }
 
     /// The extensions the client offered, in its order of preference
-    /// (§9.1).
+    /// (§9.1), as [`whitetext::ws::extension::Extension`]s; empty if its
+    /// `Sec-WebSocket-Extensions` is not valid.
+    ///
+    /// [`whitetext::ws::extension::Extension`]: whitetext_ws::extension::Extension
     pub fn extensions(&self) -> &[whitetext_ws::extension::Extension] {
         self.handshake.extensions()
     }
@@ -163,11 +168,13 @@ impl fmt::Debug for Upgrade {
             Inner::Pending(_) => "http/1.1",
             Inner::Ready(_) => "h2",
         };
-        f.debug_struct("Upgrade")
-            .field("carrier", &carrier)
+        let mut f = f.debug_struct("Upgrade");
+        f.field("carrier", &carrier)
             .field("protocol", &self.protocol)
-            .field("config", &self.config)
-            .finish()
+            .field("config", &self.config);
+        #[cfg(feature = "permessage-deflate")]
+        f.field("deflate", &self.deflate);
+        f.finish()
     }
 }
 

@@ -63,6 +63,7 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features ws --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,ws --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --features ws --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features permessage-deflate --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,permessage-deflate --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,query --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,incremental --locked -- -D warnings
