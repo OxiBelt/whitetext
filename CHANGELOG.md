@@ -17,7 +17,7 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `client::Client::post_form` submits a `Form`, `form_data::Reader` reads
   the fields of a `Body` as they arrive or a whole form within a limit, and
   `server::form_data` reads the form in a request or gives the response
-  that refuses it (415, 413, 408 or 400). `form_data::encode` encodes a form
+  that refuses it (415, 413 or 400). `form_data::encode` encodes a form
   with a random boundary. `ErrorKind::Form` reports a body that is not a
   valid form.
 - `whitetext`: `multipart` bodies with Tokio (feature `multipart`):

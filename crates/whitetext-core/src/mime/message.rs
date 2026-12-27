@@ -20,7 +20,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use super::{ContentId, HeadersError, parse_headers};
+use super::{ContentId, Entity, EntityError, HeadersError, parse_headers};
 use crate::field::ParamValue;
 use crate::header::{HeaderMap, HeaderName};
 use crate::media_type::MediaType;
@@ -68,12 +68,13 @@ pub struct Partial {
 
 impl Partial {
     /// Reads the parameters of `media`. Fails if it is not
-    /// `message/partial`, a parameter is missing or not a number, or the
-    /// fragment number is 0 or over the total.
+    /// `message/partial`, a parameter is missing, repeated or not a number,
+    /// or the fragment number is 0 or over the total.
     pub fn from_media_type(media: &MediaType) -> Result<Self, MessageError> {
         if media.essence() != "message/partial" {
             return Err(MessageError::WrongType);
         }
+        check_unique_params(media)?;
         let number = |name| {
             media
                 .param(name)
@@ -90,6 +91,17 @@ impl Partial {
             return Err(MessageError::InvalidParameter);
         }
         Ok(partial)
+    }
+}
+
+/// Recipients disagree on which of two parameters with one name counts.
+fn check_unique_params(media: &MediaType) -> Result<(), MessageError> {
+    let mut names: Vec<&str> = media.params().iter().map(|(name, _)| name).collect();
+    names.sort_unstable();
+    if names.windows(2).any(|pair| pair[0] == pair[1]) {
+        Err(MessageError::InvalidParameter)
+    } else {
+        Ok(())
     }
 }
 
@@ -113,16 +125,16 @@ fn parse_number<N: core::str::FromStr>(value: &ParamValue<'_>) -> Option<N> {
 /// dropped. It may be a fragment of a larger message itself.
 ///
 /// Fails if the fragments are not of the same message, one is missing or
-/// repeated, or they disagree on their number.
+/// repeated, or they disagree on their number, or if one has header fields
+/// that [`Entity::from_headers`] refuses, such as two `Content-Type`.
 pub fn reassemble(fragments: Vec<Message>, max_fields: usize) -> Result<Message, MessageError> {
     let mut parts = Vec::with_capacity(fragments.len());
     for fragment in fragments {
-        let media = fragment
-            .headers
-            .get(HeaderName::CONTENT_TYPE)
-            .and_then(|value| super::parse_content_type(value.as_bytes()).ok())
-            .ok_or(MessageError::WrongType)?;
-        parts.push((Partial::from_media_type(&media)?, fragment));
+        let default = MediaType::known(MediaType::TEXT_PLAIN);
+        let entity =
+            Entity::from_headers(&fragment.headers, &default).map_err(MessageError::Entity)?;
+        let partial = Partial::from_media_type(entity.declared_media_type())?;
+        parts.push((partial, fragment));
     }
     parts.sort_by_key(|(partial, _)| partial.number);
     let total = parts.last().and_then(|(last, _)| last.total);
@@ -191,7 +203,8 @@ impl ExternalBody {
     /// Reads an entity of type `media` with the decoded `content`: the
     /// header fields of the external content, at most `max_fields`, and
     /// what follows them. Fails if a mandatory parameter of an access type
-    /// that RFC 2046 defines or the `Content-ID` is missing.
+    /// that RFC 2046 defines or the `Content-ID` is missing, or a parameter
+    /// is repeated.
     pub fn parse(
         media: &MediaType,
         content: &[u8],
@@ -200,6 +213,7 @@ impl ExternalBody {
         if media.essence() != "message/external-body" {
             return Err(MessageError::WrongType);
         }
+        check_unique_params(media)?;
         let mut access_type = media
             .param("access-type")
             .and_then(ParamValue::to_str)
@@ -277,15 +291,18 @@ impl ExternalBody {
 }
 
 /// Why a `message` entity cannot be used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MessageError {
     /// The media type is another one.
     WrongType,
-    /// A mandatory parameter is missing, or a parameter is invalid.
+    /// A mandatory parameter is missing, or a parameter is invalid or
+    /// repeated.
     InvalidParameter,
     /// The header section of the message inside does not parse.
     Headers(HeadersError),
+    /// The header fields of a fragment contradict each other.
+    Entity(EntityError),
     /// The fragments do not make up one message.
     Incomplete,
     /// An external body has no valid `Content-ID`.
@@ -298,6 +315,7 @@ impl fmt::Display for MessageError {
             Self::WrongType => "not the expected message type",
             Self::InvalidParameter => "missing or invalid parameter of a message type",
             Self::Headers(error) => return error.fmt(f),
+            Self::Entity(error) => return error.fmt(f),
             Self::Incomplete => "fragments do not make up one message",
             Self::MissingContentId => "external body without a Content-ID",
         })
@@ -413,6 +431,8 @@ mod tests {
             "id=a; number=+1; total=1",
             "id=a; number=1; total=\"\"",
             "id=a; number=99999999999",
+            "id=a; number=1; total=1; number=2",
+            "id=a; ID=b; number=1; total=1",
         ] {
             assert_eq!(
                 reassemble(vec![partial(parameters)], 16),
@@ -424,6 +444,22 @@ mod tests {
             reassemble(vec![message("Content-Type: text/plain\r\n")], 16),
             Err(MessageError::WrongType)
         );
+        let field = "Content-Type: message/partial; id=a; number=1; total=1\r\n";
+        for (more, error) in [
+            (
+                "Content-Type: text/plain\r\n",
+                EntityError::Repeated(HeaderName::CONTENT_TYPE),
+            ),
+            (
+                "Content-Transfer-Encoding: base64\r\n",
+                EntityError::EncodedComposite,
+            ),
+        ] {
+            assert_eq!(
+                reassemble(vec![message(&format!("{field}{more}\r\n"))], 16),
+                Err(MessageError::Entity(error))
+            );
+        }
         assert_eq!(
             reassemble(vec![partial("id=a; number=1; total=1")], 16),
             Err(MessageError::Headers(HeadersError::InvalidLine))
@@ -455,6 +491,10 @@ mod tests {
         for (bad, error) in [
             ("message/rfc822", MessageError::WrongType),
             ("message/external-body", MessageError::InvalidParameter),
+            (
+                "message/external-body;access-type=x;access-type=ftp",
+                MessageError::InvalidParameter,
+            ),
             (
                 "message/external-body;access-type=ftp;name=a",
                 MessageError::InvalidParameter,

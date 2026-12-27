@@ -1,3 +1,4 @@
+use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
@@ -122,21 +123,35 @@ fn delimiters() {
         (b"--b--\r\n", &[]),
         // Data that looks like a delimiter without being one.
         (
-            b"--b\r\n\r\n--a\r\n-b\r\r\n\n--b\r\n--\r\n--b--",
-            &[b"--a\r\n-b\r\r\n\n--b\r\n--"],
+            b"--b\r\n\r\n--a\r\n-b\r\r\n\n--a\r--\n--\r\n--b--",
+            &[b"--a\r\n-b\r\r\n\n--a\r--\n--"],
         ),
         (b"--b\r\n\r\nx--b\r\n--b--", &[b"x--b"]),
         (
             b"--b\r\n\r\n\r\n\r\n--b\r\n\r\n\r\r\n--b--",
             &[b"\r\n", b"\r"],
         ),
-        // A bare LF ends no line.
-        (b"x\n--b\r\n--b\r\n\r\ny\r\n--b--", &[b"y"]),
+        // A bare CR or LF ends no line.
+        (b"x\n\r\n--b\r\n\r\ny\n\r\n--b--", &[b"y\n"]),
         // The epilogue is ignored, delimiters included.
         (b"--b\r\n\r\nx\r\n--b--\r\n--b\r\nbad", &[b"x"]),
     ] {
         let parts = parse("b", body).unwrap();
         assert_eq!(data(&parts), expected, "{}", body.escape_ascii());
+    }
+}
+
+#[test]
+fn white_space_after_delimiters() {
+    for (spaces, result) in [(1024, Ok(())), (1025, Err(Error::InvalidDelimiter))] {
+        let spaces = " ".repeat(spaces);
+        for body in [
+            format!("--b{spaces}\r\n\r\nx\r\n--b--"),
+            format!("--b\r\n\r\nx\r\n--b--{spaces}\r\n"),
+            format!("--b\r\n\r\nx\r\n--b--{spaces}"),
+        ] {
+            assert_eq!(parse("b", body.as_bytes()).map(|_| ()), result);
+        }
     }
 }
 
@@ -153,6 +168,15 @@ fn refuses_malformed_bodies() {
         (b"--b\r\n\r\nx", Error::Truncated),
         (b"--b\r\n\r\nx\r\n--b", Error::Truncated),
         (b"--b\r\n\r\nx\r\n--b\r\n", Error::Truncated),
+        // Some recipients take these for delimiters, others do not.
+        (b"\n--b\r\n\r\nx\r\n--b--", Error::InvalidDelimiter),
+        (b"x\n--b\r\n--b\r\n\r\ny\r\n--b--", Error::InvalidDelimiter),
+        (
+            b"--b\r\n\r\nx\n--b\r\n\r\ny\r\n--b--",
+            Error::InvalidDelimiter,
+        ),
+        (b"--b\r\n\r\nx\r--b--\r\n--b--", Error::InvalidDelimiter),
+        (b"--b\r\n\r\nx\r\n\r--b\r\n--b--", Error::InvalidDelimiter),
         // A line that starts with a delimiter and goes on.
         (b"--bc\r\n\r\nx\r\n--b--", Error::InvalidDelimiter),
         (
@@ -217,12 +241,13 @@ fn data_is_given_as_it_arrives() {
 
 #[test]
 fn limits() {
-    let body = b"12\r\n--b\r\nA: 1\r\nB: 2\r\n\r\nx\r\n--b\r\n\r\ny\r\n--b--";
+    let body = b"12\r\n--b\r\nA: 1\r\nB: 2\r\n\r\nx\r\n--b\r\n\r\ny\r\n--b--\r\nend";
     let exact = Limits {
         max_parts: 2,
         max_head_len: 12,
         max_fields: 2,
         max_preamble_len: 2,
+        max_epilogue_len: 3,
     };
     assert_eq!(parse_with("b", body, exact).1, Ok(()));
     for (limits, error) in [
@@ -253,6 +278,13 @@ fn limits() {
                 ..exact
             },
             Error::PreambleTooLong,
+        ),
+        (
+            Limits {
+                max_epilogue_len: 2,
+                ..exact
+            },
+            Error::EpilogueTooLong,
         ),
     ] {
         assert_eq!(parse_with("b", body, limits).1, Err(error));
@@ -351,6 +383,9 @@ fn boundaries() {
         "text/plain;boundary=a",
         "multipart/mixed;boundary=a;boundary=b",
         "multipart/mixed;boundary=a;Boundary=a",
+        "multipart/mixed;boundary*=UTF-8''a",
+        "multipart/mixed;boundary=a;boundary*=UTF-8''b",
+        "multipart/mixed;boundary*0=a;boundary=b",
         "multipart/mixed;boundary=\"\"",
         "multipart/mixed;boundary=\"a \"",
     ] {

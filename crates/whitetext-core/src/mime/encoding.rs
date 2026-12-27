@@ -84,9 +84,14 @@ impl TransferEncoding {
     /// types (`multipart`, `message`) must not be encoded, only the
     /// entities inside them (§6.4), and `message/partial` and
     /// `message/external-body` must be `7bit` (RFC 2046 §5.2.2, §5.2.3).
+    /// The `message/global` types may have any (RFC 6532 §3.7, RFC 6533).
     pub fn is_allowed_for(&self, media: &MediaType) -> bool {
         match media.essence() {
             "message/partial" | "message/external-body" => *self == Self::SevenBit,
+            "message/global"
+            | "message/global-headers"
+            | "message/global-delivery-status"
+            | "message/global-disposition-notification" => true,
             _ => self.is_identity() || !media.is_composite(),
         }
     }

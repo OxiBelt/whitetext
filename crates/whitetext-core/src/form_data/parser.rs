@@ -79,6 +79,8 @@ struct Mixed {
     parser: multipart::Parser,
     /// The decoder of the open file.
     file: Option<Decoder>,
+    /// Whether no file came yet.
+    empty: bool,
 }
 
 impl Parser {
@@ -154,6 +156,7 @@ impl Parser {
                             name: head.name_bytes().to_vec(),
                             parser: multipart::Parser::new(&boundary, self.limits.multipart),
                             file: None,
+                            empty: true,
                         }));
                         continue;
                     }
@@ -178,6 +181,9 @@ impl Parser {
                         }
                         State::Mixed(mixed) => {
                             mixed.parser.finish().map_err(Error::Multipart)?;
+                            if mixed.empty {
+                                return Err(Error::NoFiles);
+                            }
                         }
                         State::None => {}
                     }
@@ -194,6 +200,7 @@ impl Mixed {
             match event {
                 multipart::Event::Part(headers) => {
                     count_part(parts, limits)?;
+                    self.empty = false;
                     let head = FieldHead::of_nested_file(&self.name, &headers)?;
                     self.file = Some(head.transfer_encoding().decoder());
                     return Ok(Some(Event::Field(head)));
@@ -243,8 +250,13 @@ pub enum Error {
     InvalidBoundary,
     /// The body does not parse, or is over a limit.
     Multipart(multipart::Error),
-    /// A part has no valid `Content-Disposition` with a `name`.
+    /// A part has no valid `Content-Disposition` with a `name`, or one in a
+    /// `multipart/mixed` value has none with a `filename`.
     InvalidDisposition,
+    /// The `Content-Type` of a part does not parse.
+    InvalidMediaType,
+    /// A `multipart/mixed` value is empty.
+    NoFiles,
     /// The other header fields of a part contradict each other.
     Entity(EntityError),
     /// The content of a field does not decode.
@@ -260,6 +272,8 @@ impl fmt::Display for Error {
             Self::InvalidDisposition => {
                 f.write_str("form field without a valid Content-Disposition")
             }
+            Self::InvalidMediaType => f.write_str("invalid Content-Type of a form field"),
+            Self::NoFiles => f.write_str("multipart/mixed form field without files"),
             Self::Entity(error) => error.fmt(f),
             Self::Encoding(error) => error.fmt(f),
         }

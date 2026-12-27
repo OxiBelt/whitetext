@@ -53,6 +53,7 @@ pub(crate) fn limits(selector: u8) -> Limits {
         limits.max_head_len = usize::from(selector >> 2 & 0x07) * 8;
         limits.max_fields = usize::from(selector & 0x03);
         limits.max_preamble_len = usize::from(selector >> 5 & 0x03) * 4;
+        limits.max_epilogue_len = limits.max_preamble_len;
     }
     limits
 }
@@ -109,9 +110,18 @@ fn model(body: &[u8], boundary: &Boundary, limits: Limits) -> Option<Vec<Part>> 
         let found = text[from..].windows(needle.len()).position(|w| w == needle);
         found.map(|at| from + at)
     };
+    // Whether `--` and the boundary follow a line break that is no CRLF.
+    let bare = |from: usize, to: usize| {
+        let dashes = &delimiter[2..];
+        (from.max(1)..to).any(|at| {
+            text[at..].starts_with(dashes)
+                && matches!(text[at - 1], b'\r' | b'\n')
+                && (at < 2 || &text[at - 2..at] != b"\r\n")
+        })
+    };
     let mut parts = Vec::new();
     let mut at = find(&delimiter, 0)?;
-    if at > limits.max_preamble_len + 2 {
+    if at > limits.max_preamble_len + 2 || bare(0, at) {
         return None;
     }
     loop {
@@ -120,9 +130,12 @@ fn model(body: &[u8], boundary: &Boundary, limits: Limits) -> Option<Vec<Part>> 
         if closing {
             at += 2;
         }
-        while matches!(text.get(at), Some(b' ' | b'\t')) {
-            at += 1;
+        let padding = text[at..].iter().take_while(|b| matches!(b, b' ' | b'\t'));
+        let padding = padding.count();
+        if padding > 1024 {
+            return None;
         }
+        at += padding;
         if closing && at == text.len() {
             return Some(parts);
         }
@@ -130,7 +143,8 @@ fn model(body: &[u8], boundary: &Boundary, limits: Limits) -> Option<Vec<Part>> 
             return None;
         }
         if closing {
-            return Some(parts);
+            let epilogue = text.len() - at - 2;
+            return (epilogue <= limits.max_epilogue_len).then_some(parts);
         }
         // The header section ends with an empty line, and may be empty.
         let end = find(b"\r\n\r\n", at)?;
@@ -144,6 +158,9 @@ fn model(body: &[u8], boundary: &Boundary, limits: Limits) -> Option<Vec<Part>> 
         let headers = parse_headers(&text[at + 2..end + 2], limits.max_fields).ok()?;
         // The empty line can be the start of the next delimiter.
         let next = next?;
+        if bare(end, next) {
+            return None;
+        }
         let data = text.get(end + 4..next).unwrap_or_default();
         parts.push((headers, data.to_vec()));
         at = next;

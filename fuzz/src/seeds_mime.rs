@@ -95,6 +95,9 @@ pub(crate) fn multipart_body() -> Vec<Vec<u8>> {
             b"--b\r\nA: 1\r\nB: 2\r\n\r\ndata\r\n--b\r\n\r\n\r\n--b--",
         ),
         with(&[0, 0, 0, 0, 0, 0], b"--bc\r\n\r\n\r\n--b--"),
+        // Line breaks that only some recipients take for one.
+        with(&[0, 0, 1, 1, 1, 1], b"x\n--b\r\n--b\r\n\r\n\r\n--b--"),
+        with(&[0, 0, 1, 1, 1, 1], b"--b\r\n\r\nx\r--b\r\n--b--\r\nend"),
         with(&[0, 0, 0, 0, 0, 0], b"--b--"),
     ]
 }

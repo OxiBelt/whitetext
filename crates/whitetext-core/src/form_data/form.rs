@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 
 use super::{CHARSET_FIELD, Error, Event, FieldHead, Limits, Parser, decode_text};
 use crate::media_type::MediaType;
+use crate::mime::TransferEncoding;
 use crate::multipart::{Boundary, Writer};
 
 /// A field of a [`Form`].
@@ -20,7 +21,8 @@ pub struct Field {
 impl Field {
     /// The value as text: in the `charset` of its `Content-Type`, or else
     /// in UTF-8. `None` if it is not text in it, or if [`decode_text`] does
-    /// not know the charset.
+    /// not know the charset, or if the content is still in a transfer
+    /// encoding that is not known.
     ///
     /// [`Form::text_of`] uses the default charset of the form.
     pub fn to_text(&self) -> Option<Cow<'_, str>> {
@@ -29,6 +31,9 @@ impl Field {
 
     /// The value as text in `charset`, unless its `Content-Type` has one.
     pub fn to_text_or(&self, charset: &str) -> Option<Cow<'_, str>> {
+        if let TransferEncoding::Unknown(_) = self.head.transfer_encoding() {
+            return None;
+        }
         let media_type = self.head.declared_media_type();
         let charset = match media_type.and_then(|media| media.param("charset")) {
             Some(charset) => charset.to_str()?,
@@ -109,17 +114,21 @@ impl Form {
     }
 
     /// Whether the content of a field holds `boundary`, so that
-    /// [`encode`](Self::encode) needs another.
+    /// [`encode`](Self::encode) takes another.
     pub fn contains(&self, boundary: &Boundary) -> bool {
         self.fields
             .iter()
             .any(|field| boundary.occurs_in(&field.data))
     }
 
-    /// The body, with a `boundary` that the form does not
-    /// [contain](Self::contains). Its `Content-Type` is
-    /// [`Boundary::multipart_type`] of `form-data`.
-    pub fn encode(&self, boundary: &Boundary) -> Vec<u8> {
+    /// The body with `boundary`, whose `Content-Type` is
+    /// [`Boundary::multipart_type`] of `form-data`. `None` if the form
+    /// [contains](Self::contains) the boundary: the content of a field could
+    /// then pass for fields of its own.
+    pub fn encode(&self, boundary: &Boundary) -> Option<Vec<u8>> {
+        if self.contains(boundary) {
+            return None;
+        }
         let data: usize = self.fields.iter().map(|field| field.data.len() + 256).sum();
         let mut body = Vec::with_capacity(data);
         let mut writer = Writer::new(boundary.clone());
@@ -128,7 +137,7 @@ impl Form {
             body.extend_from_slice(&field.data);
         }
         writer.finish(&mut body);
-        body
+        Some(body)
     }
 
     /// Parses a whole body with the `Content-Type` `media_type`. Its size is

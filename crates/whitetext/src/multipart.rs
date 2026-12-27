@@ -107,9 +107,14 @@ pub(crate) struct Pump<P> {
     body: Body,
     parser: P,
     done: bool,
-    /// How many bytes of the body may still be read.
+    /// Whether the body failed, which it reports only once.
+    failed: bool,
+    /// How many bytes of the body were read.
     #[cfg(feature = "form-data")]
-    left: usize,
+    read: usize,
+    /// How many bytes of the body may be read in all.
+    #[cfg(feature = "form-data")]
+    limit: usize,
 }
 
 impl<P: Parse> Pump<P> {
@@ -118,36 +123,47 @@ impl<P: Parse> Pump<P> {
             body,
             parser,
             done: false,
+            failed: false,
             #[cfg(feature = "form-data")]
-            left: usize::MAX,
+            read: 0,
+            #[cfg(feature = "form-data")]
+            limit: usize::MAX,
         }
     }
 
-    /// Fails with [`ErrorKind::BodyTooLarge`] once more than `limit` bytes
-    /// of the body are read, and now if it is known to be longer.
+    /// Fails with [`ErrorKind::BodyTooLarge`] once the body has more than
+    /// `limit` bytes, with those that were read already, and now if it is
+    /// known to be longer.
     #[cfg(feature = "form-data")]
     pub(crate) fn limit(&mut self, limit: usize) -> Result<(), BodyError> {
-        if self.body.length().is_some_and(|len| len > limit as u64) {
+        if self.read > limit || self.body.length().is_some_and(|len| len > limit as u64) {
             return Err(ErrorKind::BodyTooLarge.into());
         }
-        self.left = limit;
+        self.limit = limit;
         Ok(())
     }
 
     /// The next event, or `None` at the end of the body. Cancel safe: a
-    /// piece of the body goes to the parser as soon as it is received.
+    /// piece of the body goes to the parser as soon as it is received. After
+    /// an error, every call fails.
     pub(crate) async fn event(&mut self) -> Result<Option<P::Event>, BodyError> {
+        if self.failed {
+            return Err(ErrorKind::BodyIncomplete.into());
+        }
         while !self.done {
             if let Some(event) = self.parser.next()? {
                 return Ok(Some(event));
             }
             match self.body.data().await {
                 Some(data) => {
-                    let data = data?;
+                    let data = data.inspect_err(|_| self.failed = true)?;
                     #[cfg(feature = "form-data")]
                     {
-                        let left = self.left.checked_sub(data.len());
-                        self.left = left.ok_or(ErrorKind::BodyTooLarge)?;
+                        self.read = self.read.saturating_add(data.len());
+                        if self.read > self.limit {
+                            self.failed = true;
+                            return Err(ErrorKind::BodyTooLarge.into());
+                        }
                     }
                     self.parser.push(&data);
                 }
@@ -204,6 +220,7 @@ impl Reader {
     /// last one. What was not read of the part before is skipped.
     ///
     /// `None` means that the body was read to its end and was complete.
+    /// After an error, every call fails.
     pub async fn next_part(&mut self) -> Result<Option<Part<'_>>, BodyError> {
         while let Some(event) = self.pump.event().await? {
             if let Event::Part(headers) = event {
@@ -284,6 +301,7 @@ pub fn channel(boundary: Boundary, capacity: usize) -> (PartSender, Body) {
         writer: Writer::new(boundary),
         sender,
         open: false,
+        sending: false,
     };
     (sender, body)
 }
@@ -292,39 +310,69 @@ pub fn channel(boundary: Boundary, capacity: usize) -> (PartSender, Body) {
 ///
 /// Call [`finish`](Self::finish) after the last part: a body whose sender is
 /// dropped before ends with [`ErrorKind::BodyIncomplete`].
+///
+/// The methods are not cancel safe: when the future of one is dropped before it
+/// completed, polled or not, what it was to send may be missing, so every call
+/// after it fails with [`ErrorKind::BodyIncomplete`] and the body does not end
+/// as a complete one.
 #[derive(Debug)]
 pub struct PartSender {
     writer: Writer,
     sender: BodySender,
     /// Whether a part was started.
     open: bool,
+    /// Whether a piece is being sent, or was not.
+    sending: bool,
 }
 
 impl PartSender {
     /// Ends the part before, if any, and starts one with `headers`. Fails
     /// with [`ErrorKind::BodyIncomplete`] when the body was dropped.
-    pub async fn part(&mut self, headers: &HeaderMap) -> Result<(), BodyError> {
+    pub fn part<'a>(
+        &'a mut self,
+        headers: &HeaderMap,
+    ) -> impl Future<Output = Result<(), BodyError>> + use<'a> {
         let mut head = Vec::new();
         self.writer.part(headers, &mut head);
         self.open = true;
-        self.sender.send_data(head).await
+        self.send(head)
+    }
+
+    /// Sends a piece, and none after one that was not sent, even if its
+    /// future was dropped before it was polled.
+    fn send(&mut self, data: Vec<u8>) -> impl Future<Output = Result<(), BodyError>> {
+        let broken = std::mem::replace(&mut self.sending, true);
+        async move {
+            if broken {
+                return Err(ErrorKind::BodyIncomplete.into());
+            }
+            self.sender.send_data(data).await?;
+            self.sending = false;
+            Ok(())
+        }
     }
 
     /// Sends data of the current part. Fails with
     /// [`ErrorKind::BodyIncomplete`] when the body was dropped, and, sending
     /// nothing, before the first part.
-    pub async fn send_data(&mut self, data: impl Into<Vec<u8>>) -> Result<(), BodyError> {
-        if !self.open {
-            return Err(ErrorKind::BodyIncomplete.into());
+    pub fn send_data(
+        &mut self,
+        data: impl Into<Vec<u8>>,
+    ) -> impl Future<Output = Result<(), BodyError>> {
+        let sending = self.open.then(|| self.send(data.into()));
+        async move {
+            match sending {
+                Some(sending) => sending.await,
+                None => Err(ErrorKind::BodyIncomplete.into()),
+            }
         }
-        self.sender.send_data(data).await
     }
 
     /// Ends the last part and the body.
     pub async fn finish(mut self) -> Result<(), BodyError> {
         let mut end = Vec::new();
-        self.writer.finish(&mut end);
-        self.sender.send_data(end).await?;
+        self.writer.clone().finish(&mut end);
+        self.send(end).await?;
         self.sender.finish();
         Ok(())
     }

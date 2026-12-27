@@ -43,15 +43,17 @@ impl Boundary {
     }
 
     /// The boundary of a body whose `Content-Type` is `media`: a
-    /// `multipart` type with one valid `boundary` parameter.
+    /// `multipart` type with one valid `boundary` parameter. The extended
+    /// forms of RFC 2231 (`boundary*`, `boundary*0`) are refused: only some
+    /// recipients read them, and would find other parts.
     #[cfg(feature = "multipart")]
     pub fn from_media_type(media: &crate::media_type::MediaType) -> Result<Self, InvalidField> {
         let mut boundaries = media
             .params()
             .iter()
-            .filter(|(name, _)| *name == "boundary");
+            .filter(|(name, _)| *name == "boundary" || name.starts_with("boundary*"));
         match (boundaries.next(), boundaries.next()) {
-            (Some((_, boundary)), None) if media.type_() == "multipart" => {
+            (Some(("boundary", boundary)), None) if media.type_() == "multipart" => {
                 Self::new(boundary.to_str().ok_or(InvalidField)?)
             }
             _ => Err(InvalidField),

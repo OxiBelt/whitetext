@@ -66,11 +66,11 @@ use crate::multipart::{self, Parse, Pump, append_limited};
 pub fn encode(form: &Form) -> io::Result<(HeaderValue, Vec<u8>)> {
     loop {
         let boundary = multipart::random_boundary()?;
-        if !form.contains(&boundary) {
+        if let Some(content) = form.encode(&boundary) {
             let content_type = boundary
                 .multipart_type("form-data")
                 .map_err(io::Error::other)?;
-            return Ok((content_type, form.encode(&boundary)));
+            return Ok((content_type, content));
         }
     }
 }
@@ -124,6 +124,7 @@ impl Reader {
     /// last one. What was not read of the field before is skipped.
     ///
     /// `None` means that the body was read to its end and was complete.
+    /// After an error, every call fails.
     pub async fn next_field(&mut self) -> Result<Option<FieldReader<'_>>, BodyError> {
         while let Some(event) = self.pump.event().await? {
             if let Event::Field(head) = event {
@@ -135,9 +136,9 @@ impl Reader {
     }
 
     /// Reads the fields that are left into memory. Fails with
-    /// [`ErrorKind::BodyTooLarge`] if that takes more than `limit` bytes of
-    /// the body, names and delimiters included, and at once if the body is
-    /// known to be longer.
+    /// [`ErrorKind::BodyTooLarge`] if the whole body has more than `limit`
+    /// bytes, names, delimiters and what was read before included, and at
+    /// once if it is known to be longer.
     pub async fn collect_limited(mut self, limit: usize) -> Result<Form, BodyError> {
         self.pump.limit(limit)?;
         let mut form = Form::new();

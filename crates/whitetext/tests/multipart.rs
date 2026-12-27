@@ -158,6 +158,50 @@ async fn failures_are_reported() {
     assert!(matches!(error.kind(), ErrorKind::BodyIncomplete));
 }
 
+/// A body that fails after its closing delimiter is not complete, however
+/// often the reader is asked.
+#[tokio::test]
+async fn failures_stay() {
+    for content in ["--b\r\n\r\nx\r\n--b--", "--b\r\n\r\nx"] {
+        let (mut sender, body) = Body::channel(4);
+        sender.send_data(content).await.unwrap();
+        drop(sender);
+        let headers = fields(HeaderName::CONTENT_TYPE, TYPE);
+        let mut reader = Reader::new(&headers, body, Limits::default()).unwrap();
+        assert!(reader.next_part().await.unwrap().is_some());
+        for _ in 0..3 {
+            let error = reader.next_part().await.unwrap_err();
+            assert!(matches!(error.kind(), ErrorKind::BodyIncomplete));
+        }
+    }
+}
+
+/// A piece that was not sent leaves the body incomplete.
+#[tokio::test]
+async fn a_cancelled_send_breaks_the_body() {
+    let boundary = multipart::random_boundary().unwrap();
+    let message = mixed(&boundary);
+    let (mut sender, body) = multipart::channel(boundary, 1);
+    sender.part(&HeaderMap::new()).await.unwrap();
+    let waiting = std::time::Duration::from_millis(5);
+    let headers = HeaderMap::new();
+    let second = tokio::time::timeout(waiting, sender.part(&headers));
+    assert!(second.await.is_err());
+    let mut reader = Reader::new(&message, body, Limits::default()).unwrap();
+    let part = reader.next_part().await.unwrap().unwrap();
+    let error = sender.send_data("for the second part").await.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::BodyIncomplete));
+    assert!(sender.finish().await.is_err());
+    let error = part.collect_limited(100).await.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::BodyIncomplete));
+
+    // The same for a future that was never polled.
+    let (mut sender, _body) = multipart::channel(multipart::random_boundary().unwrap(), 4);
+    sender.part(&headers).await.unwrap();
+    drop(sender.part(&headers));
+    assert!(sender.send_data("x").await.is_err());
+}
+
 #[tokio::test]
 async fn dropped_futures_lose_nothing() {
     let (mut sender, body) = Body::channel(8);
