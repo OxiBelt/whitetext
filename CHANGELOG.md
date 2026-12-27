@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: `json::Value::parse_with` and `json::ParseOptions`:
+  JSON texts that RFC 8259 allows and the I-JSON rules of `Value::parse`
+  (RFC 7493) refuse can be read, each rule by its own option
+  (noncharacters, unpaired surrogates as U+FFFD, repeated member names by
+  `DuplicateNames`) or all with `ParseOptions::rfc8259`, and the nesting
+  limit can be lowered. `json::Number` parses from a string, and
+  `json::MEDIA_TYPE` is `application/json`.
 - Docker end-to-end tests: form and `multipart` scenarios
   (`tests/e2e/forms.py`) for `http1` and `h2c`: curl's forms to
   `whitetext-e2e form-server`, and `form-client` with forms to it and to

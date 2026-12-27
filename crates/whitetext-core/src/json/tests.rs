@@ -237,3 +237,141 @@ fn many_members_parse_in_n_log_n_time() {
         Some(49_999)
     );
 }
+
+fn parse_with(s: &str, options: ParseOptions) -> Result<String, &'static str> {
+    Value::parse_with(s.as_bytes(), options)
+        .map(|v| v.to_json())
+        .map_err(|e| e.reason())
+}
+
+/// The two examples of RFC 8259 §13, and its three texts of a single value.
+#[test]
+fn rfc_8259_examples() {
+    let image = parse(
+        r#"{
+        "Image": {
+            "Width":  800,
+            "Height": 600,
+            "Title":  "View from 15th Floor",
+            "Thumbnail": {
+                "Url":    "http://www.example.com/image/481989943",
+                "Height": 125,
+                "Width":  100
+            },
+            "Animated" : false,
+            "IDs": [116, 943, 234, 38793]
+          }
+      }"#,
+    );
+    let image = image.as_object().unwrap().get("Image").unwrap();
+    let image = image.as_object().unwrap();
+    assert_eq!(image.get("Width").and_then(Value::as_u64), Some(800));
+    let ids = image.get("IDs").and_then(Value::as_array).unwrap();
+    assert_eq!(ids[3].as_u64(), Some(38793));
+
+    let places = parse(
+        r#"[
+        {
+           "precision": "zip",
+           "Latitude":  37.7668,
+           "Longitude": -122.3959,
+           "Address":   "",
+           "City":      "SAN FRANCISCO",
+           "State":     "CA",
+           "Zip":       "94107",
+           "Country":   "US"
+        },
+        {
+           "precision": "zip",
+           "Latitude":  37.371991,
+           "Longitude": -122.026020,
+           "Address":   "",
+           "City":      "SUNNYVALE",
+           "State":     "CA",
+           "Zip":       "94085",
+           "Country":   "US"
+        }
+      ]"#,
+    );
+    let second = places.as_array().unwrap()[1].as_object().unwrap();
+    let longitude = second.get("Longitude").unwrap();
+    assert_eq!(longitude.as_f64(), Some(-122.02602));
+    assert_eq!(longitude.to_json(), "-122.026020");
+
+    for text in ["\"Hello world!\"", "42", "true"] {
+        assert_eq!(parse(text).to_json(), text);
+    }
+}
+
+#[test]
+fn options_open_the_i_json_rules_one_by_one() {
+    let strict = ParseOptions::new();
+    assert_eq!(strict, ParseOptions::default());
+    let duplicates = r#"{"a":1,"b":2,"a":3}"#;
+    for (policy, want) in [
+        (DuplicateNames::Reject, Err("duplicate member name")),
+        (DuplicateNames::KeepFirst, Ok(r#"{"a":1,"b":2}"#)),
+        (DuplicateNames::KeepLast, Ok(r#"{"a":3,"b":2}"#)),
+    ] {
+        let got = parse_with(duplicates, strict.duplicate_names(policy));
+        assert_eq!(got.as_deref().map_err(|e| *e), want);
+    }
+
+    let open = strict.allow_noncharacters(true);
+    for text in ["\"\u{ffff}\"", r#""\uffff""#, r#""\udbff\udfff""#] {
+        assert_eq!(parse_with(text, strict), Err("noncharacter in string"));
+        assert!(parse_with(text, open).is_ok(), "{text}");
+    }
+    assert_eq!(parse_with(r#""\ud800""#, open), Err("unpaired surrogate"));
+
+    let replace = strict.replace_unpaired_surrogates(true);
+    for (text, want) in [
+        (r#""\ud800""#, "\u{fffd}"),
+        (r#""\udc00\ud800""#, "\u{fffd}\u{fffd}"),
+        (r#""\ud800\u0041""#, "\u{fffd}A"),
+        (r#""\ud800\ud83d\ude00""#, "\u{fffd}\u{1F600}"),
+        (r#""\ud800\n""#, "\u{fffd}\\n"),
+        (r#""\ud83d\ude00\ude00""#, "\u{1F600}\u{fffd}"),
+    ] {
+        assert_eq!(parse_with(text, strict), Err("unpaired surrogate"));
+        assert_eq!(
+            parse_with(text, replace),
+            Ok(alloc::format!("\"{want}\"")),
+            "{text}"
+        );
+    }
+    // Replacing does not excuse a malformed escape.
+    for text in [r#""\ud800\u+c00""#, r#""\ud800\u12""#, r#""\ud800\"#] {
+        assert!(parse_with(text, ParseOptions::rfc8259()).is_err(), "{text}");
+    }
+    // Names that become equal are duplicates.
+    let names = r#"{"\ud800":1,"\udc00":2}"#;
+    assert_eq!(parse_with(names, replace), Err("duplicate member name"));
+    assert_eq!(
+        parse_with(names, ParseOptions::rfc8259()),
+        Ok(String::from("{\"\u{fffd}\":2}"))
+    );
+}
+
+#[test]
+fn options_limit_nesting() {
+    let two = ParseOptions::rfc8259().max_depth(2);
+    assert!(parse_with("[{}]", two).is_ok());
+    assert_eq!(parse_with("[{\"a\":[]}]", two), Err("nested too deeply"));
+    let scalars = ParseOptions::new().max_depth(0);
+    assert!(parse_with("1", scalars).is_ok());
+    assert!(parse_with("[]", scalars).is_err());
+    // The limit cannot be raised.
+    let deep = "[".repeat(MAX_DEPTH + 1) + &"]".repeat(MAX_DEPTH + 1);
+    let raised = ParseOptions::rfc8259().max_depth(usize::MAX);
+    assert_eq!(parse_with(&deep, raised), Err("nested too deeply"));
+}
+
+#[test]
+fn numbers_from_text() {
+    let n: Number = "-12.50e+3".parse().unwrap();
+    assert_eq!((n.as_str(), n.as_f64()), ("-12.50e+3", -12500.0));
+    for bad in ["", " 1", "1 ", "01", "+1", "1.", "NaN", "\"1\"", "1,2"] {
+        assert!(bad.parse::<Number>().is_err(), "{bad:?}");
+    }
+}

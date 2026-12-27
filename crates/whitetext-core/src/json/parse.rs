@@ -1,10 +1,11 @@
-//! The JSON parser (RFC 8259 §2-§8, with the rules of RFC 7493 §2).
+//! The JSON parser (RFC 8259 §2-§8, by default with the rules of RFC 7493
+//! §2).
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use super::{MAX_DEPTH, Number, Object, Value};
+use super::{DuplicateNames, Number, Object, ParseOptions, Value};
 
 /// JSON text that does not parse, with the byte offset where parsing
 /// stopped.
@@ -34,7 +35,7 @@ impl fmt::Display for ParseError {
 
 impl core::error::Error for ParseError {}
 
-pub(super) fn parse(input: &[u8]) -> Result<Value, ParseError> {
+pub(super) fn parse(input: &[u8], options: ParseOptions) -> Result<Value, ParseError> {
     let bom = if input.starts_with(b"\xEF\xBB\xBF") {
         3
     } else {
@@ -44,11 +45,7 @@ pub(super) fn parse(input: &[u8]) -> Result<Value, ParseError> {
         offset: bom + e.valid_up_to(),
         reason: "not UTF-8",
     })?;
-    let mut p = Parser {
-        text,
-        bytes: text.as_bytes(),
-        pos: 0,
-    };
+    let mut p = Parser::new(text, options);
     p.skip_ws();
     let value = p.value(0).map_err(|e| ParseError {
         offset: bom + e.offset,
@@ -64,13 +61,33 @@ pub(super) fn parse(input: &[u8]) -> Result<Value, ParseError> {
     Ok(value)
 }
 
+/// A number and nothing else, for `Number::from_str`.
+pub(super) fn number(text: &str) -> Result<Number, ParseError> {
+    let mut p = Parser::new(text, ParseOptions::new());
+    let number = p.number()?;
+    if p.pos != p.bytes.len() {
+        return Err(p.error("trailing characters"));
+    }
+    Ok(number)
+}
+
 struct Parser<'a> {
     text: &'a str,
     bytes: &'a [u8],
     pos: usize,
+    options: ParseOptions,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
+    fn new(text: &'a str, options: ParseOptions) -> Self {
+        Self {
+            text,
+            bytes: text.as_bytes(),
+            pos: 0,
+            options,
+        }
+    }
+
     fn error(&self, reason: &'static str) -> ParseError {
         ParseError {
             offset: self.pos,
@@ -121,7 +138,7 @@ impl Parser<'_> {
     }
 
     fn object(&mut self, depth: usize) -> Result<Value, ParseError> {
-        if depth > MAX_DEPTH {
+        if depth > self.options.max_depth {
             return Err(self.error("nested too deeply"));
         }
         self.pos += 1;
@@ -142,11 +159,21 @@ impl Parser<'_> {
             self.expect(b':', "expected ':'")?;
             self.skip_ws();
             let value = self.value(depth)?;
-            if !object.try_push(name, value) {
-                return Err(ParseError {
-                    offset: at,
-                    reason: "duplicate member name",
-                });
+            match self.options.duplicate_names {
+                DuplicateNames::Reject => {
+                    if !object.try_push(name, value) {
+                        return Err(ParseError {
+                            offset: at,
+                            reason: "duplicate member name",
+                        });
+                    }
+                }
+                DuplicateNames::KeepFirst => {
+                    object.try_push(name, value);
+                }
+                DuplicateNames::KeepLast => {
+                    object.insert(name, value);
+                }
             }
             self.skip_ws();
             match self.peek() {
@@ -161,7 +188,7 @@ impl Parser<'_> {
     }
 
     fn array(&mut self, depth: usize) -> Result<Value, ParseError> {
-        if depth > MAX_DEPTH {
+        if depth > self.options.max_depth {
             return Err(self.error("nested too deeply"));
         }
         self.pos += 1;
@@ -237,9 +264,11 @@ impl Parser<'_> {
             }
             // Stops only at ASCII bytes, so the slice is on char boundaries.
             let run = &self.text[start..self.pos];
-            if let Some(at) = run.char_indices().find(|&(_, c)| is_noncharacter(c)) {
+            if !self.options.noncharacters
+                && let Some((at, _)) = run.char_indices().find(|&(_, c)| is_noncharacter(c))
+            {
                 return Err(ParseError {
-                    offset: start + at.0,
+                    offset: start + at,
                     reason: "noncharacter in string",
                 });
             }
@@ -279,41 +308,38 @@ impl Parser<'_> {
         Ok(c)
     }
 
-    /// `\uXXXX`, or a surrogate pair `\uD8XX\uDCXX` (§7); unpaired
-    /// surrogates are refused (RFC 7493 §2.1).
+    /// `\uXXXX`, or a surrogate pair `\uD8XX\uDCXX` (§7). An unpaired
+    /// surrogate is refused (RFC 7493 §2.1) or, if the options say so, read
+    /// as U+FFFD, leaving an escape after it to be read on its own.
     fn unicode_escape(&mut self) -> Result<char, ParseError> {
         let at = self.pos;
-        let high = self.hex4()?;
-        let code = if (0xD800..0xDC00).contains(&high) {
-            if !self.bytes[self.pos..].starts_with(b"\\u") {
-                return Err(ParseError {
-                    offset: at,
-                    reason: "unpaired surrogate",
-                });
-            }
-            self.pos += 2;
-            let low = self.hex4()?;
-            if !(0xDC00..0xE000).contains(&low) {
-                return Err(ParseError {
-                    offset: at,
-                    reason: "unpaired surrogate",
-                });
-            }
-            0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
-        } else {
-            high
+        let first = self.hex4()?;
+        let c = match char::from_u32(first) {
+            Some(c) => Some(c),
+            None => self.low_surrogate().and_then(|low| {
+                let high = first.checked_sub(0xD800).filter(|high| *high < 0x400)?;
+                self.pos += 6;
+                char::from_u32(0x10000 + (high << 10) + low)
+            }),
         };
-        match char::from_u32(code) {
-            Some(c) if is_noncharacter(c) => Err(ParseError {
-                offset: at,
-                reason: "noncharacter in string",
-            }),
-            Some(c) => Ok(c),
-            None => Err(ParseError {
-                offset: at,
-                reason: "unpaired surrogate",
-            }),
-        }
+        let reason = match c {
+            Some(c) if self.options.noncharacters || !is_noncharacter(c) => return Ok(c),
+            Some(_) => "noncharacter in string",
+            None if self.options.replace_surrogates => return Ok(char::REPLACEMENT_CHARACTER),
+            None => "unpaired surrogate",
+        };
+        Err(ParseError { offset: at, reason })
+    }
+
+    /// The low ten bits of the low surrogate whose escape is next, if one
+    /// is, without consuming it.
+    fn low_surrogate(&self) -> Option<u32> {
+        let digits = self.bytes[self.pos..].strip_prefix(b"\\u")?.get(..4)?;
+        let digits = core::str::from_utf8(digits).ok()?;
+        // `from_str_radix` takes a sign, but `+` leaves three digits, which
+        // are below the surrogates.
+        let low = u32::from_str_radix(digits, 16).ok()?;
+        low.checked_sub(0xDC00).filter(|low| *low < 0x400)
     }
 
     fn hex4(&mut self) -> Result<u32, ParseError> {

@@ -109,7 +109,6 @@ use in `whitetext` where one is needed:
 | IRIs and origins | RFC 3987 (`iri`), RFC 6454 (`origin`), on the RFC 3986 parser; no IDNA | Done |
 | Client Hints | RFC 8942 (`client-hints`): `Accept-CH`; the client's opt-in store waits for TLS, since only secure transports may opt in | Done |
 | Deprecation and sunset | RFC 9745 (`deprecation`), RFC 8594 (`sunset`) | Done |
-| JSON | RFC 8259 (`json`), the base of the next row | Done |
 | Problem details | RFC 9457 (`problem-details`), JSON format | Done |
 | Link sets | RFC 9264 (`linkset`) | Done |
 | API catalogs | RFC 9727 (`api-catalog`); serving the well-known URI waits for TLS | Done |
@@ -234,6 +233,18 @@ obsoletes RFC 6265, RFC 2965 and RFC 2109
 | Cookie store | RFC 6265bis: the storage and retrieval models, `cookie::Jar` (sans-I/O) | Sans-I/O done |
 | Cookies in the client | RFC 6265bis: `client::CookieJar` and `Builder::cookie_jar` store and send cookies over HTTP/1.1, `h2c` and WebSocket handshakes; servers use the sans-I/O `SetCookie` and `request_cookies` | Done |
 | Legacy cookies | RFC 2965 (`Set-Cookie2`, `Cookie2`) and RFC 2109 are obsolete: not supported | Done |
+
+## Data formats
+
+Structured data as message content
+([Data formats](Architecture.md#data-formats)):
+
+| Step | Scope | Status |
+|---|---|---|
+| JSON | RFC 8259 (`json`), strict with the I-JSON rules of RFC 7493 or, by option, the whole grammar; also the base of problem details and link sets | Done |
+| CBOR | RFC 8949, which obsoletes RFC 7049 | Planned |
+| JSON and CBOR content | Requests and responses of the client and server with JSON and CBOR content | Planned |
+| Fuzzing and end-to-end tests | Fuzz targets and Docker scenarios for both formats | Planned |
 
 ## MIME and multipart
 
