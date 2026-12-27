@@ -7,17 +7,19 @@ The suites' servers (`peer/nginx-compression.conf`, `peer/httpd.conf`)
 and `whitetext-e2e compression-server`
 (`crates/whitetext-e2e/src/compression.rs`) serve two versions of a text
 (`peer/compression/`), `/compression/v1` and `/compression/v2`, in the
-codings that they have, and the second as `dcz` to requests that offer
-the first as their dictionary. The whitetext server also echoes the
+codings that they have, and the second as `dcb` or `dcz` to requests that
+offer the first as their dictionary. The whitetext server also echoes the
 content of a `POST` to `/compression/echo`, whatever its coding.
 
 - `codings`: curl asks for each coding of the server and decodes it.
-- `dictionary`: curl, which has no `dcz`, sends the fields of an offer and
-  gets the content of `v2.dcz.base64` as it is, and `v2` for another
+- `dictionary`: curl, which has neither `dcb` nor `dcz`, sends the fields of
+  an offer and gets the content of `v2.<coding>.base64` from the suites'
+  servers, and from whitetext content of its own encoders, of which Python
+  decodes `dcz` if it has `compression.zstd` (3.14); and `v2` for another
   dictionary.
 - `encoded requests`: curl posts content that Python's zlib encoded.
 - `whitetext -> ...`: `whitetext-e2e compression-client` does all that, and
-  decodes `dcz`.
+  decodes `dcb` and `dcz`, those of the whitetext server too.
 
 `e2e.py run` calls `run()` after the cookie scenarios.
 """
@@ -27,6 +29,7 @@ from __future__ import annotations
 import base64
 import gzip
 import hashlib
+import importlib
 import json
 import subprocess
 import time
@@ -47,10 +50,18 @@ MATCH = 'match="/compression/v*"'
 TEXTS = Path(__file__).resolve().parent / "peer" / "compression"
 FIRST_TEXT = (TEXTS / "v1.txt").read_bytes()
 SECOND_TEXT = (TEXTS / "v2.txt").read_bytes()
-DCZ = base64.b64decode((TEXTS / "v2.dcz.base64").read_bytes())
-# The magic number of `dcz` (RFC 9842 §5).
-DCZ_MAGIC = bytes.fromhex("5e2a4d1820000000")
 HASH = hashlib.sha256(FIRST_TEXT).digest()
+# The headers of the codings (RFC 9842 §4, §5).
+HEADERS = {
+    "dcb": b"\xffDCB" + HASH,
+    "dcz": bytes.fromhex("5e2a4d1820000000") + HASH,
+}
+# The second text with the first as its dictionary, of the reference
+# implementations.
+DELTAS = {
+    coding: base64.b64decode((TEXTS / f"v2.{coding}.base64").read_bytes())
+    for coding in HEADERS
+}
 
 # The codings of the servers: nginx has no module for the others in its
 # official image, and httpd none for `zstd` and `deflate`.
@@ -105,17 +116,44 @@ def check_coding(answer: Answer, coding: str) -> str | None:
     return None
 
 
-def check_dictionary(answer: Answer, used: bool) -> str | None:
-    """Check the second version of the text, with `dcz` or without."""
+def decode_dcz(content: bytes) -> bytes | None:
+    """Decode `dcz` with Python's Zstandard; `None` before Python 3.14."""
+    try:
+        zstd = importlib.import_module("compression.zstd")
+    except ModuleNotFoundError:
+        return None
+    dictionary = zstd.ZstdDict(FIRST_TEXT, is_raw=True)
+    try:
+        return zstd.decompress(content[len(HEADERS["dcz"]):], zstd_dict=dictionary)
+    except zstd.ZstdError as error:
+        raise ValueError(f"invalid dcz: {error}") from error
+
+
+def check_dictionary(answer: Answer, coding: str | None, server: str) -> str | None:
+    """Check the second version of the text from `server`, in a `coding` with
+    the dictionary or without one."""
     if answer.status != 200:
         return f"status {answer.status}"
     got = answer.field("content-encoding")
-    if got != ("dcz" if used else ""):
-        return f"content-encoding {got!r}, expected dcz: {used}"
+    if got != (coding or ""):
+        return f"content-encoding {got!r}, expected {coding}"
     if not (answer.varies("accept-encoding") and answer.varies("available-dictionary")):
         return f"vary {answer.field('vary')!r}"
-    if answer.content != (DCZ if used else SECOND_TEXT):
-        return f"{len(answer.content)} other bytes, expected dcz: {used}"
+    content = answer.content
+    if coding is None:
+        is_right = content == SECOND_TEXT
+    elif server != "whitetext":
+        is_right = content == DELTAS[coding]
+    else:
+        # The encoders of whitetext may find other matches than those of the
+        # reference implementations.
+        is_right = (
+            content.startswith(HEADERS[coding])
+            and len(content) < len(SECOND_TEXT) // 10
+            and (coding != "dcz" or decode_dcz(content) in (None, SECOND_TEXT))
+        )
+    if not is_right:
+        return f"{len(content)} other bytes, expected {coding}"
     return None
 
 
@@ -184,16 +222,18 @@ def run(
                 return failure
         return None
 
-    def dictionary(spec: Any, base: str) -> str | None:
-        for digest, accept, used in (
-            (HASH, "dcz", True),
-            (hashlib.sha256(b"other").digest(), "dcz", False),
-            (HASH, "identity", False),
+    def dictionary(spec: Any, base: str, server: str) -> str | None:
+        for digest, accept, coding in (
+            (HASH, "dcb", "dcb"),
+            (HASH, "dcz", "dcz"),
+            (HASH, "dcb, dcz", "dcb"),
+            (hashlib.sha256(b"other").digest(), "dcb, dcz", None),
+            (HASH, "identity", None),
         ):
             answer = curl(spec, base + SECOND,
                           "--header", f"Accept-Encoding: {accept}",
                           "--header", f"Available-Dictionary: {available(digest)}")
-            failure = check_dictionary(answer, used)
+            failure = check_dictionary(answer, coding, server)
             if failure is not None:
                 return failure
         return None
@@ -232,7 +272,7 @@ def run(
         names = scenario_names(suite, [protocol])
         suite_base = f"{spec.scheme}://server:{ports[protocol]}"
         check(names[0], codings, spec, suite_base, suite)
-        check(names[1], dictionary, spec, suite_base)
+        check(names[1], dictionary, spec, suite_base, suite)
         if spec.capability not in capabilities:
             for name in names[2:]:
                 log(f"PENDING {name}: whitetext does not implement {spec.description} yet")
@@ -265,6 +305,6 @@ def run(
             continue
         check(names[3], client, spec, base, ",".join((*CODINGS["whitetext"], "echo")))
         check(names[4], codings, spec, base, "whitetext")
-        check(names[5], dictionary, spec, base)
+        check(names[5], dictionary, spec, base, "whitetext")
         check(names[6], requests, spec, base)
     return failures

@@ -11,8 +11,10 @@ COPY nginx-fields.conf /etc/nginx/whitetext-e2e-fields.conf
 COPY nginx-cookies.conf /etc/nginx/whitetext-e2e-cookies.conf
 COPY nginx-compression.conf /etc/nginx/whitetext-e2e-compression.conf
 COPY compression /usr/share/whitetext-e2e/compression
-RUN base64 -d /usr/share/whitetext-e2e/compression/v2.dcz.base64 \
-        > /usr/share/whitetext-e2e/compression/v2.dcz
+RUN for coding in dcb dcz; do \
+        base64 -d "/usr/share/whitetext-e2e/compression/v2.$coding.base64" \
+            > "/usr/share/whitetext-e2e/compression/v2.$coding" || exit 1; \
+    done
 COPY e2e.txt /usr/share/whitetext-e2e/e2e.txt
 # The authentication scenarios: `Basic` for the test user (no secret).
 COPY nginx-auth.conf /etc/nginx/whitetext-e2e-auth.conf

@@ -17,8 +17,10 @@ RUN mkdir /usr/local/apache2/whitetext-e2e/dav /usr/local/apache2/whitetext-e2e-
 COPY e2e.txt /usr/local/apache2/whitetext-e2e/fields
 # The texts of the compression scenarios.
 COPY compression /usr/local/apache2/whitetext-e2e/compression
-RUN base64 -d /usr/local/apache2/whitetext-e2e/compression/v2.dcz.base64 \
-        > /usr/local/apache2/whitetext-e2e/compression/v2.dcz
+RUN for coding in dcb dcz; do \
+        base64 -d "/usr/local/apache2/whitetext-e2e/compression/v2.$coding.base64" \
+            > "/usr/local/apache2/whitetext-e2e/compression/v2.$coding" || exit 1; \
+    done
 # The authentication scenarios: `Basic` and `Digest` for the test user (no
 # secret).
 COPY htpasswd /usr/local/apache2/conf/whitetext-e2e.htpasswd
