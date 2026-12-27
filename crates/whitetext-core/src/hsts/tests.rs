@@ -371,6 +371,39 @@ fn a_new_site_replaces_the_policy_that_ends_first() {
 }
 
 #[test]
+fn many_hosts_beyond_the_limit_give_way_at_once() {
+    let mut flood = KnownHosts::new().with_max_hosts(100_000);
+    flood.note("victim.example", Policy::new(10), at(0));
+    for i in 0..30_000 {
+        let policy = Policy::new(DAY + i);
+        flood.note(&format!("h{i}.evil.example"), policy, at(0));
+    }
+    let text = flood.to_text(at(0));
+
+    // Of the flood, the policies that end last stay.
+    let check = |hosts: &KnownHosts| {
+        assert_eq!(hosts.len(), 1000);
+        assert!(hosts.applies_to("victim.example", at(0)));
+        assert!(hosts.applies_to("h29001.evil.example", at(0)));
+        assert!(!hosts.applies_to("h29000.evil.example", at(0)));
+    };
+    check(&flood.with_max_hosts(1000));
+    let mut read = KnownHosts::new().with_max_hosts(1000);
+    assert_eq!(read.merge_text(&text, at(0)), Ok(1000));
+    check(&read);
+
+    // A host that is named twice has the first of its policies.
+    let mut twice = KnownHosts::new();
+    let text = "a.example 50\na.example 90\n";
+    assert_eq!(twice.merge_text(text, at(0)), Ok(1));
+    assert!(!twice.applies_to("a.example", at(60)));
+
+    let mut none = KnownHosts::new().with_max_hosts(0);
+    assert_eq!(none.merge_text(text, at(0)), Ok(0));
+    assert!(none.is_empty());
+}
+
+#[test]
 fn text_round_trips() {
     let mut hosts = KnownHosts::new();
     hosts.note("b.example", Policy::new(100).with_subdomains(true), at(0));
