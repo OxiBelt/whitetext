@@ -20,8 +20,9 @@ The scenarios of HTTP semantics and caching (conditional requests, ranges,
 redirects, negotiation, HTTP/1.0 and the client cache) run after them;
 `semantics.py` defines their checks, and the cookie scenarios
 (`cookies.py`), those of content codings and compression dictionaries
-(`codings.py`) and those of forms and `multipart` bodies (`forms.py`)
-follow them. The authentication scenarios (`security.py`) run next.
+(`codings.py`), those of forms and `multipart` bodies (`forms.py`) and those
+of JSON and CBOR content (`data.py`) follow them. The authentication
+scenarios (`security.py`) run next.
 Scenarios of HTTP extensions (WebDAV and Early Hints) run the same way as
 the plain ones, for the HTTP protocols whitetext has; `extensions.py`
 defines their requests and checks. The proxy and tunnel scenarios
@@ -63,6 +64,7 @@ from pathlib import Path
 
 import codings
 import cookies
+import data
 import drafts
 import extensions
 import forms
@@ -180,7 +182,7 @@ PROTOCOLS: dict[str, Protocol] = {
 # speak. The certificate of the run names the TLS ones.
 ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
-    "semantics-{}", "cookies-{}", "auth-{}", "compression-{}",
+    "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}",
 )
 
 
@@ -1018,6 +1020,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
             failures += forms.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += data.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )

@@ -110,6 +110,17 @@ Dependabot.
   from it. From the suites' servers it reads two ranges of `/e2e.txt` in a
   `multipart/byteranges` body, and `mod_lua` of httpd (`peer/forms.lua`)
   reads a form of the client. nginx has no form parser.
+- **JSON and CBOR content** (`data.py`, RFC 8259 and RFC 8949): for the
+  HTTP protocols whitetext has. `whitetext-e2e data-client` stores a
+  value in both formats with `PUT` under `/dav/` of the suites' servers,
+  which return the files as `application/json` and `application/cbor`,
+  reads it back and removes it. The whitetext data server (`data-server`,
+  reachable as `data-<protocol>` on port 8095) answers JSON on
+  `/data/from-json` with CBOR and CBOR on `/data/from-cbor` with JSON;
+  `data-client` and curl send it both, and curl also the requests it must
+  refuse: another media type (415 with `Accept`), a content coding (415
+  with `Accept-Encoding: identity`), malformed content (400) and content
+  over the limit (413).
 - **WebSocket**: neither nginx nor httpd is a WebSocket server, so the
   suite's server is a proxy on port 8082 (8444 over TLS) to the
   `whitetext-e2e` server of `ws`, reachable as `whitetext-ws`: nginx and

@@ -55,6 +55,8 @@
 //! - `form-client <protocol> <base> <whitetext | httpd | nginx>` and
 //!   `form-server <protocol> <port>`: forms and `multipart` bodies
 //!   ([`forms`]);
+//! - `data-client <protocol> <base> <convert | store>` and
+//!   `data-server <protocol> <port>`: JSON and CBOR content ([`data`]);
 //! - `drafts-client <protocol> <base> <all | upload>` and
 //!   `drafts-server <protocol> <port>`: resumable uploads,
 //!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
@@ -71,6 +73,7 @@
 mod auth;
 mod compression;
 mod cookies;
+mod data;
 mod drafts;
 mod fields;
 mod forms;
@@ -139,6 +142,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      compression-server <protocol> <port> | \
                      form-client <protocol> <base> <whitetext | httpd | nginx> | \
                      form-server <protocol> <port> | \
+                     data-client <protocol> <base> <convert | store> | \
+                     data-server <protocol> <port> | \
                      drafts-client <protocol> <base> <all | upload> | \
                      drafts-server <protocol> <port>>";
 
@@ -284,6 +289,16 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        ["data-client", protocol, base, mode] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(data::client(protocol, base, mode))),
+            Err(code) => code,
+        },
+        ["data-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(data::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
         ["drafts-client", protocol, base, set] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(drafts::client(protocol, base, set))),
             Err(code) => code,
@@ -322,7 +337,7 @@ fn check_protocol(protocol: &str) -> Result<(), ExitCode> {
     }
 }
 
-/// The proxy, cookie, form and draft scenarios are not for WebSockets.
+/// The proxy, cookie, form, data and draft scenarios are not for WebSockets.
 fn check_proxy_protocol(protocol: &str) -> Result<(), ExitCode> {
     check_protocol(protocol)?;
     if WEBSOCKETS.contains(&protocol) {
