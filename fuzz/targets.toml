@@ -408,7 +408,7 @@ sources = [
   "crates/whitetext-compression/src/decode.rs",
   "crates/whitetext-compression/src/raw_deflate.rs",
   "crates/whitetext-compression/src/coding.rs",
-  "crates/whitetext-compression/src/dictionary/dcz.rs",
+  "crates/whitetext-compression/src/dictionary/coding.rs",
 ]
 harness = ["fuzz/src/compression_decode.rs", "fuzz/src/seeds_compression.rs"]
 

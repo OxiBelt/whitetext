@@ -3,7 +3,9 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use whitetext_compression::dictionary::{self, Dictionary, Store, UseAsDictionary};
+use whitetext_compression::dictionary::{
+    self, Dictionary, DictionaryCoding, MAX_DICTIONARY_LEN, Store, UseAsDictionary,
+};
 use whitetext_compression::negotiate;
 use whitetext_compression::{DecodeOptions, Decoder, Status, content_codings};
 use whitetext_core::cache::{CacheOptions, CachePolicy};
@@ -35,10 +37,11 @@ const SEC_FETCH_DEST: HeaderName = HeaderName::from_static("sec-fetch-dest");
 /// A response with a `Use-As-Dictionary` field that a cache may store is
 /// kept as a dictionary once its content was read to the end, for as long as
 /// it is fresh. Later requests to the same origin that its `match` is for
-/// offer it (`Available-Dictionary`, and `dcz` in `Accept-Encoding`), and
-/// `dcz` responses to them are decoded. The client does not fetch
-/// dictionaries that a `Link` with the relation `compression-dictionary`
-/// names; an application does that with an ordinary request.
+/// offer it (`Available-Dictionary`, and in `Accept-Encoding` `dcz`, with
+/// the feature `brotli` after `dcb`), and responses to them in these codings
+/// are decoded. The client does not fetch dictionaries that a `Link` with the
+/// relation `compression-dictionary` names; an application does that with an
+/// ordinary request.
 ///
 /// The `match-dest` of a dictionary is compared with the `Sec-Fetch-Dest` of
 /// a request if it has one, and ignored otherwise.
@@ -65,13 +68,15 @@ impl Dictionaries {
     }
 
     /// No dictionaries yet, and room for `max_bytes` in all and for
-    /// `max_dictionary` in each. While a response is read, up to
-    /// `max_dictionary` bytes are held for it, and while a response that was
-    /// compressed with a dictionary is read, another copy of that one.
+    /// `max_dictionary` in each, which is never more than
+    /// [`MAX_DICTIONARY_LEN`]. While a response is read, up to
+    /// `max_dictionary` bytes are held for it, and a dictionary that leaves
+    /// the store stays in memory for as long as a response that was
+    /// compressed with it is read.
     pub fn with_limits(max_bytes: usize, max_dictionary: usize) -> Self {
         Self {
             store: Arc::new(Mutex::new(Store::new(max_bytes))),
-            max_dictionary: max_dictionary.min(max_bytes),
+            max_dictionary: max_dictionary.min(max_bytes).min(MAX_DICTIONARY_LEN),
             secure: Vec::new(),
         }
     }
@@ -191,8 +196,9 @@ impl Keeper {
 
     /// Keeps the dictionary, now that all of it was read.
     pub(crate) fn finish(self) {
-        if self.decoder.finish().is_ok() {
-            let dictionary = Dictionary::new(self.data);
+        if self.decoder.finish().is_ok()
+            && let Ok(dictionary) = Dictionary::new(self.data)
+        {
             self.dictionaries.lock().insert(
                 &self.uri,
                 &self.field,
@@ -207,15 +213,15 @@ impl Keeper {
 impl Builder {
     /// Keeps the compression dictionaries that servers name in
     /// `dictionaries`, offers them for later requests, and decodes the
-    /// `dcz` responses to those (RFC 9842, [`Dictionaries`]). Off by
-    /// default.
+    /// `dcb` and `dcz` responses to those (RFC 9842, [`Dictionaries`]). Off
+    /// by default.
     ///
     /// Requests with an `Accept-Encoding` or a `Range` of their own offer
-    /// none. `dcz` responses are decoded before the cache stores them,
-    /// whether or not [`decompress`](Self::decompress) is on, whose limit
-    /// applies to them too. One for another dictionary than the offered one
-    /// ends the body with `ErrorKind::ContentCoding`, and so does one that has
-    /// a coding next to `dcz` that the build does not have.
+    /// none. Responses in these codings are decoded before the cache stores
+    /// them, whether or not [`decompress`](Self::decompress) is on, whose
+    /// limit applies to them too. One for another dictionary than the offered
+    /// one ends the body with `ErrorKind::ContentCoding`, and so does one that
+    /// also has a coding that the build does not have.
     pub fn dictionaries(mut self, dictionaries: Dictionaries) -> Self {
         self.config.dictionaries = Some(dictionaries);
         self
@@ -238,8 +244,8 @@ impl Client {
         dictionary: &Dictionary,
     ) -> Response<Body> {
         let codings = content_codings(response.headers());
-        if !codings.iter().any(|name| name == dictionary::DCZ)
-            || !negotiate::is_decodable(method, &response.head)
+        let needs_dictionary = |name: &String| DictionaryCoding::from_name(name).is_some();
+        if !codings.iter().any(needs_dictionary) || !negotiate::is_decodable(method, &response.head)
         {
             return response;
         }

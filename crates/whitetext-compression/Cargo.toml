@@ -34,13 +34,14 @@ brotli = []
 # (RFC 9659).
 zstd = []
 # Compression dictionaries (RFC 9842): `dictionary`, the fields that
-# negotiate one, and the decoder of the `dcz` coding.
+# negotiate one, and the decoders of the codings `dcz` and, with `brotli`,
+# `dcb`.
 dictionary = ["zstd", "whitetext-core/sf", "whitetext-core/cache"]
 
 [dependencies]
 whitetext-core = { workspace = true, features = ["negotiation"] }
 # The compression formats themselves (docs/Maintenance.md#dependencies).
-titanium-press = { version = "0.1", default-features = false }
+titanium-press = { version = "0.2", default-features = false }
 
 [lints]
 workspace = true

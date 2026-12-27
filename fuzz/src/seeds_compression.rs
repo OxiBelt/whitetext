@@ -5,6 +5,12 @@ use whitetext_compression::{ContentCoding, EncodeOptions, Encoder};
 use crate::compression_decode::{CODINGS, dictionary};
 use crate::input::{put_field, put_short_field};
 
+/// The first ten sentences of the dictionary and a `!`, compressed with it by
+/// the reference implementation of Shared Brotli.
+const DCB: &[u8] = &[
+    0x1b, 0xc2, 0x01, 0xf8, 0x25, 0x42, 0x4a, 0x11, 0xc2, 0x22, 0x97, 0x7c, 0x0d,
+];
+
 fn encode(coding: ContentCoding, data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = Encoder::new(coding, &EncodeOptions::new()).unwrap();
@@ -19,8 +25,12 @@ pub(crate) fn compression_decode() -> Vec<Vec<u8>> {
     for (index, names) in CODINGS.iter().enumerate() {
         let mut content = text.clone();
         for name in *names {
-            // Without a dictionary encoder, a frame that does not use it.
-            let coding = ContentCoding::from_name(name).unwrap_or(ContentCoding::Zstd);
+            // For a coding with a dictionary, data that does not use it.
+            let coding = match *name {
+                "dcb" => ContentCoding::Brotli,
+                "dcz" => ContentCoding::Zstd,
+                name => ContentCoding::from_name(name).unwrap(),
+            };
             content = encode(coding, &content);
         }
         for limit in [0xffff_u16, 100] {
@@ -41,6 +51,10 @@ pub(crate) fn compression_decode() -> Vec<Vec<u8>> {
     let mut seed = vec![4, 2, 0xff, 0xff, 0, 0];
     seed.extend_from_slice(&[0x5e, 0x2a, 0x4d, 0x18, 0x20, 0, 0, 0]);
     seed.extend_from_slice(&[1; 40]);
+    seeds.push(seed);
+    // Data that uses the dictionary.
+    let mut seed = vec![10, 0, 0xff, 0xff, 0, 0];
+    seed.extend_from_slice(DCB);
     seeds.push(seed);
     seeds
 }
@@ -108,7 +122,7 @@ pub(crate) fn compression_dictionary() -> Vec<Vec<u8>> {
     }
     let mut seed = vec![1];
     seed.extend_from_slice(&[9; 32]);
-    put_short_field(&mut seed, b"gzip, dcz;q=0.5");
+    put_short_field(&mut seed, b"gzip, dcz;q=0.5, dcb;q=0.4");
     let hash = b":CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=:";
     put_short_field(&mut seed, hash);
     put_short_field(&mut seed, b"\"id\"");

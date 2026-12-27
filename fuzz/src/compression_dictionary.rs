@@ -6,8 +6,9 @@
 //! literals and `*` with a path; or a program of a store.
 
 use whitetext_compression::dictionary::{
-    AVAILABLE_DICTIONARY, DCZ, DICTIONARY_ID, Dictionary, DictionaryHash, MAX_ID_LEN, MatchPattern,
-    Offer, Store, USE_AS_DICTIONARY, UseAsDictionary, encoded_with, offer,
+    AVAILABLE_DICTIONARY, DICTIONARY_ID, Dictionary, DictionaryCoding, DictionaryHash, MAX_ID_LEN,
+    MIN_DICTIONARY_LEN, MatchPattern, Offer, Store, USE_AS_DICTIONARY, UseAsDictionary,
+    encoded_with, offer,
 };
 use whitetext_core::cache::{CacheOptions, CachePolicy};
 use whitetext_core::date::HttpDate;
@@ -67,7 +68,9 @@ fn offers(input: &mut Input<'_>) {
     );
     append(&mut headers, AVAILABLE_DICTIONARY, input.short_field());
     append(&mut headers, DICTIONARY_ID, input.short_field());
-    let _ = Offer::from_headers(&headers);
+    if let Some(offer) = Offer::from_headers(&headers) {
+        assert!(matches!(offer.codings.len(), 1 | 2));
+    }
 
     headers.remove(HeaderName::ACCEPT_ENCODING);
     let gzip = HeaderValue::from_static("gzip");
@@ -81,10 +84,13 @@ fn offers(input: &mut Input<'_>) {
     offer(&mut headers, hash, id);
     let read = Offer::from_headers(&headers).unwrap();
     assert_eq!((read.hash, read.id.as_str()), (hash, id));
-    let mut response = HeaderMap::new();
-    encoded_with(&mut response);
-    let coding = response.get(HeaderName::CONTENT_ENCODING).unwrap();
-    assert_eq!(coding.as_bytes(), DCZ.as_bytes());
+    assert_eq!(read.codings, DictionaryCoding::ALL);
+    for coding in read.codings {
+        let mut response = HeaderMap::new();
+        encoded_with(&mut response, coding);
+        let value = response.get(HeaderName::CONTENT_ENCODING).unwrap();
+        assert_eq!(*value, coding.name());
+    }
 }
 
 /// No pattern matches another origin, and one that is valid for a URL is
@@ -204,9 +210,12 @@ fn store(input: &mut Input<'_>) {
                 let options = CacheOptions::private();
                 let policy = CachePolicy::new(&options, &request, &response, date(now), date(now));
                 let field = UseAsDictionary::new(source).destinations(destinations.iter().copied());
-                let dictionary = Dictionary::new(data.clone());
+                let Ok(dictionary) = Dictionary::new(&data) else {
+                    assert!(data.len() < MIN_DICTIONARY_LEN);
+                    continue;
+                };
                 let kept = store.insert(&at, &field, dictionary.clone(), &policy, date(now));
-                assert_eq!(kept, lifetime > 0 && !data.is_empty());
+                assert_eq!(kept, lifetime > 0);
                 if !kept {
                     continue;
                 }

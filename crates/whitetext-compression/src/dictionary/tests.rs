@@ -82,48 +82,64 @@ fn offers() {
     assert_eq!(Offer::from_headers(&request), None);
     offer(&mut request, hash, "one");
     let value = request.get(HeaderName::ACCEPT_ENCODING).unwrap();
-    assert_eq!(value.as_bytes(), b"gzip, zstd, dcz");
+    let codings: Vec<_> = DictionaryCoding::supported().collect();
+    let expected = match codings[..] {
+        [DictionaryCoding::Dcz] => "gzip, zstd, dcz",
+        _ => "gzip, zstd, dcb, dcz",
+    };
+    assert_eq!(value, expected);
     let value = request.get(AVAILABLE_DICTIONARY).unwrap();
     assert_eq!(value, ":ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:");
     let id = "one".to_string();
-    assert_eq!(Offer::from_headers(&request), Some(Offer { hash, id }));
+    assert_eq!(
+        Offer::from_headers(&request),
+        Some(Offer { hash, id, codings })
+    );
     offer(&mut request, hash, "");
     assert!(!request.contains(DICTIONARY_ID));
 
     let available = ":ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:";
+    let (dcb, dcz) = (DictionaryCoding::Dcb, DictionaryCoding::Dcz);
     for (accept, available, expected) in [
-        ("gzip, DCZ", available, true),
-        ("dcz;q=0", available, false),
-        ("dcb", available, false),
-        ("*", available, false),
-        ("dcz", ":ungWv48B:", false),
-        ("dcz", "ungWv48B", false),
+        ("gzip, DCZ", available, &[dcz][..]),
+        ("dcb", available, &[dcb]),
+        ("dcz, dcb", available, &[dcb, dcz]),
+        ("dcb;q=0.5, br, dcz;q=0.6", available, &[dcz, dcb]),
+        ("dcb;q=0, dcz;q=0.1", available, &[dcz]),
+        ("dcz;q=0", available, &[]),
+        ("*", available, &[]),
+        ("dcz", ":ungWv48B:", &[]),
+        ("dcz", "ungWv48B", &[]),
     ] {
         let request = headers(&[
             ("accept-encoding", accept),
             ("available-dictionary", available),
         ]);
         let offer = Offer::from_headers(&request);
-        assert_eq!(offer.is_some(), expected, "{accept} {available}");
+        let codings = offer.map(|offer| offer.codings).unwrap_or_default();
+        assert_eq!(codings, expected, "{accept} {available}");
     }
 }
 
 #[test]
 fn fields_of_a_response() {
-    let mut response = headers(&[
+    let fields = headers(&[
         ("content-length", "5"),
         ("etag", "\"a\""),
         ("vary", "Accept-Encoding"),
         ("repr-digest", "sha-256=:AA==:"),
     ]);
-    encoded_with(&mut response);
-    let expected = [("etag", "W/\"a\""), ("content-encoding", "dcz")];
-    for (name, value) in expected {
-        assert_eq!(response.get(name).unwrap(), value);
+    for &coding in DictionaryCoding::ALL {
+        let mut response = fields.clone();
+        encoded_with(&mut response, coding);
+        let expected = [("etag", "W/\"a\""), ("content-encoding", coding.name())];
+        for (name, value) in expected {
+            assert_eq!(response.get(name).unwrap(), value);
+        }
+        let vary: Vec<_> = response.get_all(HeaderName::VARY).collect();
+        assert_eq!(vary, ["Accept-Encoding", "available-dictionary"]);
+        assert_eq!(response.len(), 4);
     }
-    let vary: Vec<_> = response.get_all(HeaderName::VARY).collect();
-    assert_eq!(vary, ["Accept-Encoding", "available-dictionary"]);
-    assert_eq!(response.len(), 4);
 }
 
 #[test]
@@ -174,8 +190,26 @@ fn readable_responses() {
     }
 }
 
-/// What `new` returns, compressed by the reference implementation with
-/// `old` as a raw dictionary.
+#[test]
+fn dictionaries_have_a_length() {
+    assert_eq!(Dictionary::new(b"0123456"), Err(InvalidDictionary));
+    let dictionary = Dictionary::new(b"01234567").unwrap();
+    assert_eq!(dictionary.data(), b"01234567");
+    assert_eq!(dictionary.hash(), DictionaryHash::of(b"01234567"));
+    assert_ne!(dictionary, Dictionary::new(b"01234568").unwrap());
+    let error = Dictionary::new(alloc::vec![0; MAX_DICTIONARY_LEN + 1]).unwrap_err();
+    assert_eq!(error.to_string(), "a dictionary has 8 to 134217728 bytes");
+}
+
+/// What `new` returns, compressed by the reference implementation of Shared
+/// Brotli with `old` as a raw dictionary.
+#[cfg(feature = "brotli")]
+const BROTLI_DELTA: &[u8] = &[
+    0x1b, 0x88, 0x04, 0xe0, 0xa5, 0x41, 0xc2, 0xd8, 0xee, 0x34, 0x04, 0x92, 0x10, 0xc6, 0x98, 0x1a,
+    0xbd, 0x9e, 0xaf, 0x1c, 0xc4, 0xf1, 0xfe, 0xf7, 0x01,
+];
+
+/// The same by that of Zstandard.
 const DELTA: &[u8] = &[
     0x28, 0xb5, 0x2f, 0xfd, 0x60, 0x89, 0x03, 0xbd, 0x00, 0x00, 0x58, 0x6c, 0x61, 0x20, 0x6e, 0x65,
     0x77, 0x20, 0x6c, 0x69, 0x6e, 0x65, 0x02, 0x00, 0x42, 0x18, 0xc9, 0x15, 0xda, 0x08, 0xa4, 0xca,
@@ -206,7 +240,17 @@ fn decode(
     content: &[u8],
     step: usize,
 ) -> Result<Vec<u8>, DecodeError> {
-    let options = DecodeOptions::new().max_output(Some(1161));
+    decode_at_most(1161, dictionary, names, content, step)
+}
+
+fn decode_at_most(
+    limit: u64,
+    dictionary: &Dictionary,
+    names: &[&str],
+    content: &[u8],
+    step: usize,
+) -> Result<Vec<u8>, DecodeError> {
+    let options = DecodeOptions::new().max_output(Some(limit));
     let mut decoder = crate::Decoder::with_dictionary(names, &options, dictionary).unwrap();
     let mut out = Vec::new();
     let mut buffer = [0; 100];
@@ -224,36 +268,96 @@ fn decode(
     Ok(out)
 }
 
-#[test]
-fn dcz_content() {
-    let dictionary = Dictionary::new(old().into_bytes());
-    let mut content = dcz_header(dictionary.hash()).to_vec();
-    content.extend_from_slice(DELTA);
-    for step in [1, 7, 40, 1000] {
-        let decoded = decode(&dictionary, &["DCZ"], &content, step);
-        assert_eq!(decoded.unwrap(), new().as_bytes());
-    }
-    for len in [1, 39, 40, content.len() - 1] {
-        let error = decode(&dictionary, &["dcz"], &content[..len], 1000);
-        assert_eq!(error, Err(DecodeError::Truncated), "{len}");
-    }
-    content.push(0);
-    assert!(decode(&dictionary, &["dcz"], &content, 1000).is_err());
+/// The content of `new` in each coding of the build, for the dictionary
+/// `hash`.
+fn contents(hash: DictionaryHash) -> Vec<(&'static str, Vec<u8>)> {
+    DictionaryCoding::supported()
+        .map(|coding| {
+            let delta = match coding {
+                #[cfg(feature = "brotli")]
+                DictionaryCoding::Dcb => BROTLI_DELTA,
+                _ => DELTA,
+            };
+            (coding.name(), [&coding.header(hash), delta].concat())
+        })
+        .collect()
 }
 
 #[test]
-fn dcz_content_of_another_dictionary() {
-    let dictionary = Dictionary::new(old().into_bytes());
-    let mut content = dcz_header(DictionaryHash::of(b"other")).to_vec();
-    content.extend_from_slice(DELTA);
-    // Without the header, and for another dictionary.
-    for content in [&content[..], DELTA] {
-        let error = decode(&dictionary, &["dcz"], content, 3);
-        assert_eq!(error, Err(DecodeError::OtherDictionary));
+fn content_of_the_reference_implementations() {
+    let dictionary = Dictionary::new(old()).unwrap();
+    for (name, mut content) in contents(dictionary.hash()) {
+        for step in [1, 7, 36, 40, 1000] {
+            for name in [name, &name.to_uppercase()] {
+                let decoded = decode(&dictionary, &[name], &content, step);
+                assert_eq!(decoded.unwrap(), new().as_bytes(), "{name}");
+            }
+        }
+        for len in [1, 35, 36, 39, 40, content.len() - 1] {
+            let error = decode(&dictionary, &[name], &content[..len], 1000);
+            assert_eq!(error, Err(DecodeError::Truncated), "{name} {len}");
+        }
+        content.push(0);
+        assert!(decode(&dictionary, &[name], &content, 1000).is_err());
     }
-    let names = ["dcz"];
-    let error = crate::Decoder::for_codings(&names, &DecodeOptions::new()).unwrap_err();
-    assert_eq!(error.name(), "dcz");
+}
+
+#[test]
+fn content_of_another_dictionary() {
+    let dictionary = Dictionary::new(old()).unwrap();
+    for (name, content) in contents(DictionaryHash::of(b"other")) {
+        // As it is, and without the header.
+        for content in [&content[..], &content[40..]] {
+            let error = decode(&dictionary, &[name], content, 3);
+            assert_eq!(error, Err(DecodeError::OtherDictionary), "{name}");
+        }
+        let error = crate::Decoder::for_codings(&[name], &DecodeOptions::new()).unwrap_err();
+        assert_eq!(error.name(), name);
+    }
+}
+
+/// The limit is that of the whole content, also if it is more than one
+/// Zstandard frame.
+#[test]
+fn output_limit() {
+    let dictionary = Dictionary::new(old()).unwrap();
+    let mut contents: Vec<_> = contents(dictionary.hash())
+        .into_iter()
+        .map(|(name, content)| (name, content, new()))
+        .collect();
+    let frames = DictionaryCoding::Dcz.header(dictionary.hash());
+    contents.push(("dcz", [&frames, DELTA, DELTA].concat(), new().repeat(2)));
+    for (name, content, expected) in contents {
+        let len = expected.len() as u64;
+        for step in [1, 1000] {
+            let decode = |limit| decode_at_most(limit, &dictionary, &[name], &content, step);
+            assert_eq!(decode(len).unwrap(), expected.as_bytes(), "{name}");
+            for limit in [0, 1, len / 2, len - 1] {
+                let error = decode(limit);
+                assert_eq!(error, Err(DecodeError::OutputLimit), "{name} {limit}");
+            }
+        }
+    }
+}
+
+/// The header may come once only, also where a Zstandard frame could.
+#[test]
+fn repeated_content() {
+    let dictionary = Dictionary::new(old()).unwrap();
+    for (name, content) in contents(dictionary.hash()) {
+        let error = decode(&dictionary, &[name], &content.repeat(2), 1000).unwrap_err();
+        match (name, error) {
+            ("dcb", DecodeError::TrailingData) => {}
+            ("dcz", DecodeError::Malformed(malformed)) => assert_eq!(malformed.coding(), "dcz"),
+            (name, error) => panic!("{name}: {error:?}"),
+        }
+    }
+}
+
+#[cfg(not(feature = "brotli"))]
+#[test]
+fn no_dcb_without_brotli() {
+    let dictionary = Dictionary::new(old()).unwrap();
     let error = crate::Decoder::with_dictionary(&["dcb"], &DecodeOptions::new(), &dictionary);
     assert_eq!(error.unwrap_err().name(), "dcb");
 }
@@ -263,25 +367,25 @@ fn dcz_windows() {
     assert_eq!(max_window(0), 8 << 20);
     assert_eq!(max_window(8 << 20), 10 << 20);
     assert_eq!(max_window(200 << 20), 128 << 20);
-    let small = Dictionary::new(old().into_bytes());
-    let mut content = dcz_header(small.hash()).to_vec();
+    let small = Dictionary::new(old()).unwrap();
+    let mut content = DictionaryCoding::Dcz.header(small.hash());
     content.extend_from_slice(WIDE);
     let error = decode(&small, &["dcz"], &content, 1000);
     assert_eq!(error, Err(DecodeError::WindowTooLarge));
 }
 
-/// Two codings on top of each other, one of them `dcz`.
+/// Two codings on top of each other, one of them with a dictionary.
 #[cfg(feature = "gzip")]
 #[test]
-fn dcz_under_another_coding() {
-    let dictionary = Dictionary::new(old().into_bytes());
-    let mut content = dcz_header(dictionary.hash()).to_vec();
-    content.extend_from_slice(DELTA);
-    let options = crate::EncodeOptions::new();
-    let mut encoder = crate::Encoder::new(crate::ContentCoding::Gzip, &options).unwrap();
-    let mut encoded = Vec::new();
-    encoder.encode(&content, &mut encoded);
-    encoder.finish(&mut encoded);
-    let decoded = decode(&dictionary, &["dcz", "gzip"], &encoded, 10).unwrap();
-    assert_eq!(decoded, new().as_bytes());
+fn under_another_coding() {
+    let dictionary = Dictionary::new(old()).unwrap();
+    for (name, content) in contents(dictionary.hash()) {
+        let options = crate::EncodeOptions::new();
+        let mut encoder = crate::Encoder::new(crate::ContentCoding::Gzip, &options).unwrap();
+        let mut encoded = Vec::new();
+        encoder.encode(&content, &mut encoded);
+        encoder.finish(&mut encoded);
+        let decoded = decode(&dictionary, &[name, "gzip"], &encoded, 10).unwrap();
+        assert_eq!(decoded, new().as_bytes());
+    }
 }
