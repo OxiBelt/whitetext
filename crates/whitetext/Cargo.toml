@@ -35,8 +35,8 @@ extended-connect = ["h2", "whitetext-h2/extended-connect"]
 # order of their priorities.
 priority = ["h2", "whitetext-core/priority", "whitetext-h2/priority"]
 # The `ORIGIN` frame (RFC 8336): `whitetext::h2` gets the frame and the
-# Origin Set of a connection. They apply to `h2` only, so the `h2c` client
-# and server leave them off until TLS support.
+# Origin Set of a connection. They apply to `h2` only; the high-level client
+# uses a connection for one origin and leaves them off.
 origin-frame = ["h2", "whitetext-h2/origin-frame"]
 # The WebSocket Protocol (RFC 6455): `whitetext::ws` (`whitetext-ws`), and
 # with `h1` `whitetext::websocket`, WebSocket connections of the client
@@ -223,6 +223,32 @@ pre-denied = ["sf", "whitetext-core/pre-denied"]
 # fields and a user agent's cookie store, and with `h1` `client::CookieJar`
 # for `client::Builder::cookie_jar`.
 cookie = ["whitetext-core/cookie"]
+# HTTP over TLS with browntls: `whitetext::tls`, and with `h1` HTTPS in
+# the server and the client (`Builder::tls` of each), with HTTP/2 over TLS
+# (`h2`) chosen by ALPN when `h2` is on. TLS 1.3; `tls12` adds TLS 1.2, which the TLS
+# configuration must then enable.
+tls = ["dep:browntls", "whitetext-core/tls", "whitetext-h2?/tls"]
+tls12 = ["tls", "browntls/tls12"]
+
+# The content codings (RFC 9110 §8.4.1): `whitetext::compression`
+# (`whitetext-compression`), which decodes and encodes bodies, and with
+# `h1` `client::Builder::decompress`, `server::Compress` and
+# `server::Decompress`. The features below turn it on, each with its
+# coding; alone it has none.
+compression = ["dep:whitetext-compression"]
+# `gzip` (RFC 1952).
+gzip = ["compression", "whitetext-compression/gzip"]
+# `deflate`: zlib (RFC 1950) around DEFLATE (RFC 1951).
+deflate = ["compression", "whitetext-compression/deflate"]
+# `br`: Brotli (RFC 7932).
+brotli = ["compression", "whitetext-compression/brotli"]
+# `zstd`: Zstandard (RFC 8878, RFC 9659).
+zstd = ["compression", "whitetext-compression/zstd"]
+# Compression Dictionary Transport (RFC 9842):
+# `whitetext::compression::dictionary`, the fields that negotiate a
+# dictionary and the decoder of `dcz`, and with `h1` `client::Dictionaries`;
+# enables `zstd`, `sf` and `cache`, which tells how long one is fresh.
+compression-dictionary = ["zstd", "sf", "cache", "whitetext-compression/dictionary"]
 # MIME entities (RFC 2045): `whitetext::mime`, the header fields of body
 # parts and the content transfer encodings.
 mime = ["whitetext-core/mime"]
@@ -259,10 +285,14 @@ signatures = ["security", "whitetext-security/signatures"]
 
 [dependencies]
 whitetext-core = { workspace = true }
+whitetext-compression = { workspace = true, features = ["std"], optional = true }
 whitetext-h1 = { workspace = true, optional = true }
 whitetext-h2 = { workspace = true, optional = true }
 whitetext-security = { workspace = true, optional = true }
 whitetext-ws = { workspace = true, optional = true }
+# TLS (`tls`): connections, certificate verification and Tokio streams, with
+# browntls's own cryptography (`native`).
+browntls = { version = "0.1", default-features = false, features = ["std", "native", "tokio", "coop"], optional = true }
 # Clears the passwords that the `Basic`, `Digest`, Mutual and SCRAM
 # authenticators of the client, the `Basic` logins of the server and the
 # secret of its SCRAM wrapper hold when they are dropped (`basic`,
@@ -278,6 +308,8 @@ tokio = { workspace = true, features = ["net", "io-util", "rt", "sync", "time", 
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "test-util"] }
+# Signs the certificates that the TLS tests make when they run.
+p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "pkcs8"] }
 
 [lints]
 workspace = true

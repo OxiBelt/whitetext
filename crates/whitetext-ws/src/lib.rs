@@ -16,8 +16,8 @@
 //! - [`uri`]: `ws` and `wss` URIs (§3) and their well-known URIs (RFC
 //!   8307).
 //!
-//! The `wss` scheme needs TLS, which whitetext does not have yet; nothing
-//! here depends on the transport.
+//! The `wss` scheme needs TLS, which the `whitetext` crate brings with its
+//! `tls` feature; nothing here depends on the transport.
 //!
 //! No extension (§9) is negotiated. That includes the compression
 //! extension `permessage-deflate` (RFC 7692), which whitetext does not
