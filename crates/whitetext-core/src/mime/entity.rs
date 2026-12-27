@@ -118,8 +118,8 @@ fn single(headers: &HeaderMap, name: HeaderName) -> Result<Option<&HeaderValue>,
 pub enum EntityError {
     /// A field that may appear once is repeated.
     Repeated(HeaderName),
-    /// A `multipart` or `message` entity has a transfer encoding other than
-    /// `7bit`, `8bit` or `binary`.
+    /// A `multipart` or `message` entity has a transfer encoding that its
+    /// type must not have ([`TransferEncoding::is_allowed_for`]).
     EncodedComposite,
 }
 

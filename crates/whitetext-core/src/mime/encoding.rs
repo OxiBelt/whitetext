@@ -82,9 +82,13 @@ impl TransferEncoding {
 
     /// Whether an entity of type `media` may have this encoding: composite
     /// types (`multipart`, `message`) must not be encoded, only the
-    /// entities inside them (§6.4).
+    /// entities inside them (§6.4), and `message/partial` and
+    /// `message/external-body` must be `7bit` (RFC 2046 §5.2.2, §5.2.3).
     pub fn is_allowed_for(&self, media: &MediaType) -> bool {
-        self.is_identity() || !media.is_composite()
+        match media.essence() {
+            "message/partial" | "message/external-body" => *self == Self::SevenBit,
+            _ => self.is_identity() || !media.is_composite(),
+        }
     }
 
     /// A decoder for the encoding. The data of an unknown encoding, like

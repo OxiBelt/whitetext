@@ -16,7 +16,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
   the header fields of MIME entities (RFC 2045): `Entity` with the defaults,
   header sections (`parse_headers`, `write_headers`), `Content-Type` with
   comments, `MIME-Version`, `ContentId`, and `TransferEncoding` with the
-  `quoted_printable` and `base64` codecs, piece by piece.
+  `quoted_printable` and `base64` codecs, piece by piece; and the `message`
+  types of RFC 2046 §5.2 in `mime::message`: messages, the reassembly of
+  `message/partial` fragments, and `message/external-body` references, which
+  are never fetched.
 - `whitetext-core`: the structure of media type names in `media_type` (RFC
   6838, RFC 6839): `MediaType::suffix`, `subtype_base` and `syntax` for
   structured syntax suffixes such as `+json`, `+xml` and `+cbor`

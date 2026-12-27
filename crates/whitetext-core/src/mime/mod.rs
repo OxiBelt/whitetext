@@ -13,7 +13,8 @@
 //! - [`parse_content_type`], [`parse_mime_version`], [`ContentId`]: fields
 //!   with the comments and folding white space that RFC 822 syntax allows;
 //! - [`TransferEncoding`], with the codecs [`quoted_printable`] (§6.7) and
-//!   [`base64`] (§6.8), which work piece by piece.
+//!   [`base64`] (§6.8), which work piece by piece;
+//! - [`message`]: the `message` types of RFC 2046 §5.2.
 //!
 //! ```
 //! use whitetext_core::mime::{self, Entity};
@@ -43,6 +44,7 @@ mod content_id;
 mod encoding;
 mod entity;
 mod headers;
+pub mod message;
 pub mod quoted_printable;
 
 #[cfg(test)]
