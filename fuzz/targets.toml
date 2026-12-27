@@ -104,6 +104,10 @@ sources = [
 topic = "core"
 sources = ["crates/whitetext-core/src/**"]
 
+[targets.core_tls]
+topic = "core"
+sources = ["crates/whitetext-core/src/tls.rs", "crates/whitetext-core/src/uri.rs", "crates/whitetext-core/src/uri/**", "crates/whitetext-h2/src/tls.rs"]
+
 [targets.core_uri]
 topic = "core"
 sources = ["crates/whitetext-core/src/uri.rs", "crates/whitetext-core/src/uri/**"]

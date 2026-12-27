@@ -53,6 +53,7 @@ waits for the TLS integration. The low-level layers of
 | Upgrade | Starting from an HTTP/1.1 `Upgrade: h2c` (RFC 7540 §3.2) | Done |
 | Server | `h2c` in the high-level server: prior knowledge and `Upgrade` | Done |
 | Client | `h2c` in the high-level client, with prior knowledge | Done |
+| TLS requirements | Versions and cipher suites of `h2` (RFC 9113 §9.2), feature `tls` | Done (sans-I/O) |
 | End-to-end | `h2c` both ways in the Docker matrix, against nginx, Apache httpd and curl | Done |
 
 ## Security mechanisms

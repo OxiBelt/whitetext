@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `tls` feature, `tls`: the ALPN identifiers of HTTP
+  over TLS (`ApplicationProtocol`) and the identity that a client checks a
+  server's certificate against (`ServerIdentity`, RFC 9110 §4.3.4).
+- `whitetext-h2`: the `tls` feature, `tls`: the TLS versions and cipher
+  suites that HTTP/2 allows (RFC 9113 §9.2 and Appendix A).
 - The MSRV is Rust 1.101.0 (was 1.100.0), which the TLS library browntls
   0.1 requires.
 - `whitetext`: with `h1` and the `cookie` feature, `client::CookieJar` and

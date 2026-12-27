@@ -28,7 +28,8 @@ TCP proxying (draft-ietf-httpbis-connect-tcp-18); `bhttp`, binary HTTP messages
 `No-Vary-Search` field (draft-ietf-httpbis-no-vary-search-11); `pre-denied`, the
 419 (Purpose Declined) status code and the `Sec-Purpose` field
 (draft-ietf-httpbis-pre-denied-01); `cookie`, HTTP cookies and a cookie store
-(RFC 6265bis, which obsoletes RFC 6265, RFC 2965 and RFC 2109).
+(RFC 6265bis, which obsoletes RFC 6265, RFC 2965 and RFC 2109); `tls`, the ALPN
+identifiers of HTTP and the server identity of `https` URIs (RFC 9110 §4.3.4).
 Extensions of the `cache` module (RFC 9111) come by feature as well:
 `immutable` (RFC 8246), `stale-content` (RFC 5861), and so does the
 `Cache-Status` field, `cache-status` (RFC 9211).

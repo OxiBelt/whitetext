@@ -31,6 +31,7 @@ pub const TARGETS: &[Target] = &[
     ("core_range", crate::core_range, core_range),
     ("core_redirect", crate::core_redirect, core_redirect),
     ("core_semantics", crate::core_semantics, core_semantics),
+    ("core_tls", crate::core_tls, crate::core_tls::seeds),
     ("core_uri", crate::core_uri, core_uri),
     ("iri_origin", crate::iri_origin, iri_origin),
     ("core_query", crate::core_query, core_query),
