@@ -15,6 +15,10 @@ RUN mkdir /usr/local/apache2/whitetext-e2e/dav /usr/local/apache2/whitetext-e2e-
         /usr/local/apache2/whitetext-e2e-dav-lock
 # The body of the header-field scenarios, served with their fields.
 COPY e2e.txt /usr/local/apache2/whitetext-e2e/fields
+# The texts of the compression scenarios.
+COPY compression /usr/local/apache2/whitetext-e2e/compression
+RUN base64 -d /usr/local/apache2/whitetext-e2e/compression/v2.dcz.base64 \
+        > /usr/local/apache2/whitetext-e2e/compression/v2.dcz
 # The authentication scenarios: `Basic` and `Digest` for the test user (no
 # secret).
 COPY htpasswd /usr/local/apache2/conf/whitetext-e2e.htpasswd

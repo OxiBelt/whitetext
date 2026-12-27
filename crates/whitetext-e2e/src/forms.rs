@@ -19,13 +19,13 @@ use whitetext::form_data::{self, FieldHead, Form};
 use whitetext::media_type::MediaType;
 use whitetext::multipart::{self, PartSender};
 use whitetext::range::ContentRange;
-use whitetext::server::{self, Server};
+use whitetext::server;
 use whitetext::{
     Body, Error, HeaderMap, HeaderName, HeaderValue, Method, Request, RequestHead, Response,
     ResponseHead, StatusCode, Uri,
 };
 
-use crate::{BODY, H2C, MAX_BODY};
+use crate::{BODY, MAX_BODY, transport};
 
 /// Answers with the fields of a form of any size.
 const ECHO: &str = "/forms/echo";
@@ -77,9 +77,7 @@ fn summary(len: usize, sum: u64) -> String {
 
 /// Runs the client checks for `server` at `base` (scheme and authority).
 pub(crate) async fn client(protocol: &str, base: &str, server: &str) -> Result<(), String> {
-    let client = Client::builder()
-        .http2_prior_knowledge(protocol == H2C)
-        .build();
+    let client = transport::client(protocol)?.build();
     let checks = async {
         let mut failed = Vec::new();
         let mut check = |name: &str, result: Result<(), String>| match result {
@@ -342,8 +340,7 @@ async fn lua(client: &Client, base: &str) -> Result<(), String> {
 
 /// Serves the form paths on `port`.
 pub(crate) async fn server(protocol: &str, port: u16) -> Result<(), String> {
-    let server = Server::builder()
-        .http2(protocol == H2C)
+    let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;

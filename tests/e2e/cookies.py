@@ -1,17 +1,18 @@
 """Cookie scenarios of the Docker end-to-end matrix
 (draft-ietf-httpbis-rfc6265bis-22, which obsoletes RFC 6265, RFC 2965
-and RFC 2109), for the cleartext protocols whitetext has.
+and RFC 2109), over TCP and TLS.
 
 The suites' servers (`peer/nginx-cookies.conf`, `peer/httpd.conf`) and
 `whitetext-e2e cookie-server` (`crates/whitetext-e2e/src/cookies.rs`)
 serve the same three paths: `/cookies/set` sets `SET_COOKIES`,
 `/cookies/clear` removes `a`, and `/cookies/echo` answers with the
-request's `Cookie` value in `ECHO_FIELD`. Over a connection that is not
-secure, a user agent keeps `a` and `b` of them and sends `AFTER_SET`.
+request's `Cookie` value in `ECHO_FIELD`. Over TCP, which
+is not secure, a user agent keeps `a` and `b` of them and sends
+`AFTER_SET`; over TLS it sends the `SECURE` ones after them.
 
 - `curl -> <suite>` and `curl -> whitetext`: curl's cookie engine gets
   `/cookies/set`, then `/cookies/echo` in the same run, which must echo
-  the pairs of `AFTER_SET`. On the whitetext server, curl's own `Cookie`
+  those pairs. On the whitetext server, curl's own `Cookie`
   field (`CURL_COOKIE`) must also come back parsed into `CURL_NAMES`.
 - `whitetext -> <suite>` and `whitetext -> whitetext`: `whitetext-e2e
   cookie-client` stores, sends and removes the cookies with a
@@ -28,7 +29,7 @@ import time
 from typing import Any, Callable
 
 PORT = 8091
-CLEARTEXT = ("http1", "h2c")
+HTTP = ("http1", "h2c", "http1-tls", "h2")
 READY_TIMEOUT = 60
 
 SET = "/cookies/set"
@@ -44,6 +45,8 @@ SET_COOKIES = (
 # The pairs a user agent sends to /cookies/echo after /cookies/set over
 # a connection that is not secure: `s` and `__Host-h` need a secure one.
 AFTER_SET = "b=2; a=1"
+# What it sends too over a secure one.
+SECURE = "; s=3; __Host-h=4"
 # A `Cookie` field with an RFC 2109 `$Version` item, a quoted value and a
 # nameless cookie, and the names the whitetext server reads in it.
 CURL_COOKIE = '$Version=1; x="q"; bare; y=2'
@@ -65,8 +68,10 @@ def field_values(output: str, name: str) -> list[str]:
     return pattern.findall(output)
 
 
-def check_engine(output: str) -> str | None:
-    """Check curl's output for `/cookies/set` then `/cookies/echo`."""
+def check_engine(output: str, secure: bool) -> str | None:
+    """Check curl's output for `/cookies/set` then `/cookies/echo`, over a
+    connection that is `secure` or not."""
+    expected = AFTER_SET + (SECURE if secure else "")
     statuses = re.findall(r"^HTTP/[0-9.]+ (\d{3})", output, re.MULTILINE)
     if statuses != ["200", "200"]:
         return f"statuses {statuses}, expected two 200"
@@ -74,8 +79,8 @@ def check_engine(output: str) -> str | None:
     if set_cookies != list(SET_COOKIES):
         return f"set-cookie {set_cookies}, expected {list(SET_COOKIES)}"
     echoed = field_values(output, ECHO_FIELD)
-    if len(echoed) != 1 or pairs(echoed[0]) != pairs(AFTER_SET):
-        return f"{ECHO_FIELD}: {echoed}, expected the pairs of {AFTER_SET!r}"
+    if len(echoed) != 1 or pairs(echoed[0]) != pairs(expected):
+        return f"{ECHO_FIELD}: {echoed}, expected the pairs of {expected!r}"
     return None
 
 
@@ -94,7 +99,7 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
     """The names of the scenarios that `run()` runs, in order."""
     names = []
     for protocol in protocols:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         names += [
             f"curl -> {suite} ({protocol}, cookies)",
@@ -141,8 +146,9 @@ def run(
 
     def curl(spec: Any, base: str, *args: str) -> subprocess.CompletedProcess:
         return docker(
-            "run", "--rm", "--network", current.network, client_image,
-            "--silent", "--show-error", "--max-time", "10", *spec.curl_flags,
+            "run", "--rm", *current.options, client_image,
+            "--silent", "--show-error", "--max-time", "10",
+            "--cacert", "/pki/ca.crt", *spec.curl_flags,
             "--include", "--output", "-", *args,
         )
 
@@ -152,11 +158,11 @@ def run(
         done = curl(spec, base, "--cookie", "", f"{base}{SET}", f"{base}{ECHO}")
         if done.returncode != 0:
             return f"curl exited with {done.returncode}: {done.stderr.strip()}"
-        return check_engine(done.stdout)
+        return check_engine(done.stdout, spec.scheme == "https")
 
     def client(base: str, spec: Any) -> str | None:
         done = docker(
-            "run", "--rm", "--network", current.network, image,
+            "run", "--rm", *current.options, image,
             "cookie-client", spec.capability, base,
         )
         if done.returncode == 0:
@@ -164,7 +170,7 @@ def run(
         return f"{done.stdout.strip()} {done.stderr.strip()}".strip()
 
     for protocol in ports:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         spec = protocols[protocol]
         names = scenario_names(suite, [protocol])

@@ -13,6 +13,7 @@ use whitetext_core::{
 use whitetext_h1::conn::{ServerConnection, ServerEvent};
 use whitetext_h1::framing::{Framing, request_framing, response_has_body};
 
+use super::security::Security;
 use super::{Config, Service, Upgraded};
 use crate::body::{Body, BodySender, Frame};
 use crate::error::Error;
@@ -23,6 +24,10 @@ const READ_BUF: usize = 16 * 1024;
 /// How long, and for how many bytes, a connection closed after a peer
 /// error still reads what the peer sends.
 const LINGER: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long closing may take. A client that is only slow should get the
+/// closure alert of a TLS stream, or a response that the close delimits
+/// looks cut short to it.
+const CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 const LINGER_BYTES: usize = 1 << 20;
 
 type Handler<'a> = Pin<Box<dyn Future<Output = Response<Body>> + Send + 'a>>;
@@ -30,7 +35,10 @@ type Handler<'a> = Pin<Box<dyn Future<Output = Response<Body>> + Send + 'a>>;
 /// Serves one connection with `service` until it closes, and returns the
 /// transport if it switched protocols.
 ///
-/// `io` is any transport, such as a TCP or TLS stream. Peer errors are
+/// `io` is any transport, and its requests count as cleartext ones: with
+/// the `tls` feature, `serve_tls_connection` serves a TLS stream. The
+/// connection starts in HTTP/2 when its first bytes are the HTTP/2 preface.
+/// Peer errors are
 /// answered with the status [`whitetext_h1::Error::status`] suggests
 /// before the connection closes, and also returned.
 pub async fn serve_connection<'a, T, S>(
@@ -47,12 +55,13 @@ where
         Some(h2_config) => match sniff(&mut io, config).await? {
             Sniffed::Http2(input) => {
                 let conn = whitetext_h2::Connection::server(h2_config.clone());
-                super::h2::serve(io, service, config, conn, &input).await?;
+                let security = Security::cleartext();
+                super::h2::serve(io, service, config, security, conn, &input).await?;
                 return Ok(None);
             }
             Sniffed::Http1(input, deadline) => (input, deadline),
             Sniffed::Closed => {
-                let _ = io.shutdown().await;
+                shutdown(&mut io, config).await;
                 return Ok(None);
             }
         },
@@ -60,11 +69,27 @@ where
     };
     #[cfg(not(feature = "h2"))]
     let prefix: (Vec<u8>, Option<Instant>) = (Vec::new(), None);
-    let (prefix, head_deadline) = prefix;
+    serve_http1(io, service, config, Security::cleartext(), prefix).await
+}
+
+/// Serves an HTTP/1.1 connection, whose input starts with the bytes in
+/// `prefix`; a head that starts there must be complete by its deadline.
+pub(super) async fn serve_http1<'a, T, S>(
+    io: T,
+    service: &'a S,
+    config: &'a Config,
+    security: Security,
+    (prefix, head_deadline): (Vec<u8>, Option<Instant>),
+) -> Result<Option<Upgraded<T>>, Error>
+where
+    T: AsyncRead + AsyncWrite + Unpin,
+    S: Service + ?Sized,
+{
     let mut driver = Driver {
         io,
         conn: ServerConnection::with_limits(config.limits),
         config,
+        security,
         read_buf: vec![0; READ_BUF],
         handler: None,
         request_body: None,
@@ -78,6 +103,7 @@ where
         awaiting_demand: false,
         error: None,
         linger: false,
+        truncated: false,
         #[cfg(feature = "h2")]
         h2_upgrade: None,
     };
@@ -139,6 +165,7 @@ struct Driver<'a, T> {
     io: T,
     conn: ServerConnection,
     config: &'a Config,
+    security: Security,
     read_buf: Vec<u8>,
     handler: Option<Handler<'a>>,
     /// Feeds the body of the request being handled.
@@ -164,6 +191,8 @@ struct Driver<'a, T> {
     /// request bytes: read them for a while after the close, so that the
     /// error response is not lost to a reset (RFC 9112 §9.6).
     linger: bool,
+    /// The response body failed, so the response is cut short.
+    truncated: bool,
     /// The HTTP/2 connection that takes over once the 101 response to an
     /// `Upgrade: h2c` request is sent.
     #[cfg(feature = "h2")]
@@ -183,14 +212,17 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
         loop {
             if self.conn.has_output() {
                 self.io.write_all(&self.conn.take_output()).await?;
+                // A TLS stream may keep records until it is flushed.
+                self.io.flush().await?;
             }
             if let Some(upgraded) = self.conn.take_upgraded() {
                 self.io.write_all(&upgraded.output).await?;
                 self.io.flush().await?;
                 #[cfg(feature = "h2")]
                 if let Some(conn) = self.h2_upgrade.take() {
-                    let config = self.config;
-                    super::h2::serve(self.io, service, config, conn, &upgraded.input).await?;
+                    let (config, security) = (self.config, self.security);
+                    let input = &upgraded.input;
+                    super::h2::serve(self.io, service, config, security, conn, input).await?;
                     return Ok(None);
                 }
                 let Some(request) = self.upgrade_request.take() else {
@@ -204,8 +236,16 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                 }));
             }
             if self.conn.is_closed() {
-                self.io.flush().await?;
-                let _ = self.io.shutdown().await;
+                if self.truncated && self.security.is_tls() {
+                    // A closure alert would vouch for a response that is
+                    // cut short: dropped without one, the client sees that
+                    // it is incomplete (RFC 9112 §9.8).
+                    return match self.error.take() {
+                        Some(error) => Err(error),
+                        None => Ok(None),
+                    };
+                }
+                shutdown(&mut self.io, self.config).await;
                 if self.linger {
                     self.drain().await;
                 }
@@ -265,13 +305,14 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
         Ok(())
     }
 
-    fn start_request<S: Service + ?Sized>(&mut self, service: &'a S, head: RequestHead) {
+    fn start_request<S: Service + ?Sized>(&mut self, service: &'a S, mut head: RequestHead) {
         self.deadline = None;
         #[cfg(feature = "h2")]
         if self.upgrade_to_h2(&head) {
             return;
         }
         self.request_method = head.method.clone();
+        self.security.set_scheme(&mut head);
         let length = match request_framing(&head) {
             Ok(Framing::Length(n)) => Some(n),
             Ok(Framing::Empty) => Some(0),
@@ -287,6 +328,7 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
             self.upgrade_request = Some(head.clone());
         }
         let (sender, mut body) = Body::channel_with_length(BODY_CHANNEL, length);
+        self.security.mark(&mut body);
         self.request_body = Some(sender);
         self.informational = Some(super::informational::channel(&mut body));
         self.handler = Some(Box::pin(service.call(Request::new(head, body))));
@@ -298,6 +340,10 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
     /// ignoring the upgrade.
     #[cfg(feature = "h2")]
     fn upgrade_to_h2(&mut self, head: &RequestHead) -> bool {
+        // Over TLS only ALPN selects HTTP/2 (RFC 7540 §3.3).
+        if self.security.is_tls() {
+            return false;
+        }
         let Some(h2_config) = &self.config.http2 else {
             return false;
         };
@@ -489,7 +535,18 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
             }
             Woke::Frame(frame) => self.send_frame(frame)?,
             Woke::Read(read) => {
-                let n = read?;
+                let n = match read {
+                    // Clients may close without a closure alert (RFC 9112
+                    // §9.8). Requests are never delimited by the close, so
+                    // a truncated one is still an error.
+                    Err(error)
+                        if self.security.is_tls()
+                            && error.kind() == std::io::ErrorKind::UnexpectedEof =>
+                    {
+                        0
+                    }
+                    read => read?,
+                };
                 if n == 0 {
                     self.conn.receive_eof();
                 } else {
@@ -613,6 +670,7 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                 // The body failed: the response cannot be completed, so
                 // the connection closes and the peer sees it truncated.
                 self.response_body = None;
+                self.truncated = true;
                 self.conn.close();
                 self.error = Some(error);
             }
@@ -636,6 +694,25 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
             self.config.header_read_timeout
         };
         self.deadline = timeout.map(|t| Instant::now() + t);
+    }
+}
+
+/// Shuts `io` down for writing, for at most `CLOSE_TIMEOUT`. A TLS stream
+/// first writes the records it still holds and its closure alert, which a
+/// peer that does not read could hold up for ever. Without a head timeout
+/// the server uses no timer, which the runtime may lack: then only what can
+/// be written at once is.
+pub(super) async fn shutdown<T: AsyncWrite + Unpin>(io: &mut T, config: &Config) {
+    if config.header_read_timeout.is_some() {
+        let _ = tokio::time::timeout(CLOSE_TIMEOUT, io.shutdown()).await;
+    } else {
+        // Outside Tokio's budget: once that is used up, the single poll
+        // would do nothing.
+        let once = std::future::poll_fn(|cx| {
+            let _ = Pin::new(&mut *io).poll_shutdown(cx);
+            std::task::Poll::Ready(())
+        });
+        tokio::task::unconstrained(once).await;
     }
 }
 
