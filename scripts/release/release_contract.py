@@ -42,6 +42,7 @@ DEV = "0.0.0-dev"
 # The released crates, in publication (dependency) order.
 RELEASE_CRATES = (
     "whitetext-core",
+    "whitetext-compression",
     "whitetext-h1",
     "whitetext-h2",
     "whitetext-security",

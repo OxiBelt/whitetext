@@ -14,8 +14,8 @@ review asks two questions for each section:
 It covers whitetext as of the proxy and tunnel work (RFC 7239, 9209, 9532,
 8586, 8615, 9297, 9298, 9484, 9292). Status words: **Follows** (nothing to
 do), **Partial** (followed with a gap that is listed) and **Gap** (not
-followed yet, with the reason). Gaps that wait for TLS or for compression
-are out of scope for the first milestone ([Roadmap](Roadmap.md)).
+followed yet, with the reason). Gaps that wait for TLS are out of scope for
+the first milestone ([Roadmap](Roadmap.md)).
 
 ## Summary
 
@@ -72,11 +72,10 @@ relations. whitetext has the building blocks: `media_type`, `link` and
   that applications do not assume one.
 - **Certificates**: HTTPS waits for the TLS integration (browntls); the
   certificate checks of RFC 9110 §4.3.4 come with it. **Gap (TLS).**
-- **Negotiated features**: content codings are not implemented (no
-  compression in this milestone), and the client does not advertise any,
-  so it never receives a coding it cannot read; `negotiation` (RFC 9110
-  §12) lets applications negotiate media types and languages. **Follows**
-  for what exists.
+- **Negotiated features**: the client asks for content codings only with
+  `Builder::decompress` (features `gzip`, `deflate`, `brotli` and `zstd`),
+  and then only for those it decodes; `negotiation` (RFC 9110 §12) lets
+  applications negotiate media types and languages. **Follows.**
 
 ## URLs, schemes and ports (§4.4)
 

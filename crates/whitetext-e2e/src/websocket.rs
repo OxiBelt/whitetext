@@ -1,4 +1,4 @@
-//! The WebSocket commands of the peer (RFC 6455; RFC 8441 over `h2c`).
+//! The WebSocket commands of the peer (RFC 6455; RFC 8441 over HTTP/2).
 //!
 //! The server accepts a WebSocket handshake on any path and sends
 //! [`BODY`] as a text message first. On [`GREETING_PATH`] it then closes
@@ -10,14 +10,14 @@
 //! subprotocol otherwise, and declines every extension, such as
 //! `permessage-deflate` (RFC 7692 §5), by naming none.
 //!
-//! The client parses its `ws://` URL as a WebSocket URI (RFC 6455 §3; the
-//! harness gives it a well-known URI, RFC 8307), offers
+//! The client parses its `ws://` or `wss://` URL as a WebSocket URI (RFC
+//! 6455 §3; the harness gives it a well-known URI, RFC 8307), offers
 //! [`UNKNOWN_SUBPROTOCOL`] and then [`SUBPROTOCOL`], and fails unless the
 //! server chose the latter. It sends [`MESSAGE`], expects the greeting and
 //! then the echo, closes normally, waits for the server's close frame and
-//! prints the greeting. It sends first
-//! because Apache httpd's RFC 8441 proxy (`H2WebSockets`, 2.4.72) may
-//! hold the server's first message until the client sends one.
+//! prints the greeting. It sends first because Apache httpd's RFC 8441
+//! proxy (`H2WebSockets`, 2.4.72) may hold the server's first message until
+//! the client sends one.
 
 use std::process::ExitCode;
 
@@ -26,7 +26,7 @@ use whitetext::websocket::{Accept, CloseCode, Event, Message, Options, WebSocket
 use whitetext::ws::uri::WebSocketUri;
 use whitetext::{Body, Request, Response, ResponseHead, StatusCode};
 
-use crate::{BODY, CLIENT_TIMEOUT};
+use crate::{BODY, CLIENT_TIMEOUT, transport};
 
 /// The message the client sends, unlike the greeting so that the echo
 /// shows which way each went.
@@ -41,11 +41,17 @@ const SUBPROTOCOL: &str = "whitetext-e2e";
 /// A subprotocol the client prefers but the server does not know.
 const UNKNOWN_SUBPROTOCOL: &str = "whitetext-e2e-unknown";
 
-/// Runs the client against `url` (`ws://`), over `h2c` with RFC 8441 when
-/// `h2c` is set, and prints the greeting, a newline and the HTTP version of
-/// the handshake's response.
-pub(crate) async fn client(h2c: bool, url: &str) -> ExitCode {
-    let client = Client::builder().http2_prior_knowledge(h2c).build();
+/// Runs the client against `url` (`ws://` or `wss://`), with RFC 8441 for
+/// the HTTP/2 protocols, and prints the greeting, a newline and the HTTP
+/// version of the handshake's response.
+pub(crate) async fn client(protocol: &str, url: &str) -> ExitCode {
+    let client = match transport::client(protocol) {
+        Ok(builder) => builder.build(),
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
     match tokio::time::timeout(CLIENT_TIMEOUT, exchange(&client, url)).await {
         Err(_) => {
             eprintln!("no closed WebSocket within {CLIENT_TIMEOUT:?}");
