@@ -4,6 +4,7 @@
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 
 #[cfg(feature = "memento")]
@@ -63,22 +64,36 @@ impl Hsts {
     }
 
     /// The hosts that [`save`](Self::save) wrote to the file at `path`, or
-    /// none if there is no such file.
+    /// none if there is no such file, with the default limit.
     ///
     /// Fails if the file cannot be read, or with
     /// [`InvalidData`](io::ErrorKind::InvalidData) if it is damaged: going
     /// on without its hosts would leave them unprotected, which is for the
     /// application to decide.
     pub async fn load(path: impl AsRef<Path>) -> io::Result<Self> {
+        Self::load_into(KnownHosts::new(), path).await
+    }
+
+    /// Like [`load`](Self::load), but adds the hosts of the file to
+    /// `hosts`, and keeps their limit.
+    ///
+    /// Use it with the limit of the hosts that were saved, if that was
+    /// not the default: of a file with more hosts than the limit, some are
+    /// dropped ([`KnownHosts::merge_text`]).
+    pub async fn load_into(mut hosts: KnownHosts, path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref().to_owned();
-        let text = match blocking(move || std::fs::read_to_string(path)).await {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::new()),
-            text => text?,
-        };
-        let mut hosts = KnownHosts::new();
-        hosts
-            .merge_text(&text, clock::now())
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let hosts = blocking(move || {
+            match std::fs::read_to_string(path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                text => {
+                    hosts
+                        .merge_text(&text?, clock::now())
+                        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                }
+            }
+            Ok(hosts)
+        })
+        .await?;
         Ok(Self::from_hosts(hosts))
     }
 
@@ -87,8 +102,10 @@ impl Hsts {
     /// Declared hosts are not written ([`KnownHosts::to_text`]).
     ///
     /// The file tells which sites were visited, so on Unix only its owner
-    /// can read it. Processes that share a file overwrite each other's
-    /// hosts.
+    /// can read it. It holds the hosts of the last save alone: stores that
+    /// share a file, in one process or several, replace each other's. A
+    /// process that is killed meanwhile can leave a temporary file, named
+    /// after `path` with `.tmp` at the end.
     pub async fn save(&self, path: impl AsRef<Path>) -> io::Result<()> {
         let path = path.as_ref().to_owned();
         let turn = Arc::clone(&self.saving).lock_owned().await;
@@ -132,6 +149,9 @@ async fn blocking<T: Send + 'static>(
         .map_err(io::Error::other)?
 }
 
+/// Numbers the temporary files of this process.
+static SAVES: AtomicU64 = AtomicU64::new(0);
+
 /// Replaces the file at `path` by one that holds `contents`, through a
 /// temporary file next to it.
 fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
@@ -139,21 +159,24 @@ fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
     let Some(name) = path.file_name() else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
-    let mut temporary = name.to_owned();
-    temporary.push(format!(".{}.tmp", std::process::id()));
-    let temporary = Temporary(path.with_file_name(temporary));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = match options.open(&temporary.0) {
-        // Left by a process with the same identifier that was killed, or
-        // written by another store for the same file.
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            std::fs::remove_file(&temporary.0)?;
-            options.open(&temporary.0)?
+    // A name that exists belongs to another save, or was left by one: the
+    // process identifier is not unique among containers.
+    let (temporary, mut file) = loop {
+        let mut temporary = name.to_owned();
+        let count = SAVES.fetch_add(1, Ordering::Relaxed);
+        temporary.push(format!(".{}-{count}.tmp", std::process::id()));
+        let temporary = path.with_file_name(temporary);
+        match options.open(&temporary) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            file => {
+                let file = file?;
+                break (Temporary(temporary), file);
+            }
         }
-        file => file?,
     };
     file.write_all(contents)?;
     file.sync_all()?;
@@ -178,8 +201,9 @@ impl Builder {
     /// is noted in `hsts`, and until its policy ends every `http` (and
     /// `ws`) request to it is an `https` (`wss`) one, on port 443 instead
     /// of 80 or on the same other port. That goes for each hop of a
-    /// redirect, for WebSocket connections and for tunnels, and comes
-    /// before cookies, the cache and authentication look at the request.
+    /// redirect, for WebSocket connections, for tunnels and for the
+    /// requests of an upload, and comes before cookies, the cache and
+    /// authentication look at the request.
     /// The field of a cleartext response is ignored.
     ///
     /// Such requests need [`tls`](Self::tls); without it they fail with
