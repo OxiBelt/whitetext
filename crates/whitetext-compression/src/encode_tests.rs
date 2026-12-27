@@ -60,7 +60,7 @@ fn zstd_windows_are_at_most_8_mb() {
 
 /// The window that a frame needs (RFC 8878 §3.1.1.1).
 #[cfg(feature = "zstd")]
-fn window(frame: &[u8]) -> u64 {
+pub(crate) fn window(frame: &[u8]) -> u64 {
     assert_eq!(frame[..4], [0x28, 0xb5, 0x2f, 0xfd]);
     let descriptor = frame[4];
     if descriptor & 0x20 == 0 {

@@ -85,9 +85,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
   (`compression-dictionary` in `whitetext`), `dictionary`: Compression
   Dictionary Transport (RFC 9842) without I/O. `UseAsDictionary` and
   `MatchPattern` (URL Patterns without regular expressions), `offer` and
-  `Offer`, and `Decoder::with_dictionary`, which decodes `dcz` and, with
-  the feature `brotli`, `dcb` (`DictionaryCoding`). Encoding them is not
-  supported.
+  `Offer`, the codings `dcz` and, with the feature `brotli`, `dcb`
+  (`DictionaryCoding`) in `Decoder::with_dictionary` and
+  `Encoder::with_dictionary`, which shares a `PreparedDictionary`, and
+  `ResponsePolicy::apply_with_dictionary`, which chooses between them and
+  the other codings.
 - `whitetext`: `server::Compress` encodes the responses of a service in the
   content coding that the request's `Accept-Encoding` prefers, and
   `server::Decompress` decodes the content of requests, up to 64 MiB by

@@ -389,3 +389,123 @@ fn under_another_coding() {
         assert_eq!(decoded, new().as_bytes());
     }
 }
+
+fn encode(
+    coding: DictionaryCoding,
+    dictionary: &Dictionary,
+    level: i32,
+    pieces: &[&[u8]],
+) -> Vec<u8> {
+    let without = match coding {
+        DictionaryCoding::Dcb => crate::ContentCoding::Brotli,
+        DictionaryCoding::Dcz => crate::ContentCoding::Zstd,
+    };
+    let options = crate::EncodeOptions::new().level(without, level).unwrap();
+    let prepared = dictionary.prepare();
+    let mut encoder = crate::Encoder::with_dictionary(coding, &prepared, &options).unwrap();
+    assert_eq!(encoder.coding(), coding.name());
+    let mut encoded = Vec::new();
+    for piece in pieces {
+        encoder.encode(piece, &mut encoded);
+    }
+    assert_eq!(
+        encoder.total_in(),
+        pieces.iter().map(|p| p.len() as u64).sum::<u64>()
+    );
+    encoder.finish(&mut encoded);
+    encoded
+}
+
+#[test]
+fn encoded_content() {
+    let dictionary = Dictionary::new(old()).unwrap();
+    let new = new();
+    for coding in DictionaryCoding::supported() {
+        for level in [1, 3, 5, 9, 11] {
+            let encoded = encode(coding, &dictionary, level, &[new.as_bytes()]);
+            assert!(encoded.starts_with(&coding.header(dictionary.hash())));
+            assert!(encoded.len() < 160, "{coding} {level}: {}", encoded.len());
+            let decoded = decode(&dictionary, &[coding.name()], &encoded, 9);
+            assert_eq!(decoded.unwrap(), new.as_bytes());
+            let pieces: Vec<_> = new.as_bytes().chunks(100).collect();
+            assert_eq!(encode(coding, &dictionary, level, &pieces), encoded);
+        }
+        // Empty content has the header too.
+        let encoded = encode(coding, &dictionary, 1, &[]);
+        assert!(encoded.starts_with(&coding.header(dictionary.hash())));
+        let decoded = decode(&dictionary, &[coding.name()], &encoded, 9);
+        assert_eq!(decoded.unwrap(), b"");
+    }
+}
+
+/// The level reaches the codecs: it changes what they make of this content.
+#[test]
+fn levels() {
+    let dictionary = Dictionary::new(old()).unwrap();
+    let data: String = (0..3000_u32)
+        .map(|i| format!("line {} of {}\n", i * 7919 % 1009, i * i % 977))
+        .collect();
+    for coding in DictionaryCoding::supported() {
+        let len = |level| encode(coding, &dictionary, level, &[data.as_bytes()]).len();
+        assert_ne!(len(1), len(11), "{coding}");
+    }
+}
+
+#[test]
+fn flushed_content() {
+    let dictionary = Dictionary::new(old()).unwrap();
+    let prepared = dictionary.prepare();
+    assert_eq!(prepared.dictionary(), &dictionary);
+    assert!(prepared.index_len() <= 8 * dictionary.data().len());
+    let new = new();
+    for coding in DictionaryCoding::supported() {
+        let options = crate::EncodeOptions::new();
+        let mut encoder = crate::Encoder::with_dictionary(coding, &prepared, &options).unwrap();
+        let names = [coding.name()];
+        let mut decoder =
+            crate::Decoder::with_dictionary(&names, &DecodeOptions::new(), &dictionary).unwrap();
+        for piece in new.as_bytes().chunks(200) {
+            let mut encoded = Vec::new();
+            encoder.encode(piece, &mut encoded);
+            encoder.flush(&mut encoded);
+            let mut buffer = [0; 300];
+            let progress = decoder.decode(&encoded, &mut buffer).unwrap();
+            assert_eq!(progress.consumed, encoded.len());
+            assert_eq!(&buffer[..progress.produced], piece, "{coding}");
+        }
+    }
+}
+
+#[cfg(not(feature = "brotli"))]
+#[test]
+fn no_dcb_encoder_without_brotli() {
+    let prepared = Dictionary::new(old()).unwrap().prepare();
+    let options = crate::EncodeOptions::new();
+    let error = crate::Encoder::with_dictionary(DictionaryCoding::Dcb, &prepared, &options);
+    assert_eq!(error.unwrap_err().name(), "dcb");
+}
+
+/// The window of a `dcz` frame is at most that of §5, with a dictionary
+/// that is longer than 8 MB too.
+#[test]
+fn encoded_windows() {
+    let data: Vec<u8> = (0..5_u32 << 19).flat_map(u32::to_le_bytes).collect();
+    for len in [1000, data.len()] {
+        let dictionary = Dictionary::new(&data[..len]).unwrap();
+        for level in [-5, 3, 19] {
+            // More than can be a single segment, so there is a window.
+            let coding = DictionaryCoding::Dcz;
+            let options = crate::EncodeOptions::new()
+                .level(crate::ContentCoding::Zstd, level)
+                .unwrap();
+            let prepared = dictionary.prepare();
+            let mut encoder = crate::Encoder::with_dictionary(coding, &prepared, &options).unwrap();
+            let mut encoded = Vec::new();
+            encoder.encode(&data[..10], &mut encoded);
+            encoder.flush(&mut encoded);
+            encoder.finish(&mut encoded);
+            let window = crate::encode::tests::window(&encoded[40..]);
+            assert!(window < max_window(len), "{len} {level}: {window}");
+        }
+    }
+}

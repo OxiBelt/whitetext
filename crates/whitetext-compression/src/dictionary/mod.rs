@@ -11,18 +11,26 @@
 //!
 //! [`DictionaryCoding`] names the two codings of the RFC: `dcz`
 //! (Dictionary-Compressed Zstandard), and with the feature `brotli` `dcb`
-//! (Dictionary-Compressed Brotli). This crate decodes them. A server can
-//! answer with content that another tool compressed before (`brotli -D`,
+//! (Dictionary-Compressed Brotli). [`ResponsePolicy::apply_with_dictionary`]
+//! chooses between them and the other codings for a response, and
+//! [`Encoder::with_dictionary`] encodes it. A server can also answer with
+//! content that another tool compressed before (`brotli -D`,
 //! `zstd --patch-from`), after the header that [`DictionaryCoding::header`]
 //! makes: [`Offer::from_headers`] tells which dictionary the client has, and
 //! [`encoded_with`] sets the fields.
+//!
+//! [`ResponsePolicy::apply_with_dictionary`]: crate::negotiate::ResponsePolicy::apply_with_dictionary
+//! [`Encoder::with_dictionary`]: crate::Encoder::with_dictionary
 //!
 //! # Security
 //!
 //! Dictionaries are only for secure contexts (§8). They are as sensitive as
 //! the responses that they are used for (§9), and as good for tracking as
 //! cookies (§10): a client keeps and clears them like its cookies. A server
-//! asks [`is_readable`] before it uses one for a cross-origin request.
+//! asks [`is_readable`] before it uses one for a cross-origin request, which
+//! `apply_with_dictionary` does. The length of a response tells something
+//! about both its content and the dictionary, so neither may hold a secret if
+//! an attacker chooses part of the other (§9.2).
 
 mod coding;
 mod pattern;
@@ -129,6 +137,15 @@ impl Dictionary {
     pub fn hash(&self) -> DictionaryHash {
         DictionaryHash(self.0.digest())
     }
+
+    /// Prepares the dictionary for encoders. This looks at all of its
+    /// content, so do it once for each dictionary and not for each response.
+    pub fn prepare(&self) -> PreparedDictionary {
+        PreparedDictionary {
+            dictionary: self.clone(),
+            index: self.0.prepare(),
+        }
+    }
 }
 
 impl PartialEq for Dictionary {
@@ -144,6 +161,36 @@ impl fmt::Debug for Dictionary {
         f.debug_struct("Dictionary")
             .field("len", &self.data().len())
             .field("hash", &self.hash())
+            .finish()
+    }
+}
+
+/// A dictionary and the index with which encoders find its content
+/// ([`Dictionary::prepare`]). The index has four times as many bytes as the
+/// dictionary or up to eight times, but at most 16 MiB. Clones share both.
+#[derive(Clone)]
+pub struct PreparedDictionary {
+    dictionary: Dictionary,
+    index: press::PreparedDictionary,
+}
+
+impl PreparedDictionary {
+    /// The dictionary.
+    pub fn dictionary(&self) -> &Dictionary {
+        &self.dictionary
+    }
+
+    /// The bytes that the index has, besides the dictionary.
+    pub fn index_len(&self) -> usize {
+        self.index.index_bytes()
+    }
+}
+
+impl fmt::Debug for PreparedDictionary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PreparedDictionary")
+            .field("dictionary", &self.dictionary)
+            .field("index_len", &self.index_len())
             .finish()
     }
 }

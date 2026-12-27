@@ -34,8 +34,7 @@ brotli = []
 # (RFC 9659).
 zstd = []
 # Compression dictionaries (RFC 9842): `dictionary`, the fields that
-# negotiate one, and the decoders of the codings `dcz` and, with `brotli`,
-# `dcb`.
+# negotiate one, and the codings `dcz` and, with `brotli`, `dcb`.
 dictionary = ["zstd", "whitetext-core/sf", "whitetext-core/cache"]
 
 [dependencies]

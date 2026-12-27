@@ -251,3 +251,116 @@ fn decodable_responses() {
     let kept = ("unencoded-digest", "sha-256=:AA==:");
     assert_eq!(head, response(200, &[TEXT, kept]));
 }
+
+#[cfg(feature = "dictionary")]
+mod with_dictionary {
+    use super::*;
+    use crate::dictionary::{AVAILABLE_DICTIONARY, DictionaryHash, Offer};
+
+    const HASH: DictionaryHash = DictionaryHash::from_bytes([7; 32]);
+
+    fn offering(accept: &'static str) -> HeaderMap {
+        let mut headers = fields(Some(accept));
+        headers.insert(AVAILABLE_DICTIONARY, HASH.to_header_value());
+        headers
+    }
+
+    fn find(offer: &Offer) -> Option<&'static str> {
+        (offer.hash == HASH).then_some("found")
+    }
+
+    fn apply(request: &HeaderMap, response: &mut ResponseHead) -> Option<Chosen<&'static str>> {
+        let length = Some(5000);
+        ResponsePolicy::new().apply_with_dictionary(&Method::GET, request, response, length, find)
+    }
+
+    #[cfg(all(feature = "gzip", feature = "brotli", feature = "zstd"))]
+    #[test]
+    fn choices() {
+        use crate::dictionary::DictionaryCoding;
+        let dcb = Some(Chosen::Dictionary(DictionaryCoding::Dcb, "found"));
+        let dcz = Some(Chosen::Dictionary(DictionaryCoding::Dcz, "found"));
+        let other = |coding| Some(Chosen::Coding(coding));
+        for (accept, expected) in [
+            ("gzip, br, zstd, dcb, dcz", dcb),
+            ("gzip, br, zstd, dcz", dcz),
+            ("dcb;q=0.9, dcz", dcz),
+            ("br;q=0.5, dcz;q=0.5", dcz),
+            ("br, dcz;q=0.5", other(ContentCoding::Brotli)),
+            ("dcz;q=0, gzip", other(ContentCoding::Gzip)),
+            ("identity, dcz;q=0.5", None),
+            ("identity;q=0.5, dcz;q=0.5", dcz),
+            ("*", other(ContentCoding::Brotli)),
+        ] {
+            let mut head = response(200, &[TEXT, ("etag", "\"a\""), ("accept-ranges", "bytes")]);
+            assert_eq!(apply(&offering(accept), &mut head), expected, "{accept}");
+            let name = match expected {
+                Some(Chosen::Coding(coding)) => Some(coding.name()),
+                Some(Chosen::Dictionary(coding, _)) => Some(coding.name()),
+                None => None,
+            };
+            let coding = head.headers.get(HeaderName::CONTENT_ENCODING);
+            assert_eq!(coding.map(|v| v.to_str().unwrap()), name);
+            assert_eq!(
+                head.headers.contains(HeaderName::ACCEPT_RANGES),
+                name.is_none()
+            );
+            let tag = if name.is_some() { "W/\"a\"" } else { "\"a\"" };
+            assert_eq!(head.headers.get(HeaderName::ETAG).unwrap(), tag);
+            let vary: Vec<_> = head.headers.get_all(HeaderName::VARY).collect();
+            assert_eq!(vary, ["accept-encoding", "available-dictionary"]);
+        }
+    }
+
+    /// Another dictionary, none, and responses that the client may not read
+    /// or that keep their content as it is.
+    #[test]
+    fn no_dictionary() {
+        let coding = |request: &HeaderMap, fields: &[_]| {
+            let mut head = response(200, fields);
+            let chosen = apply(request, &mut head);
+            assert!(!matches!(chosen, Some(Chosen::Coding(_))));
+            chosen.is_some()
+        };
+        let request = offering("dcz");
+        assert!(coding(&request, &[TEXT]));
+        assert!(!coding(&fields(Some("dcz")), &[TEXT]));
+        let mut other = request.clone();
+        let hash = DictionaryHash::from_bytes([8; 32]);
+        other.insert(AVAILABLE_DICTIONARY, hash.to_header_value());
+        assert!(!coding(&other, &[TEXT]));
+        assert!(!coding(
+            &request,
+            &[TEXT, ("cache-control", "no-transform")]
+        ));
+        assert!(!coding(&request, &[TEXT, ("content-encoding", "br")]));
+        assert!(!coding(&request, &[("content-type", "image/png")]));
+
+        let mut cross = request.clone();
+        for (name, value) in [
+            ("sec-fetch-site", "cross-site"),
+            ("sec-fetch-mode", "cors"),
+            ("origin", "https://a.example"),
+        ] {
+            cross.insert(
+                HeaderName::from_static(name),
+                HeaderValue::from_static(value),
+            );
+        }
+        assert!(!coding(&cross, &[TEXT]));
+        let allowed = ("access-control-allow-origin", "https://a.example");
+        assert!(coding(&cross, &[TEXT, allowed]));
+    }
+
+    #[test]
+    fn not_modified() {
+        let mut request = offering("dcz");
+        let known = HeaderValue::from_static("W/\"a\"");
+        request.insert(HeaderName::IF_NONE_MATCH, known.clone());
+        let mut head = response(304, &[("etag", "\"a\"")]);
+        assert_eq!(apply(&request, &mut head), None);
+        assert_eq!(head.headers.get(HeaderName::ETAG), Some(&known));
+        let vary: Vec<_> = head.headers.get_all(HeaderName::VARY).collect();
+        assert_eq!(vary, ["accept-encoding", "available-dictionary"]);
+    }
+}
