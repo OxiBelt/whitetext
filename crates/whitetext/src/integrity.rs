@@ -492,7 +492,8 @@ where
     F: FnOnce(Body, crate::body::BodySender) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    let (tx, out) = Body::channel_with_length(CHANNEL, length);
+    let (tx, mut out) = Body::channel_with_length(CHANNEL, length);
+    out.inherit(&body);
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => {
             handle.spawn(relay(body, tx));

@@ -76,7 +76,7 @@ class PlanTests(unittest.TestCase):
     def test_crate_manifest_selects_that_crates_targets(self):
         self.assertEqual(
             targets(["crates/whitetext-h2/Cargo.toml"]),
-            {"h2_frame", "hpack", "h2_server_conn", "h2_client_conn"},
+            {"core_tls", "h2_frame", "hpack", "h2_server_conn", "h2_client_conn"},
         )
 
     def test_shared_infrastructure_selects_everything(self):

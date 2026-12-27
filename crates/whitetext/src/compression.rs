@@ -90,7 +90,9 @@ pub fn encode_body(
         let mut encoded = Vec::with_capacity(data.len() / 2 + 64);
         encoder.encode(data, &mut encoded);
         encoder.finish(&mut encoded);
-        return Ok(Body::full(encoded));
+        let mut out = Body::full(encoded);
+        out.inherit(&body);
+        return Ok(out);
     }
     Ok(Body::coded(Coded::new(body, Codec::Encoder(encoder))))
 }

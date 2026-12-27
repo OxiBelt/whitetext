@@ -4,16 +4,16 @@
 |---|---|---|
 | Foundation | Workspace and crate layout, MSRV, CI, Docker end-to-end matrix, release workflow | In progress |
 | Shared types | `whitetext-core`: RFC 9110 semantics | In progress |
-| HTTP/1.1 | `whitetext-h1`: RFC 9112 low-level layer | Done over TCP, in the Docker end-to-end matrix; TLS waits for browntls |
-| HTTP/2 | `whitetext-h2`: RFC 9113 and RFC 7541, `h2` and `h2c` | `h2c` done, in the Docker end-to-end matrix; `h2` waits for browntls |
+| HTTP/1.1 | `whitetext-h1`: RFC 9112 low-level layer | Done over TCP and TLS, in the Docker end-to-end matrix |
+| HTTP/2 | `whitetext-h2`: RFC 9113 and RFC 7541, `h2` and `h2c` | `h2c` and `h2` done, in the Docker end-to-end matrix |
 | Security mechanisms | `whitetext-security`: HTTP authentication, message signatures, digests, encrypted content coding | In progress |
 | Header fields | Optional field syntaxes of `whitetext-core`: Structured Fields, links, content disposition, origins and related RFCs | In progress |
 | Content codings | `whitetext-compression`: `gzip`, `deflate`, `br` and `zstd` over `titanium-press`, compression dictionaries (RFC 9842) | In progress |
-| High-level API | `whitetext`: client and server over the low-level layers | In progress (HTTP/1.1 and `h2c` over TCP) |
+| High-level API | `whitetext`: client and server over the low-level layers | In progress (HTTP/1.1 and HTTP/2 over TCP and TLS) |
 | HTTP extensions | RFC 8441, RFC 9218, RFC 7838, RFC 8336 as cargo features | In progress |
 | Caching extensions | RFC 8246, RFC 5861, RFC 9211, RFC 9213, RFC 9875 on the RFC 9111 cache; RFC 8673, RFC 7089 | In progress |
 | Internet-Drafts | draft-ietf-httpbis-resumable-upload-16, -unencoded-digest-05, -no-vary-search-11, -pre-denied-01 as cargo features ([Architecture](Architecture.md#internet-drafts)) | In progress |
-| WebSocket | `whitetext-ws`: RFC 6455 over HTTP/1.1 and HTTP/2 (RFC 8441), and the `whitetext` API | `ws://` done over HTTP/1.1 and `h2c`, in the Docker end-to-end matrix; `wss://` waits for browntls |
+| WebSocket | `whitetext-ws`: RFC 6455 over HTTP/1.1 and HTTP/2 (RFC 8441), and the `whitetext` API | `ws://` and `wss://` done over HTTP/1.1 and HTTP/2, in the Docker end-to-end matrix |
 | HTTP/3 | `whitetext-h3`: RFC 9114 and QPACK (RFC 9204) | Blocked on the QUIC library |
 
 ## Foundation
@@ -42,8 +42,8 @@ and the high-level API defines its own body type.
 
 ## HTTP/2
 
-The HTTP/2 milestone covers `h2c` first, over cleartext TCP; `h2` over TLS
-waits for the TLS integration. The low-level layers of
+The HTTP/2 milestone covered `h2c` first, over cleartext TCP, then `h2` over
+TLS. The low-level layers of
 [`whitetext-h2`](Architecture.md#http2-whitetext-h2) land in this order:
 
 | Step | Scope | Status |
@@ -54,6 +54,9 @@ waits for the TLS integration. The low-level layers of
 | Upgrade | Starting from an HTTP/1.1 `Upgrade: h2c` (RFC 7540 §3.2) | Done |
 | Server | `h2c` in the high-level server: prior knowledge and `Upgrade` | Done |
 | Client | `h2c` in the high-level client, with prior knowledge | Done |
+| TLS requirements | Versions and cipher suites of `h2` (RFC 9113 §9.2), feature `tls` | Done (sans-I/O) |
+| Server over TLS | HTTPS with browntls: HTTP/1.1 and `h2` by ALPN, feature `tls` | Done |
+| Client over TLS | The same in the client, with connections shared per origin | Done |
 | End-to-end | `h2c` both ways in the Docker matrix, against nginx, Apache httpd and curl | Done |
 
 ## Security mechanisms
@@ -120,8 +123,8 @@ followed: RFC 9113 for RFC 7540, and RFC 9110 for RFC 7230 and RFC 7231.
 |---|---|---|
 | Extended `CONNECT` (RFC 8441) | `SETTINGS_ENABLE_CONNECT_PROTOCOL`, `:protocol`, tunnels over `h2c` streams | Done (sans-I/O and Tokio), in the Docker end-to-end matrix with WebSockets through Apache httpd |
 | Priorities (RFC 9218) | `Priority` field, `PRIORITY_UPDATE`, `SETTINGS_NO_RFC7540_PRIORITIES`, server scheduling | Done (sans-I/O and Tokio `h2c` server) |
-| Alternative services (RFC 7838) | `Alt-Svc` and `Alt-Used` fields, `ALTSVC` frame, client cache | Done (sans-I/O and Tokio); using an alternative needs TLS (§2.1) |
-| `ORIGIN` frame (RFC 8336) | Frame and origin set | Sans-I/O done; the Tokio part waits for `h2` over TLS, since clients ignore the frame over `h2c` (§2.2) |
+| Alternative services (RFC 7838) | `Alt-Svc` and `Alt-Used` fields, `ALTSVC` frame, client cache | Done (sans-I/O and Tokio); the client does not use alternatives yet |
+| `ORIGIN` frame (RFC 8336) | Frame and origin set | Sans-I/O done; the Tokio client uses a connection for one origin only |
 
 ## WebSocket
 
@@ -135,7 +138,7 @@ the `whitetext` crate adds the Tokio API on top. It lands in this order:
 | Connection | Messages, fragments, control frames, UTF-8 checks, the closing handshake, limits | Done (sans-I/O) |
 | URIs | `ws` and `wss` URIs (§3) and their well-known URIs (RFC 8307) | Done (sans-I/O) |
 | Extensions | `permessage-deflate` (RFC 7692) | Not planned yet: compression is left out for now; servers decline it, clients do not offer it |
-| Tokio API | `ws://` client and server over HTTP/1.1 `Upgrade` and `h2c` extended `CONNECT` (`whitetext::websocket`) | Done; `wss://` waits for browntls |
+| Tokio API | `ws://` and `wss://` client and server over HTTP/1.1 `Upgrade` and HTTP/2 extended `CONNECT` (`whitetext::websocket`) | Done |
 | End-to-end tests | WebSocket scenarios in the Docker matrix: curl, and nginx and Apache httpd as proxies; subprotocol negotiation, a well-known URI (RFC 8307) and declined `permessage-deflate` offers (RFC 7692 §5) | Done |
 
 ## HTTP extensions
@@ -167,8 +170,8 @@ sans-I/O part in `whitetext-core` and the Tokio part in `whitetext`
 
 The RFCs that intermediaries and tunnels use, each a cargo feature with a
 sans-I/O module in `whitetext-core` and the Tokio part in `whitetext`
-([proxies and tunnels](Architecture.md#proxies-and-tunnels)). Parts that
-need TLS wait for browntls.
+([proxies and tunnels](Architecture.md#proxies-and-tunnels)). Tunnels
+run in cleartext and over TLS.
 
 | Step | Scope | Status |
 |---|---|---|
@@ -181,13 +184,13 @@ need TLS wait for browntls.
 | Well-known URIs | RFC 8615: names, paths, URIs, `well_known` module (sans-I/O) | Done |
 | Well-known URIs in the client and server | RFC 8615: `server::WellKnownRoutes`, `Client::well_known` | Done |
 | Capsule Protocol | RFC 9297: capsules, `DATAGRAM`, `Capsule-Protocol`, `capsule` module (sans-I/O); HTTP/3 datagrams wait for HTTP/3 | Done |
-| Capsule Protocol tunnels | RFC 9297: `capsule::Tunnel` over HTTP/1.1 `Upgrade` and `h2c` extended `CONNECT`, `capsule::Accept`, `Client::open_tunnel` | Done |
+| Capsule Protocol tunnels | RFC 9297: `capsule::Tunnel` over HTTP/1.1 `Upgrade` and HTTP/2 extended `CONNECT`, `capsule::Accept`, `Client::open_tunnel` | Done |
 | UDP proxying | RFC 9298: URI templates, targets, request and response rules, UDP payloads in HTTP Datagrams, `connect_udp` module (sans-I/O) | Done |
 | UDP proxying in the client and server | RFC 9298: `Client::connect_udp`, `connect_udp::UdpTunnel`, `server::UdpProxy`; setting the IPv4 don't-fragment bit explicitly needs a socket option outside Tokio | Done |
 | IP proxying | RFC 9484: URI templates, scopes, address and route capsules, IP packet checks, `connect_ip` module (sans-I/O) | Done |
-| IP proxying in the client and server | RFC 9484 requires TLS or QUIC (§4), and an IP proxy needs a TUN device or raw sockets | Waits for browntls |
+| IP proxying in the client and server | RFC 9484 requires TLS or QUIC (§4), and an IP proxy needs a TUN device or raw sockets | Planned |
 | TCP proxying (CONNECT-TCP) | draft-ietf-httpbis-connect-tcp-18: URI templates, targets, request and response rules, `DATA` and `FINAL_DATA` capsules, clean and abrupt ends, refusals of classic `CONNECT`, `connect_tcp` module (sans-I/O) | Done |
-| TCP proxying in the client and server | draft-ietf-httpbis-connect-tcp-18: `Client::connect_tcp`, `connect_tcp::TcpTunnel` with `relay`, `server::TcpProxy` (Happy Eyeballs, 100 (Continue), `Proxy-Status`), clean and abrupt closures as `FINAL_DATA`, TCP RST and `CONNECT_ERROR`; TLS early data and `https` proxies wait for browntls | Done |
+| TCP proxying in the client and server | draft-ietf-httpbis-connect-tcp-18: `Client::connect_tcp`, `connect_tcp::TcpTunnel` with `relay`, `server::TcpProxy` (Happy Eyeballs, 100 (Continue), `Proxy-Status`), clean and abrupt closures as `FINAL_DATA`, TCP RST and `CONNECT_ERROR`; not in TLS early data | Done |
 | Binary HTTP messages | RFC 9292: known- and indeterminate-length encoding, strict decoding, `bhttp` module (sans-I/O) | Done |
 | Binary HTTP messages in the client and server | RFC 9292: conversions from and to requests and responses with trailers and interim responses, `Client::send_binary`; Oblivious HTTP (RFC 9458) needs HPKE and is not planned here | Done |
 | Building protocols with HTTP | RFC 9205 (BCP 56): a review of the library and its extensions against the guidance, with gaps, in [Building on HTTP](BuildingOnHttp.md) | Done |

@@ -26,6 +26,7 @@
 //! | `priority` | RFC 9218 | `PRIORITY_UPDATE`, stream priorities, the `priority` scheduler |
 //! | `alt-svc` | RFC 7838 | The `ALTSVC` frame: `Event::AltSvc`, `Connection::send_altsvc` |
 //! | `origin-frame` | RFC 8336 | The `ORIGIN` frame and `origin::OriginSet`, for `h2` connections only |
+//! | `tls` | RFC 9113 §9.2 | `tls::check`, the TLS version and cipher suites HTTP/2 allows, for `h2` connections only |
 //!
 //! See the
 //! [roadmap](https://github.com/OxiBelt/whitetext/blob/main/docs/Roadmap.md).
@@ -38,5 +39,7 @@ pub mod hpack;
 pub mod origin;
 #[cfg(feature = "priority")]
 pub mod priority;
+#[cfg(feature = "tls")]
+pub mod tls;
 
 pub use conn::{Config, Connection, ConnectionError, Event, Role, SendError, UpgradeError};
