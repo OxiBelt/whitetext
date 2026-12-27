@@ -32,8 +32,9 @@
 //! about the connection of a response. Requests that need a connection to
 //! the same host at the same time wait for one handshake, which tells
 //! whether they can share it; after HTTP/1.1 was selected, the others open
-//! their own. Tunnels and WebSocket connections over TLS are not supported
-//! yet.
+//! their own. WebSocket connections and tunnels over TLS are HTTP/1.1
+//! upgrades on connections of their own, or streams of the HTTP/2
+//! connection with `Builder::https_extended_connect`.
 //!
 //! With the `alt-svc` feature, the client keeps the alternative services
 //! that servers advertise (RFC 7838), which [`Client::alternatives`]
@@ -245,6 +246,9 @@ struct Config {
     /// The HTTP/2 settings of `https` connections, when they offer it.
     #[cfg(all(feature = "h2", feature = "tls"))]
     https_http2: Option<whitetext_h2::Config>,
+    /// Whether tunnels to `https` targets use HTTP/2.
+    #[cfg(all(feature = "extended-connect", feature = "tls"))]
+    https_extended_connect: bool,
     /// Answers `401` challenges.
     #[cfg(feature = "auth")]
     authenticator: Option<auth::Shared>,
@@ -282,6 +286,8 @@ impl Default for Config {
             tls: None,
             #[cfg(all(feature = "h2", feature = "tls"))]
             https_http2: Some(tls::http2_config(Default::default())),
+            #[cfg(all(feature = "extended-connect", feature = "tls"))]
+            https_extended_connect: false,
             #[cfg(feature = "auth")]
             authenticator: None,
             #[cfg(feature = "redirect")]
@@ -872,6 +878,22 @@ impl Client {
             return self.inner.tls.is_some();
         }
         *scheme == Scheme::HTTP
+    }
+
+    /// Whether tunnels and WebSocket connections to `scheme` are extended
+    /// `CONNECT` requests over HTTP/2 rather than HTTP/1.1 upgrades.
+    #[cfg(all(feature = "h2", any(feature = "ws", feature = "capsule")))]
+    fn tunnels_over_http2(&self, scheme: Option<&Scheme>) -> bool {
+        let config = &self.inner.config;
+        #[cfg(feature = "tls")]
+        if scheme == Some(&Scheme::HTTPS) {
+            #[cfg(feature = "extended-connect")]
+            return config.https_extended_connect;
+            #[cfg(not(feature = "extended-connect"))]
+            return false;
+        }
+        let _ = scheme;
+        config.http2.is_some()
     }
 
     /// Opens a connection for HTTP/1.1.

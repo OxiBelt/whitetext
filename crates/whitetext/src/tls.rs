@@ -247,7 +247,8 @@ pub enum TlsError {
     /// certificate is not trusted, say, or the peer sent an alert.
     Library(browntls::Error),
     /// The connection negotiated a protocol by ALPN that is not HTTP, or
-    /// HTTP/2 where it is turned off.
+    /// HTTP/2 where it is turned off, or HTTP/1.1 for a request that needs
+    /// HTTP/2 (an extended `CONNECT`).
     UnsupportedProtocol,
     /// The connection negotiated `h2` with a TLS version or cipher suite
     /// that HTTP/2 prohibits (RFC 9113 §9.2).

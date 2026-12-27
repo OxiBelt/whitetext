@@ -13,7 +13,7 @@ use crate::client::pool::{Key, Pooled, Slot};
 use crate::client::stream::Stream;
 use crate::client::{Client, Inner, OnInformational, exchange};
 use crate::error::{Error, ErrorKind};
-use crate::tls::ApplicationProtocol;
+use crate::tls::{ApplicationProtocol, TlsError};
 
 /// How many connections a request tries when they close before taking it.
 /// Opening one for HTTP/2 and sending on it count separately.
@@ -124,7 +124,9 @@ impl Client {
                     }
                 }
             }
-            let idle = if pool {
+            // An idle HTTP/1.1 connection says nothing of what the server
+            // selects now, and an extended CONNECT needs HTTP/2.
+            let idle = if pool && head.protocol.is_none() {
                 self.inner.pool.take(key)
             } else {
                 None
@@ -137,6 +139,11 @@ impl Client {
                     None => continue,
                 },
             };
+            // The new connection is left to other requests.
+            if head.protocol.is_some() {
+                self.pool_slot(key).put(pooled);
+                return Err(TlsError::UnsupportedProtocol.into());
+            }
             let retry = if reused && head.method.is_idempotent() {
                 body.try_clone().map(|body| (head.clone(), body))
             } else {
@@ -308,9 +315,7 @@ impl Inner {
                     .adopt(key, Stream::Tls(io), self.h2_connector(config));
                 Ok(None)
             }
-            (ApplicationProtocol::Http2, None) => {
-                Err(crate::tls::TlsError::UnsupportedProtocol.into())
-            }
+            (ApplicationProtocol::Http2, None) => Err(TlsError::UnsupportedProtocol.into()),
         }
     }
 }

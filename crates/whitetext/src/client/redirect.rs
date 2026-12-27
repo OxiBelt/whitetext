@@ -95,7 +95,8 @@ impl Client {
             let response = self
                 .authenticated(Request::new(head, body), on_informational)
                 .await?;
-            if followed == max {
+            // The answer to an extended CONNECT is the protocol's to judge.
+            if followed == max || sent.protocol.is_some() {
                 return Ok(response);
             }
             let Some(Ok(redirect)) = Redirect::from_response(&base, &sent.method, &response.head)

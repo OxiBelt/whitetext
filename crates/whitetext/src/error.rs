@@ -39,7 +39,8 @@ pub enum ErrorKind {
     /// `https` URI is one that no certificate can name.
     InvalidUri,
     /// The URI scheme is not supported: `http` is, `https` with the `tls`
-    /// feature and `client::Builder::tls`, and `ws` for WebSocket.
+    /// feature and `client::Builder::tls`, and for WebSocket `ws` and `wss`
+    /// alike.
     UnsupportedScheme,
     /// A configured time limit passed.
     Timeout,

@@ -25,7 +25,10 @@ impl Stream {
             // Resetting it needs the connection itself.
             Self::Tcp(tcp) => Box::new(tcp),
             #[cfg(feature = "tls")]
-            tls => Box::new(tls),
+            Self::Tls(mut io) => {
+                io.hand_over();
+                Box::new(Self::Tls(io))
+            }
         }
     }
 

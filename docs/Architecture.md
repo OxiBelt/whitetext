@@ -290,9 +290,9 @@ as RFC 9113 alone says.
 
 | Extension | Feature | Sans-I/O | Tokio | Status |
 |---|---|---|---|---|
-| Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done over `h2c` |
-| Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done over `h2c` |
-| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done over `h2c` and HTTP/1.1, without using alternatives |
+| Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
+| Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
+| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, without using alternatives |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | waits for `h2` | Sans-I/O done; unused over `h2c` |
 
 #### Extended CONNECT (RFC 8441)
@@ -581,7 +581,19 @@ In the client:
 - `TlsInfo::for_response` tells about the connection of a response.
 - With `redirect`, redirects between `http` and `https` are followed as any
   change of origin; a `RedirectPolicy` can refuse the ones to `http`.
-- Tunnels and WebSocket connections over TLS are not supported yet.
+- WebSocket connections (`wss`) and tunnels (`open_tunnel`, `connect_udp` and
+  `connect_tcp` for `https` URIs) open an HTTP/1.1 connection of their own,
+  which offers only `http/1.1` by ALPN. `https_extended_connect` makes them
+  extended `CONNECT` streams of the host's `h2` connection instead (RFC
+  8441); since a server tells whether it accepts them only after the
+  handshake, that is a setting, and nothing falls back to HTTP/1.1.
+  `http2_prior_knowledge` has no say over `https`.
+- A connection handed to such a protocol sends its closure alert only when
+  the protocol closes it cleanly. An aborted CONNECT-TCP tunnel, or one
+  dropped early, ends without the alert, as
+  draft-ietf-httpbis-connect-tcp-18 §3.5 asks, and the peer reads an error. The
+  alert may wait for a peer that does not read, so a clean close takes at most
+  five seconds.
 
 A TLS stream may hold records back until it is flushed, so the connection
 drivers flush after they write. Closing one writes a closure alert, which a
@@ -603,7 +615,7 @@ IANA after RFC 6455 are accepted, and RFC 9110 replaces RFC 2616 for the
 HTTP semantics (a 426 response carries `Upgrade`, and `Upgrade` in an
 HTTP/1.0 request is ignored), RFC 8307 allows well-known URIs (RFC 8615)
 in `ws` and `wss`, and RFC 7936 only changes the IANA procedure of the
-subprotocol registry. `wss` needs TLS and waits for browntls. No extension
+subprotocol registry. `wss` runs over [TLS](#tls). No extension
 (§9) is negotiated: `permessage-deflate` (RFC 7692) is compression, which
 whitetext leaves out for now, and a server declines an offer of it by
 answering without `Sec-WebSocket-Extensions` (RFC 7692 §5).
@@ -703,31 +715,31 @@ Dropping every handle closes with 1000 once the queued commands are
 written, and gives the connection `CLOSE_TIMEOUT` to do so even if the
 peer stops reading.
 
-The transport is either the TCP connection after an HTTP/1.1 101
+The transport is either the TCP or TLS connection after an HTTP/1.1 101
 response, split into halves, or the request and response bodies of an
-`h2c` extended `CONNECT` stream (RFC 8441), where finishing the outgoing
+HTTP/2 extended `CONNECT` stream (RFC 8441), where finishing the outgoing
 body (`END_STREAM`) takes the place of closing TCP. The output goes into
 that body in pieces of at most 16 KiB, copied only once the body has
 room.
 
 - The client (`Client::websocket`, `Client::websocket_with`) maps `ws` to
-  `http` and refuses `wss` until TLS. `Client::websocket` parses `ws` and
+  `http` and `wss` to `https`. `Client::websocket` parses `ws` and
   `wss` URIs with `whitetext_ws::uri` and fails on an invalid one, such as
   one with a fragment (§4.1 step 1). Over HTTP/1.1 the handshake opens a
   connection of its own, never pooled, and checks the 101 response
-  before the frames flow; with HTTP/2 prior knowledge it sends the
-  extended `CONNECT` on the host's shared connection. Over HTTP/1.1 the
-  client resolves the host itself and holds a lock per IP address and
-  port from before the TCP connection until the handshake succeeded or
-  failed, so at most one of its WebSocket connections to an address is
-  CONNECTING at a time, whatever host name each used (§4.1 step 2); the
-  lock is forgotten once nobody holds or waits for it. Keys and masks
-  come from the operating system through `getrandom`, as RFC 6455 asks
-  for a strong source of entropy (§10.3): masks are drawn 64 at a time,
-  and a key or first batch of masks that cannot be drawn fails the
+  before the frames flow; with HTTP/2 prior knowledge, or for
+  `wss` with `https_extended_connect`, it sends the extended `CONNECT` on the
+  host's shared connection. Over HTTP/1.1 the client resolves the host itself
+  and holds a lock per IP address and port from before the TCP connection until
+  the handshake succeeded or failed, so at most one of its WebSocket
+  connections to an address is CONNECTING at a time, whatever host name each
+  used (§4.1 step 2); the lock is forgotten once nobody holds or waits for it.
+  Keys and masks come from the operating system through `getrandom`, as RFC
+  6455 asks for a strong source of entropy (§10.3): masks are drawn 64 at a
+  time, and a key or first batch of masks that cannot be drawn fails the
   handshake before the request is sent. Should a later batch fail, the
-  connection goes on with masks from SipHash keyed with the standard
-  library's `RandomState` rather than stop mid-connection.
+  connection goes on with masks from SipHash keyed with the standard library's
+  `RandomState` rather than stop mid-connection.
 - The server's service reads the handshake with `Accept::read`, which
   answers an invalid one with 400 or 426, and answers with the response of
   `Accept::accept`. Over HTTP/1.1 that response's body carries a one-shot
