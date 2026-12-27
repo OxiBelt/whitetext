@@ -6,6 +6,15 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
+  (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
+  that extension (RFC 7692 §5 and §7.1) in `deflate`:
+  `ClientHandshake::with_deflate` offers it, `ClientHandshake::accepted`
+  reports the subprotocol and the `deflate::Params` the server accepted,
+  and `ServerHandshake::extensions` and `accept_deflate` let a server read
+  the offers and accept it. A client now fails with
+  `HandshakeError::InvalidExtension` on a `Sec-WebSocket-Extensions` it
+  cannot parse. Messages are not compressed yet.
 - Docker end-to-end tests: groupware scenarios (`tests/e2e/groupware.py`)
   of CalDAV, CardDAV, collection synchronization and CalDAV scheduling,
   in the jobs of the nginx suite. A Python client on the `caldav` library

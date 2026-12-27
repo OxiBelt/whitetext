@@ -96,7 +96,7 @@ whitetext-security = { path = "../crates/whitetext-security", features = [
   "signatures",
   "unencoded-digest",
 ] }
-whitetext-ws = { path = "../crates/whitetext-ws" }
+whitetext-ws = { path = "../crates/whitetext-ws", features = ["permessage-deflate"] }
 libfuzzer-sys = "0.4"
 
 [lints.rust]

@@ -338,6 +338,22 @@ fn ws_handshake() -> Vec<Vec<u8>> {
           Sec-WebSocket-Protocol: chat\r\n\r\n",
         b"\x01HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
           Connection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n",
+        // RFC 7692 §5.2 and §7.1.
+        b"\x00GET /chat HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\n\
+          Connection: Upgrade\r\n\
+          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+          Sec-WebSocket-Extensions: permessage-deflate; foo=x, \
+          permessage-deflate; server_max_window_bits=\"10\"; \
+          client_max_window_bits\r\n\
+          Sec-WebSocket-Extensions: permessage-deflate; \
+          client_no_context_takeover\r\n\
+          Sec-WebSocket-Version: 13\r\n\r\n",
+        b"\x01HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+          Connection: Upgrade\r\n\
+          Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\
+          Sec-WebSocket-Extensions: permessage-deflate; \
+          server_no_context_takeover; client_no_context_takeover; \
+          server_max_window_bits=8\r\n\r\n",
     ]
     .iter()
     .map(|s| s.to_vec())
