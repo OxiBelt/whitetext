@@ -2,8 +2,8 @@
 
 use core::fmt;
 
-use super::MAX_DEPTH;
 use super::number::{Integer, Simple, from_half, from_single};
+use super::{InvalidValue, MAX_DEPTH, Value};
 
 /// The start of a data item, or a whole one that has no items inside, as
 /// [`Decoder::token`] reads it.
@@ -74,6 +74,12 @@ pub enum DecodeErrorKind {
     TooDeep,
     /// A text string is not UTF-8.
     InvalidUtf8,
+    /// The item is well-formed but not valid.
+    Invalid(InvalidValue),
+    /// The item is not in the deterministic encoding that
+    /// [`DecodeOptions::deterministic`](super::DecodeOptions::deterministic)
+    /// asks for.
+    NotDeterministic,
 }
 
 impl DecodeError {
@@ -104,6 +110,8 @@ impl fmt::Display for DecodeErrorKind {
             Self::UnexpectedBreak => "unexpected break",
             Self::TooDeep => "nested too deeply",
             Self::InvalidUtf8 => "text string is not UTF-8",
+            Self::Invalid(e) => return e.fmt(f),
+            Self::NotDeterministic => "not in deterministic encoding",
         })
     }
 }
@@ -117,14 +125,14 @@ impl fmt::Display for DecodeError {
 impl core::error::Error for DecodeError {}
 
 /// An initial byte with its argument (RFC 8949 §3).
-struct Head {
+pub(super) struct Head {
     offset: usize,
-    major: u8,
+    pub(super) major: u8,
     /// The additional information.
     info: u8,
     /// `None` for additional information 31: an indefinite length, or the
     /// "break" of major type 7.
-    argument: Option<u64>,
+    pub(super) argument: Option<u64>,
 }
 
 impl Head {
@@ -132,16 +140,31 @@ impl Head {
         self.major == 7 && self.argument.is_none()
     }
 
-    fn error(&self, kind: DecodeErrorKind) -> DecodeError {
+    pub(super) fn error(&self, kind: DecodeErrorKind) -> DecodeError {
         DecodeError::new(self.offset, kind)
+    }
+}
+
+/// A string of definite length, or a chunk of one of indefinite length.
+pub(super) struct Chunk<'a> {
+    offset: usize,
+    pub(super) bytes: &'a [u8],
+}
+
+impl<'a> Chunk<'a> {
+    pub(super) fn text(&self) -> Result<&'a str, DecodeError> {
+        core::str::from_utf8(self.bytes)
+            .map_err(|_| DecodeError::new(self.offset, DecodeErrorKind::InvalidUtf8))
     }
 }
 
 /// Reads data items from a slice, without allocating.
 ///
+/// [`value`](Self::value) reads a whole item into a [`Value`].
 /// [`token`](Self::token) reads one item start at a time, for applications
 /// that handle large items piece by piece; it does not check how the
-/// tokens fit together. [`skip`](Self::skip) passes over a whole item and
+/// tokens fit together, but the items inside can be read with `value`
+/// again. [`skip`](Self::skip) passes over a whole item and
 /// checks that it is well-formed (RFC 8949 §5.3 and Appendix C).
 ///
 /// The decoder does no I/O. When a call fails with
@@ -200,7 +223,12 @@ impl<'a> Decoder<'a> {
     pub fn skip(&mut self) -> Result<&'a [u8], DecodeError> {
         let start = self.position;
         self.atomic(|d| d.skip_item(0, false))?;
-        Ok(&self.input[start..self.position])
+        Ok(self.since(start))
+    }
+
+    /// The bytes read since the position was `start`.
+    pub(super) fn since(&self, start: usize) -> &'a [u8] {
+        &self.input[start..self.position]
     }
 
     /// Runs `read`, going back to the current position if it fails.
@@ -262,9 +290,8 @@ impl<'a> Decoder<'a> {
             (2, Some(len)) => Token::Bytes(self.take(len)?),
             (3, Some(len)) => {
                 let bytes = self.take(len)?;
-                let text = core::str::from_utf8(bytes)
-                    .map_err(|_| head.error(DecodeErrorKind::InvalidUtf8))?;
-                Token::Text(text)
+                let offset = head.offset;
+                Token::Text(Chunk { offset, bytes }.text()?)
             }
             (2, None) => Token::BytesStart,
             (3, None) => Token::TextStart,
@@ -276,25 +303,39 @@ impl<'a> Decoder<'a> {
         })
     }
 
-    /// Passes over an item inside `depth` others. Returns `false`, having
-    /// read it, for a "break", which only `breakable` positions may have.
-    fn skip_item(&mut self, depth: usize, breakable: bool) -> Result<bool, DecodeError> {
+    /// The start of an item inside `depth` others, or `None` for a "break",
+    /// which only `breakable` positions may have.
+    pub(super) fn item_head(
+        &mut self,
+        depth: usize,
+        max_depth: usize,
+        breakable: bool,
+    ) -> Result<Option<Head>, DecodeError> {
         let head = self.head()?;
         if head.is_break() {
             return if breakable {
-                Ok(false)
+                Ok(None)
             } else {
                 Err(head.error(DecodeErrorKind::UnexpectedBreak))
             };
         }
-        if head.major >= 4 && head.major <= 6 && depth >= MAX_DEPTH {
+        if matches!(head.major, 4..=6) && depth >= max_depth {
             return Err(head.error(DecodeErrorKind::TooDeep));
         }
+        Ok(Some(head))
+    }
+
+    /// Passes over an item inside `depth` others. Returns `false` for a
+    /// "break", as [`item_head`](Self::item_head) does.
+    fn skip_item(&mut self, depth: usize, breakable: bool) -> Result<bool, DecodeError> {
+        let Some(head) = self.item_head(depth, MAX_DEPTH, breakable)? else {
+            return Ok(false);
+        };
         match (head.major, head.argument) {
             (2 | 3, Some(len)) => {
                 self.take(len)?;
             }
-            (2 | 3, None) => while self.chunk(head.major)?.is_some() {},
+            (2 | 3, None) => while self.chunk(&head)?.is_some() {},
             // Each item takes at least a byte, so a wrong length ends the
             // loop at the end of the input.
             (4, Some(len)) => {
@@ -322,17 +363,40 @@ impl<'a> Decoder<'a> {
         Ok(true)
     }
 
-    /// The next chunk of a string of indefinite length and major type
-    /// `major`, or `None` at its end.
-    fn chunk(&mut self, major: u8) -> Result<Option<&'a [u8]>, DecodeError> {
+    /// The next chunk of the string of indefinite length that `string`
+    /// starts, or `None` at its end.
+    pub(super) fn chunk(&mut self, string: &Head) -> Result<Option<Chunk<'a>>, DecodeError> {
         let head = self.head()?;
         if head.is_break() {
             return Ok(None);
         }
         match head.argument {
-            Some(len) if head.major == major => self.take(len).map(Some),
+            Some(len) if head.major == string.major => Ok(Some(Chunk {
+                offset: head.offset,
+                bytes: self.take(len)?,
+            })),
             _ => Err(head.error(DecodeErrorKind::InvalidChunk)),
         }
+    }
+
+    /// The value of an item that has no items inside.
+    pub(super) fn leaf(&mut self, head: &Head) -> Result<Value, DecodeError> {
+        Ok(match self.token_of(head)? {
+            Token::Integer(n) => Value::Integer(n),
+            Token::Bytes(bytes) => bytes.into(),
+            Token::Text(text) => text.into(),
+            Token::Bool(b) => Value::Bool(b),
+            Token::Null => Value::Null,
+            Token::Undefined => Value::Undefined,
+            Token::Simple(simple) => Value::Simple(simple),
+            Token::Float(n) => Value::Float(n),
+            Token::BytesStart
+            | Token::TextStart
+            | Token::Array(_)
+            | Token::Map(_)
+            | Token::Tag(_)
+            | Token::Break => return Err(head.error(DecodeErrorKind::UnexpectedBreak)),
+        })
     }
 }
 

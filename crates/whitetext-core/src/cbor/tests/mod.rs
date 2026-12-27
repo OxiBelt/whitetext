@@ -3,6 +3,8 @@ use alloc::vec::Vec;
 mod encoder;
 mod rfc;
 mod tokens;
+mod validity;
+mod values;
 
 /// The bytes that hexadecimal digits, with spaces between them, stand for.
 fn hex(digits: &str) -> Vec<u8> {

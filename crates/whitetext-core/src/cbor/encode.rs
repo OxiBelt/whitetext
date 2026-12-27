@@ -4,6 +4,9 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use super::number::{Integer, Shortest, Simple, shortest};
+use super::validate::{Entry, InvalidValue};
+use super::value::{Bignum, Value};
+use super::{Map, tag};
 
 /// Writes an initial byte with its argument in the shortest form (§4.1).
 pub(super) fn head(out: &mut Vec<u8>, major: u8, argument: u64) {
@@ -56,6 +59,148 @@ pub(super) fn float(out: &mut Vec<u8>, number: f64) {
             out.push(0xFB);
             out.extend_from_slice(&bits.to_be_bytes());
         }
+    }
+}
+
+/// Writes an integer of any size in its preferred form (§3.4.3).
+pub(super) fn bignum(out: &mut Vec<u8>, n: &Bignum<'_>) {
+    match *n {
+        Bignum::Integer(n) => integer(out, n),
+        Bignum::Large(negative, argument) => {
+            let number = if negative {
+                tag::NEGATIVE_BIGNUM
+            } else {
+                tag::BIGNUM
+            };
+            head(out, 6, number);
+            bytes(out, argument);
+        }
+    }
+}
+
+/// Writes a value as it is.
+pub(super) fn value(out: &mut Vec<u8>, v: &Value) {
+    match v {
+        Value::Integer(n) => integer(out, *n),
+        Value::Bytes(b) => bytes(out, b),
+        Value::Text(t) => text(out, t),
+        Value::Array(items) => {
+            head(out, 4, items.len() as u64);
+            for item in items {
+                value(out, item);
+            }
+        }
+        Value::Map(map) => {
+            head(out, 5, map.len() as u64);
+            for (key, item) in map.iter() {
+                value(out, key);
+                value(out, item);
+            }
+        }
+        Value::Tag(number, content) => {
+            head(out, 6, *number);
+            value(out, content);
+        }
+        Value::Bool(b) => out.push(bool(*b)),
+        Value::Null => out.push(NULL),
+        Value::Undefined => out.push(UNDEFINED),
+        Value::Simple(s) => head(out, 7, s.value().into()),
+        Value::Float(n) => float(out, *n),
+    }
+}
+
+/// The order of the keys of a map in deterministic encoding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyOrder {
+    /// The bytewise lexicographic order of the encoded keys: the core
+    /// deterministic encoding requirements (RFC 8949 §4.2.1).
+    Bytewise,
+    /// Shorter encoded keys first, then bytewise (RFC 8949 §4.2.3): what
+    /// RFC 7049 §3.9 called canonical CBOR.
+    LengthFirst,
+}
+
+fn deterministic(out: &mut Vec<u8>, v: &Value, order: KeyOrder) {
+    match v {
+        Value::Array(items) => {
+            head(out, 4, items.len() as u64);
+            for item in items {
+                deterministic(out, item, order);
+            }
+        }
+        Value::Map(map) => deterministic_map(out, map, order),
+        Value::Tag(number, content) => {
+            if let Some(n) = v.bignum() {
+                bignum(out, &n);
+            } else {
+                head(out, 6, *number);
+                deterministic(out, content, order);
+            }
+        }
+        _ => value(out, v),
+    }
+}
+
+fn deterministic_map(out: &mut Vec<u8>, map: &Map, order: KeyOrder) {
+    head(out, 5, map.len() as u64);
+    let start = out.len();
+    let mut entries = Vec::with_capacity(map.len());
+    for (key, item) in map.iter() {
+        let at = out.len();
+        deterministic(out, key, order);
+        let key = at..out.len();
+        deterministic(out, item, order);
+        entries.push(Entry {
+            key,
+            end: out.len(),
+        });
+    }
+    let compare = |a: &Entry, b: &Entry| {
+        let bytewise = out[a.key.clone()].cmp(&out[b.key.clone()]);
+        match order {
+            KeyOrder::Bytewise => bytewise,
+            KeyOrder::LengthFirst => a.key.len().cmp(&b.key.len()).then(bytewise),
+        }
+    };
+    if !entries.is_sorted_by(|a, b| compare(a, b).is_le()) {
+        entries.sort_by(compare);
+        let mut sorted = Vec::with_capacity(out.len() - start);
+        for entry in &entries {
+            sorted.extend_from_slice(&out[entry.key.start..entry.end]);
+        }
+        out.truncate(start);
+        out.extend_from_slice(&sorted);
+    }
+}
+
+impl Value {
+    /// Encodes the value in preferred serialization (RFC 8949 §4.1): the
+    /// shortest form of integers, lengths and floating-point numbers, and
+    /// definite lengths. Maps keep their order and tags are written as they
+    /// are; whether the value is [valid](Self::validate) is not checked.
+    pub fn to_cbor(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        value(&mut out, self);
+        out
+    }
+
+    /// Encodes the value deterministically (RFC 8949 §4.2): in preferred
+    /// serialization with the keys of maps in `order`. The value must be
+    /// [valid](Self::validate).
+    ///
+    /// A bignum loses its leading zeros and becomes an integer if it fits
+    /// one (§3.4.3). Beyond that, values that a protocol may regard as the
+    /// same stay different (§4.2.2): `1` and `1.0`, `0.0` and `-0.0`, NaNs
+    /// with different bits.
+    pub fn to_deterministic(&self, order: KeyOrder) -> Result<Vec<u8>, InvalidValue> {
+        self.validate()?;
+        Ok(self.deterministic(order))
+    }
+
+    pub(super) fn deterministic(&self, order: KeyOrder) -> Vec<u8> {
+        let mut out = Vec::new();
+        deterministic(&mut out, self, order);
+        out
     }
 }
 
@@ -118,7 +263,7 @@ pub enum EncodeError {
     /// [`Encoder::end`] was called where no item of indefinite length can
     /// end, such as between a key and its value.
     UnexpectedEnd,
-    /// A map has more than 2^63 pairs.
+    /// A map has 2^63 pairs or more.
     TooLong,
 }
 
@@ -190,10 +335,20 @@ impl Encoder {
         self.item(|out| head(out, 7, simple.value().into()))
     }
 
-    /// Writes a floating-point number.
+    /// Writes a floating-point number. The conversion of an `f32` that is a
+    /// signaling NaN may make it a quiet one; `Value::from` does not.
     pub fn float(&mut self, number: impl Into<f64>) -> &mut Self {
         let number = number.into();
         self.item(|out| float(out, number))
+    }
+
+    /// Writes a value as [`Value::to_cbor`] does.
+    pub fn value(&mut self, v: &Value) -> &mut Self {
+        match v {
+            Value::Bytes(data) => self.bytes(data),
+            Value::Text(data) => self.text(data),
+            _ => self.item(|out| value(out, v)),
+        }
     }
 
     /// Starts an array; the next `len` items are its content.
