@@ -253,7 +253,9 @@ where
 /// request with 2xx.
 #[non_exhaustive]
 pub struct Upgraded<T> {
-    /// The request that asked for the switch.
+    /// The request that asked for the switch, as the client sent it: what
+    /// a wrapper around the service changed, such as the fields that a
+    /// reverse proxy removes, is not in it.
     pub request: RequestHead,
     /// The transport, after the HTTP/1.1 response.
     pub io: T,

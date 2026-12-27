@@ -196,6 +196,34 @@ fn forged_fields_are_removed() {
     assert_eq!(names(&map), ["host", "client-certs"]);
 }
 
+/// A client cannot have the next hop drop the proxy's fields.
+#[test]
+fn nominated_fields_stay() {
+    let cert = ClientCert::new(der("MAA=")).unwrap();
+    for (lines, kept) in [
+        (&["client-cert"][..], None),
+        (
+            &["close , Client-Cert,client_cert-chain", ","],
+            Some("close"),
+        ),
+        (&["x", "client-cert, close"], Some("x, close")),
+        (&["close", "client-certs"], Some("close")),
+    ] {
+        let mut fields: Vec<_> = lines.iter().map(|line| ("connection", *line)).collect();
+        fields.push(("a", "b"));
+        let mut headers = headers(&fields);
+        replace(&mut headers, Some(&cert));
+        assert!(headers.contains("client-cert"));
+        let value = headers.get("connection").map(HeaderValue::as_bytes);
+        assert_eq!(value, kept.map(str::as_bytes));
+    }
+    // What does not name a field is not touched.
+    let mut other = headers(&[("connection", "close,x"), ("connection", "")]);
+    assert!(!remove(&mut other));
+    assert_eq!(other.len(), 2);
+    assert!(remove(&mut headers(&[("connection", "client-cert-chain")])));
+}
+
 #[test]
 fn values_and_debug() {
     let cert = ClientCert::new([0x30, 0]).unwrap();
