@@ -180,6 +180,12 @@ pub const TARGETS: &[Target] = &[
         crate::cookie_jar,
         crate::seeds_cookie::cookie_jar,
     ),
+    ("cbor", crate::cbor, crate::seeds_data::cbor),
+    (
+        "cbor_encoder",
+        crate::cbor_encoder,
+        crate::seeds_data::cbor_encoder,
+    ),
     (
         "compression_decode",
         crate::compression_decode,
@@ -621,6 +627,7 @@ fn json_formats() -> Vec<Vec<u8>> {
         b"<https://example.org/a>\n; rel=\"author\"\n; anchor=\"https://example.org/r\",\n<https://example.org/b>; rel=memento",
         br#"{"linkset":[{"next":[{"href":"/a","type":"a","type*":[{"value":"b"},{"value":"c"}],"media*":[{"value":"m"},{"value":"n","language":"en"}]}]}]}"#,
         br#"{"linkset":[{"next":[{"href":"/a","title":"a","TITLE":"b","Media*":[{"value":"m"},{"value":"n"}]}]}]}"#,
+        br#"{"a":"\ud800","b":"\udc00\ud83d\ude00","\ud801":1,"\udc01":2,"a":"\uffff"}"#,
     ]
     .iter()
     .map(|s| s.to_vec())

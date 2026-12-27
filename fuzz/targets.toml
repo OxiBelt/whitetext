@@ -481,3 +481,13 @@ sources = [
   "crates/whitetext-core/src/content_disposition.rs",
 ]
 harness = ["fuzz/src/form_data.rs", "fuzz/src/multipart_body.rs"]
+
+[targets.cbor]
+harness = ["fuzz/src/cbor.rs", "fuzz/src/seeds_data.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/cbor/**", "crates/whitetext-core/src/json/**", "crates/whitetext-core/src/encoding.rs", "crates/whitetext-core/src/date.rs", "crates/whitetext-core/src/uri.rs", "crates/whitetext-core/src/uri/**"]
+
+[targets.cbor_encoder]
+harness = ["fuzz/src/cbor.rs", "fuzz/src/seeds_data.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/cbor/**"]
