@@ -1,0 +1,43 @@
+[package]
+name = "whitetext-compression"
+description = "Sans-I/O HTTP content codings (gzip, deflate, br, zstd) for whitetext"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Released by scripts/release/release_contract.py (RELEASE_CRATES).
+publish.workspace = true
+documentation = "https://docs.rs/whitetext-compression"
+readme = "README.md"
+keywords = ["http", "compression", "gzip", "brotli", "zstd"]
+categories = ["network-programming", "web-programming", "compression", "no-std"]
+include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+# Each content coding is a feature (docs/Architecture.md#content-codings-whitetext-compression).
+[features]
+default = ["std", "gzip", "deflate", "brotli", "zstd"]
+# Finds the processor's instructions at run time (`titanium-press/std`);
+# without it, the codecs use those of the build target.
+std = ["titanium-press/std"]
+# The `gzip` coding (RFC 9110 §8.4.1.3, RFC 1952).
+gzip = []
+# The `deflate` coding (RFC 9110 §8.4.1.2): the zlib format (RFC 1950)
+# around DEFLATE (RFC 1951).
+deflate = []
+# The `br` coding: Brotli (RFC 7932).
+brotli = []
+# The `zstd` coding: Zstandard (RFC 8878) with windows of at most 8 MB
+# (RFC 9659).
+zstd = []
+
+[dependencies]
+whitetext-core = { workspace = true, features = ["negotiation"] }
+# The compression formats themselves (docs/Maintenance.md#dependencies).
+titanium-press = { version = "0.1", default-features = false }
+
+[lints]
+workspace = true

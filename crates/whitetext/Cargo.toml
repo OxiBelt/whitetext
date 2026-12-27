@@ -230,6 +230,17 @@ cookie = ["whitetext-core/cookie"]
 tls = ["dep:browntls", "whitetext-core/tls", "whitetext-h2?/tls"]
 tls12 = ["tls", "browntls/tls12"]
 
+# The content codings (RFC 9110 §8.4.1): `whitetext::compression`
+# (`whitetext-compression`) with the codings of the features.
+# `gzip` (RFC 1952).
+gzip = ["dep:whitetext-compression", "whitetext-compression/gzip"]
+# `deflate`: zlib (RFC 1950) around DEFLATE (RFC 1951).
+deflate = ["dep:whitetext-compression", "whitetext-compression/deflate"]
+# `br`: Brotli (RFC 7932).
+brotli = ["dep:whitetext-compression", "whitetext-compression/brotli"]
+# `zstd`: Zstandard (RFC 8878, RFC 9659).
+zstd = ["dep:whitetext-compression", "whitetext-compression/zstd"]
+
 # HTTP security mechanisms (authentication schemes, message signatures,
 # digests, encrypted content coding): `whitetext::security`
 # (`whitetext-security`).
@@ -260,6 +271,7 @@ signatures = ["security", "whitetext-security/signatures"]
 
 [dependencies]
 whitetext-core = { workspace = true }
+whitetext-compression = { workspace = true, features = ["std"], optional = true }
 whitetext-h1 = { workspace = true, optional = true }
 whitetext-h2 = { workspace = true, optional = true }
 whitetext-security = { workspace = true, optional = true }

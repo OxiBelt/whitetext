@@ -1021,6 +1021,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "titanium-press"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7dd465941fd58decb7890729df802c2f25e123ad02c87085ade856cdaa9bf4c4"
+
+[[package]]
 name = "tokio"
 version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1097,12 +1103,21 @@ dependencies = [
  "getrandom",
  "p256",
  "tokio",
+ "whitetext-compression",
  "whitetext-core",
  "whitetext-h1",
  "whitetext-h2",
  "whitetext-security",
  "whitetext-ws",
  "zeroize",
+]
+
+[[package]]
+name = "whitetext-compression"
+version = "0.0.0-dev"
+dependencies = [
+ "titanium-press",
+ "whitetext-core",
 ]
 
 [[package]]

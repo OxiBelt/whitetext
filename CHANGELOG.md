@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- New crate `whitetext-compression`, which `whitetext` adds as
+  `whitetext::compression` with the features `gzip`, `deflate`, `brotli`
+  and `zstd`: the HTTP content codings without I/O, over the codecs of
+  `titanium-press` 0.1. `Decoder` decodes one coding or all of a
+  `Content-Encoding`, with a limit on the decoded size, and refuses `zstd`
+  windows over 8 MB (RFC 9659); `Encoder` encodes and flushes;
+  `negotiate::ResponsePolicy` chooses a response's coding from
+  `Accept-Encoding` and updates its fields.
 - `whitetext`: with the `tls` feature, HTTPS in the client with browntls.
   `client::Builder::tls` supports `https` requests over HTTP/2 (`h2`) or
   HTTP/1.1, as ALPN selects (`https_http2` and `https_http2_config` set

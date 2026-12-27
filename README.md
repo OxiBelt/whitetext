@@ -16,6 +16,10 @@ Both also run over TLS (feature `tls`, with
   on by default) ([README](crates/whitetext/README.md)).
 - `crates/whitetext-core`: protocol-independent HTTP types shared by every
   layer ([README](crates/whitetext-core/README.md)).
+- `crates/whitetext-compression`: the HTTP content codings `gzip`,
+  `deflate`, `br` and `zstd` without I/O, as `whitetext::compression` with
+  the features `gzip`, `deflate`, `brotli` and `zstd`
+  ([README](crates/whitetext-compression/README.md)).
 - `crates/whitetext-h1`: the HTTP/1.1 low-level connection layer
   ([README](crates/whitetext-h1/README.md)).
 - `crates/whitetext-h2`: the HTTP/2 low-level connection layer, for `h2` and
