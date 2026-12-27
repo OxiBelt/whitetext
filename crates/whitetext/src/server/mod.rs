@@ -38,6 +38,8 @@
 //! With the `gzip`, `deflate`, `brotli` and `zstd` features, [`Compress`]
 //! encodes the responses of a service in the content coding that the
 //! client prefers, and [`Decompress`] decodes the content of requests.
+//! With the `compression-dictionary` feature, [`Compress`] also uses the
+//! dictionaries that clients have (RFC 9842, [`Dictionaries`]).
 //!
 //! With the `form-data` feature, [`form_data`] reads the forms in
 //! requests (RFC 7578) or builds the responses that refuse them.
@@ -110,6 +112,8 @@ mod conn;
 mod connect_tcp;
 #[cfg(feature = "connect-udp")]
 mod connect_udp;
+#[cfg(feature = "compression-dictionary")]
+mod dictionary;
 #[cfg(feature = "digest-auth")]
 mod digest;
 #[cfg(feature = "early-data")]
@@ -176,6 +180,8 @@ pub use conn::serve_connection;
 pub use connect_tcp::TcpProxy;
 #[cfg(feature = "connect-udp")]
 pub use connect_udp::UdpProxy;
+#[cfg(feature = "compression-dictionary")]
+pub use dictionary::Dictionaries;
 #[cfg(feature = "digest-auth")]
 pub use digest::{DEFAULT_MAX_NONCES, NONCE_COUNT_WINDOW, RequireDigest};
 #[cfg(feature = "early-data")]

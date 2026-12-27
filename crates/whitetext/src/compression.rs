@@ -12,6 +12,10 @@
 //!   `server::Compress` encodes responses and `server::Decompress` decodes
 //!   requests.
 //!
+//! With the feature `compression-dictionary`, `client::Dictionaries` and
+//! `server::Dictionaries` add the codings `dcz` and, with `brotli`, `dcb`
+//! (RFC 9842), which compress with content that the client already has.
+//!
 //! ```
 //! # #[cfg(feature = "gzip")]
 //! # async fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -89,16 +93,34 @@ pub fn encode_body(
     coding: ContentCoding,
     options: &EncodeOptions,
 ) -> Result<Body, UnsupportedCoding> {
-    let mut encoder = Encoder::new(coding, options)?;
+    Ok(encode_with(body, Encoder::new(coding, options)?))
+}
+
+/// Encodes `body` in `coding` with `dictionary` (RFC 9842), which the
+/// recipient must have, as [`encode_body`] does without. Fails if the build
+/// does not have the coding.
+#[cfg(feature = "compression-dictionary")]
+pub fn encode_body_with_dictionary(
+    body: Body,
+    coding: dictionary::DictionaryCoding,
+    dictionary: &dictionary::PreparedDictionary,
+    options: &EncodeOptions,
+) -> Result<Body, UnsupportedCoding> {
+    let encoder = Encoder::with_dictionary(coding, dictionary, options)?;
+    Ok(encode_with(body, encoder))
+}
+
+/// `body`, encoded by `encoder`.
+fn encode_with(body: Body, mut encoder: Encoder) -> Body {
     if let Some(data) = body.full_data().filter(|data| data.len() <= AT_ONCE) {
         let mut encoded = Vec::with_capacity(data.len() / 2 + 64);
         encoder.encode(data, &mut encoded);
         encoder.finish(&mut encoded);
         let mut out = Body::full(encoded);
         out.inherit(&body);
-        return Ok(out);
+        return out;
     }
-    Ok(Body::coded(Coded::new(body, Codec::Encoder(encoder))))
+    Body::coded(Coded::new(body, Codec::Encoder(encoder)))
 }
 
 /// Decodes the content of the `response` to a `method` request, and removes

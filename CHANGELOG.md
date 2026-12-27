@@ -75,6 +75,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
   (`Syntax`), `tree` for the registration tree (`Tree`),
   `has_restricted_names` and `is_restricted_name` for the names that can be
   registered, and `is_composite`.
+- `whitetext`: `server::Dictionaries` with `server::Compress::dictionaries`
+  (features `h1` and `compression-dictionary`) compresses responses as
+  `dcz`, or `dcb` with the feature `brotli`, for clients that have one of
+  the server's compression dictionaries (RFC 9842), and
+  `compression::encode_body_with_dictionary` does so for a body.
 - `whitetext`: `client::Dictionaries` with `client::Builder::dictionaries`
   (features `h1` and `compression-dictionary`) keeps the responses that
   servers offer as compression dictionaries (RFC 9842), offers the best one

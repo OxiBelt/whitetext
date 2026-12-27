@@ -56,6 +56,7 @@ run -p whitetext --no-default-features --features h1,scram,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,mutual,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,gzip,zstd --locked
+run -p whitetext --no-default-features --features h1,gzip,compression-dictionary --locked
 run -p whitetext-compression --no-default-features --locked
 run -p whitetext-compression --no-default-features --features gzip --locked
 run -p whitetext-compression --no-default-features --features deflate --locked

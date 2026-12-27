@@ -2,19 +2,39 @@
 
 use std::future::Future;
 
+#[cfg(feature = "compression-dictionary")]
+use whitetext_compression::dictionary::{AVAILABLE_DICTIONARY, DICTIONARY_ID, Offer};
+#[cfg(feature = "compression-dictionary")]
+use whitetext_compression::negotiate::Chosen;
 use whitetext_compression::negotiate::{self, ResponsePolicy};
 use whitetext_compression::{
     ContentCoding, DecodeOptions, Decoder, EncodeOptions, content_codings,
 };
 use whitetext_core::{HeaderMap, HeaderName, Method, Request, Response};
 
+#[cfg(feature = "compression-dictionary")]
+use super::Dictionaries;
 use super::Service;
 use crate::body::Body;
+#[cfg(feature = "compression-dictionary")]
+use crate::compression::encode_body_with_dictionary;
 use crate::compression::{decode_with, encode_body};
 
 /// The most bytes that the content of a request may decode to unless
 /// [`Decompress::max_decoded`] says otherwise: 64 MiB.
 pub const DEFAULT_MAX_DECODED: u64 = 64 << 20;
+
+/// The request's fields besides `Accept-Encoding` that decide whether a
+/// response is compressed with a dictionary: the offer, and what
+/// `is_readable` looks at.
+#[cfg(feature = "compression-dictionary")]
+const OFFER_FIELDS: [HeaderName; 5] = [
+    AVAILABLE_DICTIONARY,
+    DICTIONARY_ID,
+    HeaderName::from_static("sec-fetch-site"),
+    HeaderName::from_static("sec-fetch-mode"),
+    HeaderName::from_static("origin"),
+];
 
 /// Wraps a [`Service`] so that its responses are encoded for clients that
 /// accept it (RFC 9110 §8.4, §12.5.3).
@@ -57,6 +77,8 @@ pub struct Compress<S> {
     inner: S,
     policy: ResponsePolicy,
     options: EncodeOptions,
+    #[cfg(feature = "compression-dictionary")]
+    dictionaries: Option<Dictionaries>,
 }
 
 impl<S> Compress<S> {
@@ -66,6 +88,8 @@ impl<S> Compress<S> {
             inner,
             policy: ResponsePolicy::new(),
             options: EncodeOptions::new(),
+            #[cfg(feature = "compression-dictionary")]
+            dictionaries: None,
         }
     }
 
@@ -81,9 +105,68 @@ impl<S> Compress<S> {
         self
     }
 
+    /// Compresses responses with those of `dictionaries` that clients offer
+    /// (RFC 9842), as `dcb` or `dcz`. Off by default.
+    ///
+    /// The policy decides which responses, and the client's weights in which
+    /// coding ([`ResponsePolicy::apply_with_dictionary`]). The levels are
+    /// those of `br` for `dcb` and of `zstd` for `dcz`. A response gets
+    /// `Available-Dictionary` in `Vary`, whether a dictionary was used or not.
+    ///
+    /// Clients offer dictionaries only in secure contexts (§8), such as
+    /// `https` URLs. The server does not check that, since it may be behind
+    /// a proxy that adds TLS.
+    ///
+    /// ```
+    /// use whitetext::compression::dictionary::{Dictionary, USE_AS_DICTIONARY, UseAsDictionary};
+    /// use whitetext::server::{Compress, Dictionaries};
+    /// use whitetext::{Body, HeaderName, HeaderValue, Request, Response, ResponseHead, StatusCode};
+    ///
+    /// // The script of the last release, which many clients have.
+    /// let last = "console.log('hello');".repeat(100);
+    /// let dictionaries = Dictionaries::new();
+    /// dictionaries.insert(&Dictionary::new(last)?);
+    ///
+    /// // This one is a dictionary for the next.
+    /// let field = UseAsDictionary::new("/app-*.js").to_header_value()?;
+    /// let service = Compress::new(move |_request: Request<Body>| {
+    ///     let mut head = ResponseHead::new(StatusCode::OK);
+    ///     let script = HeaderValue::from_static("text/javascript");
+    ///     head.headers.insert(HeaderName::CONTENT_TYPE, script);
+    ///     let control = HeaderValue::from_static("max-age=604800");
+    ///     head.headers.insert(HeaderName::CACHE_CONTROL, control);
+    ///     head.headers.insert(USE_AS_DICTIONARY, field.clone());
+    ///     async { Response::new(head, Body::from("console.log('hello!');".repeat(100))) }
+    /// })
+    /// .dictionaries(dictionaries);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[cfg(feature = "compression-dictionary")]
+    pub fn dictionaries(mut self, dictionaries: Dictionaries) -> Self {
+        self.dictionaries = Some(dictionaries);
+        self
+    }
+
     /// The wrapped service.
     pub fn into_inner(self) -> S {
         self.inner
+    }
+
+    /// The fields of a request that decide the coding of its response.
+    fn asked(&self, request: &HeaderMap) -> HeaderMap {
+        let mut asked = HeaderMap::new();
+        let mut copy = |name: &HeaderName| {
+            for value in request.get_all(name) {
+                asked.append(name.clone(), value.clone());
+            }
+        };
+        copy(&HeaderName::ACCEPT_ENCODING);
+        copy(&HeaderName::IF_NONE_MATCH);
+        #[cfg(feature = "compression-dictionary")]
+        if self.dictionaries.is_some() {
+            OFFER_FIELDS.iter().for_each(copy);
+        }
+        asked
     }
 
     fn encode(
@@ -93,6 +176,26 @@ impl<S> Compress<S> {
         response: Response<Body>,
     ) -> Response<Body> {
         let Response { mut head, body } = response;
+        #[cfg(feature = "compression-dictionary")]
+        if let Some(dictionaries) = &self.dictionaries {
+            let length = body.length();
+            let find = |offer: &Offer| dictionaries.get(offer.hash);
+            let policy = &self.policy;
+            let chosen = policy.apply_with_dictionary(method, asked, &mut head, length, find);
+            // As below, there is no error.
+            let body = match chosen {
+                Some(_) if *method == Method::HEAD => body,
+                Some(Chosen::Coding(coding)) => {
+                    encode_body(body, coding, &self.options).unwrap_or_default()
+                }
+                Some(Chosen::Dictionary(coding, dictionary)) => {
+                    encode_body_with_dictionary(body, coding, &dictionary, &self.options)
+                        .unwrap_or_default()
+                }
+                None => body,
+            };
+            return Response::new(head, body);
+        }
         let coding = self.policy.apply(method, asked, &mut head, body.length());
         // The answer to `HEAD` has the fields only.
         let body = match coding {
@@ -110,12 +213,7 @@ impl<S> Compress<S> {
 impl<S: Service> Service for Compress<S> {
     fn call(&self, request: Request<Body>) -> impl Future<Output = Response<Body>> + Send {
         let method = request.method().clone();
-        let mut asked = HeaderMap::new();
-        for name in [HeaderName::ACCEPT_ENCODING, HeaderName::IF_NONE_MATCH] {
-            for value in request.headers().get_all(&name) {
-                asked.append(name.clone(), value.clone());
-            }
-        }
+        let asked = self.asked(request.headers());
         let answer = self.inner.call(request);
         async move { self.encode(&method, &asked, answer.await) }
     }
