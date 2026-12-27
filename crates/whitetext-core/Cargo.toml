@@ -183,6 +183,8 @@ tls = []
 # MIME entities (RFC 2045): `whitetext_core::mime`, the header fields of body
 # parts and the content transfer encodings.
 mime = []
+# Multipart bodies (RFC 2046): `whitetext_core::multipart`.
+multipart = ["mime"]
 
 [[test]]
 name = "sf_suite"

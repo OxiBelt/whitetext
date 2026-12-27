@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `multipart` feature (passed on by `whitetext`),
+  `multipart`: `multipart` bodies (RFC 2046 §5.1) with a streaming `Parser`
+  within `Limits`, a `Writer`, and the subtypes with their default media
+  types and the choice among alternatives. `Boundary` is shared with
+  `range` and now takes every boundary of the RFC (spaces and `(),/:=?`
+  too), quoting it in `Content-Type` where needed.
 - `whitetext-core`: the `mime` feature (passed on by `whitetext`), `mime`:
   the header fields of MIME entities (RFC 2045): `Entity` with the defaults,
   header sections (`parse_headers`, `write_headers`), `Content-Type` with

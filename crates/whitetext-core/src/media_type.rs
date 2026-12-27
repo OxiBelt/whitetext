@@ -66,6 +66,8 @@ impl MediaType {
     pub const APPLICATION_FORM_URLENCODED: &'static str = "application/x-www-form-urlencoded";
     /// `application/xml` (RFC 7303).
     pub const APPLICATION_XML: &'static str = "application/xml";
+    /// `message/rfc822` (RFC 2046).
+    pub const MESSAGE_RFC822: &'static str = "message/rfc822";
     /// `multipart/byteranges` (RFC 9110 §14.6).
     pub const MULTIPART_BYTERANGES: &'static str = "multipart/byteranges";
     /// `multipart/form-data` (RFC 7578).
