@@ -100,6 +100,8 @@ mod bhttp;
 mod cache;
 #[cfg(feature = "capsule")]
 mod capsule;
+#[cfg(feature = "compression")]
+mod compression;
 #[cfg(feature = "connect-tcp")]
 mod connect_tcp;
 #[cfg(feature = "connect-udp")]
@@ -479,47 +481,6 @@ impl Builder {
         self
     }
 
-    /// Asks servers for encoded content and decodes it (feature
-    /// `compression`, with the codings of the features `gzip`, `deflate`,
-    /// `brotli` and `zstd`). Off by default.
-    ///
-    /// Requests get an `Accept-Encoding` with every coding of the build,
-    /// except those that have one already, those with a `Range`, since the
-    /// parts of encoded content cannot be decoded, and `CONNECT`. Their
-    /// responses are decoded as the body is read, after the cache, which
-    /// stores what the server sent. A decoded response has no
-    /// `Content-Encoding`, `Content-Length`, `Content-Digest` and
-    /// `Repr-Digest` ([`decode_response`]); one with a coding that the
-    /// build does not have is returned as it is.
-    ///
-    /// A small response can decode to a very large one: bound it with
-    /// [`DecodeOptions::max_output`] or where the body is read
-    /// ([`Body::collect_limited`]). Content that is not valid ends the body
-    /// with [`ErrorKind::ContentCoding`].
-    ///
-    /// [`decode_response`]: crate::compression::decode_response
-    #[cfg(feature = "compression")]
-    pub fn decompress(mut self, options: DecodeOptions) -> Self {
-        self.config.decompress = Some(options);
-        self
-    }
-
-    /// Keeps the compression dictionaries that servers name in
-    /// `dictionaries`, offers them for later requests, and decodes the
-    /// `dcz` responses to those (RFC 9842, [`Dictionaries`]). Off by
-    /// default.
-    ///
-    /// Requests with an `Accept-Encoding` or a `Range` of their own offer
-    /// none. `dcz` responses are decoded before the cache stores them,
-    /// whether or not [`decompress`](Self::decompress) is on, whose limit
-    /// applies to them too. One for another dictionary than the offered one
-    /// ends the body with `ErrorKind::ContentCoding`.
-    #[cfg(feature = "compression-dictionary")]
-    pub fn dictionaries(mut self, dictionaries: Dictionaries) -> Self {
-        self.config.dictionaries = Some(dictionaries);
-        self
-    }
-
     /// How many origins the client keeps the alternative services of
     /// (RFC 7838, default 256; 0 keeps none). See [`Client::alternatives`].
     #[cfg(feature = "alt-svc")]
@@ -679,23 +640,15 @@ impl Client {
         self.route(request, Some(&on_informational)).await
     }
 
-    /// Sends `request`, asking for encoded content and decoding it if the
-    /// client does.
+    /// Sends `request` through every layer that the client has.
     async fn route(
         &self,
-        #[cfg_attr(not(feature = "compression"), allow(unused_mut))] mut request: Request<Body>,
+        request: Request<Body>,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
         #[cfg(feature = "compression")]
-        if let Some(options) = &self.inner.config.decompress
-            && crate::compression::ask(&mut request.head)
-        {
-            let method = request.head.method.clone();
-            let response = self.redirected(request, on_informational).await?;
-            return Ok(crate::compression::decode_response(
-                &method, response, options,
-            ));
-        }
+        return self.decompressed(request, on_informational).await;
+        #[cfg(not(feature = "compression"))]
         self.redirected(request, on_informational).await
     }
 
@@ -780,7 +733,10 @@ impl Client {
         #[cfg(feature = "compression-dictionary")]
         let (offered, method) = (self.offer_dictionary(&mut head), head.method.clone());
         let key = self.prepare(&mut head, &body)?;
-        let response = self.dispatch(&key, head, body, on_informational).await;
+        // Boxed, since this is most of the state of a request, which the
+        // futures of all layers above, and the caller's, would hold inline.
+        let exchange = Box::pin(self.dispatch(&key, head, body, on_informational));
+        let response = exchange.await;
         #[cfg(feature = "compression-dictionary")]
         let response = match offered {
             Some(offered) => response.map(|r| self.decode_dictionary(&method, r, &offered)),
@@ -809,29 +765,6 @@ impl Client {
                 .record_response(&alt_svc::origin_of(&key), &response.head);
         }
         response
-    }
-
-    /// The fresh alternative services that the origin of `uri` advertised
-    /// (RFC 7838), the most preferred first: from the `Alt-Svc` field of
-    /// its responses other than 421 (Misdirected Request), and over HTTP/2
-    /// from `ALTSVC` frames for it. The client does not use them; they are
-    /// there for the application to see.
-    #[cfg(feature = "alt-svc")]
-    pub fn alternatives(&self, uri: &Uri) -> Vec<whitetext_core::alt_svc::Alternative> {
-        match (uri.scheme(), uri.authority()) {
-            (Some(scheme), Some(authority)) => self
-                .inner
-                .alt_svc
-                .get(&whitetext_core::alt_svc::origin(scheme, authority)),
-            _ => Vec::new(),
-        }
-    }
-
-    /// Forgets the alternative services not marked `persist`, as a client
-    /// should when its network changes (RFC 7838 §2.2).
-    #[cfg(feature = "alt-svc")]
-    pub fn network_changed(&self) {
-        self.inner.alt_svc.network_changed();
     }
 
     /// Sends a prepared request to the server.
@@ -1042,14 +975,5 @@ impl Inner {
     }
 }
 
-#[cfg(all(test, feature = "origin-frame"))]
-mod tests {
-    #[test]
-    fn h2c_ignores_origin_frames() {
-        let mut config = whitetext_h2::Config::default();
-        config.initial_origin = Some("https://example.com".into());
-        let builder = super::Client::builder().http2_config(config);
-        let http2 = builder.config.http2.as_ref();
-        assert!(http2.is_some_and(|c| c.initial_origin.is_none()));
-    }
-}
+#[cfg(test)]
+mod tests;
