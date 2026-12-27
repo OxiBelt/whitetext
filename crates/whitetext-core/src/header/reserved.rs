@@ -48,11 +48,14 @@ pub fn remove_reserved(headers: &mut HeaderMap, names: &[HeaderName]) -> bool {
     true
 }
 
-/// The options of `Connection`.
+/// The options of `Connection`, which are tokens: a recipient may split the
+/// value at every comma, also at those in what looks like a quoted string.
 fn options(headers: &HeaderMap) -> impl Iterator<Item = &[u8]> {
     headers
         .get_all(HeaderName::CONNECTION)
-        .flat_map(|value| field::list(value.as_bytes()))
+        .flat_map(|value| value.as_bytes().split(|&b| b == b','))
+        .map(field::trim_ows)
+        .filter(|option| !option.is_empty())
 }
 
 /// Whether `name` is one of `names` when `_` counts as `-`.

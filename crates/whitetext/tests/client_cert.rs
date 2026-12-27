@@ -245,9 +245,11 @@ async fn nominated_fields() {
         tokio::spawn(server.serve(ForwardClientCert::new(forward)));
         let client = Client::builder().tls(pki.mutual_client_config(&[]));
         let client = client.https_http2(false).build();
-        let fields = [("connection", "client-cert")];
-        let request = get(&format!("https://localhost:{port}/"), &fields);
-        let response = client.request(request).await.unwrap();
-        assert_eq!(text(response).await, format!("{} 0", pki.client.der.len()));
+        for options in ["client-cert", "\"x, client-cert, y\""] {
+            let fields = [("connection", options)];
+            let request = get(&format!("https://localhost:{port}/"), &fields);
+            let response = client.request(request).await.unwrap();
+            assert_eq!(text(response).await, format!("{} 0", pki.client.der.len()));
+        }
     }
 }

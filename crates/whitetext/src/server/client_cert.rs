@@ -89,7 +89,7 @@ impl<S> ForwardClientCert<S> {
     }
 
     /// Whether to refuse a request that already has one of the fields,
-    /// or their names in `Connection` with 400 (Bad Request) instead of
+    /// or their names in `Connection`, with 400 (Bad Request) instead of
     /// losing them (default off, §2.4).
     pub fn refuse_forged(mut self, enabled: bool) -> Self {
         self.refuse_forged = enabled;
