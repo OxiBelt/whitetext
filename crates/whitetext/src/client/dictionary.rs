@@ -10,8 +10,8 @@ use whitetext_core::cache::{CacheOptions, CachePolicy};
 use whitetext_core::date::HttpDate;
 use whitetext_core::{HeaderName, Method, RequestHead, Response, StatusCode, Uri};
 
-use super::Client;
 use super::loopback::is_loopback;
+use super::{Builder, Client};
 use crate::body::Body;
 use crate::clock;
 use crate::compression::{decode_with, failed, keep, supported_codings};
@@ -201,6 +201,24 @@ impl Keeper {
                 clock::now(),
             );
         }
+    }
+}
+
+impl Builder {
+    /// Keeps the compression dictionaries that servers name in
+    /// `dictionaries`, offers them for later requests, and decodes the
+    /// `dcz` responses to those (RFC 9842, [`Dictionaries`]). Off by
+    /// default.
+    ///
+    /// Requests with an `Accept-Encoding` or a `Range` of their own offer
+    /// none. `dcz` responses are decoded before the cache stores them,
+    /// whether or not [`decompress`](Self::decompress) is on, whose limit
+    /// applies to them too. One for another dictionary than the offered one
+    /// ends the body with `ErrorKind::ContentCoding`, and so does one that has
+    /// a coding next to `dcz` that the build does not have.
+    pub fn dictionaries(mut self, dictionaries: Dictionaries) -> Self {
+        self.config.dictionaries = Some(dictionaries);
+        self
     }
 }
 
