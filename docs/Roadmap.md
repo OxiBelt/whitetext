@@ -87,7 +87,7 @@ The content codings live in `whitetext-compression`
 | Codings | `gzip` (RFC 1952), `deflate` (RFC 1950, RFC 1951), `br` (RFC 7932), `zstd` (RFC 8878, RFC 9659), sans-I/O | Done |
 | Negotiation | `Accept-Encoding`, `Content-Encoding`, `Vary` and `ETag` (RFC 9110), sans-I/O | Done |
 | Client | Decoded responses (`client::Builder::decompress`), coded bodies and requests (`whitetext::compression`) | Done |
-| Server | Encoded responses, decoded requests | Planned |
+| Server | Encoded responses (`server::Compress`), decoded requests (`server::Decompress`) | Done |
 | Dictionaries | RFC 9842: negotiation and decoding of `dcz`. Encoding `dcz` and the `dcb` coding wait for `titanium-press`, which has no Zstandard encoder with a dictionary and no shared Brotli | Planned |
 
 ## Header fields

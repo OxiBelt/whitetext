@@ -980,6 +980,13 @@ work gives way to other tasks regularly.
   `Content-Encoding`, `Content-Length`, `Content-Digest` and `Repr-Digest`;
   `Unencoded-Digest`, which is about the decoded content, can still be
   checked with `integrity`.
+- `server::Compress` wraps a service and encodes its responses as a
+  `ResponsePolicy` says. Compressing a secret next to data that an attacker
+  chooses leaks the secret through the length (BREACH); the service opts
+  such responses out with `Cache-Control: no-transform`.
+- `server::Decompress` wraps a service and decodes the content of requests,
+  up to 64 MiB by default. Other codings get 415 (Unsupported Media Type)
+  with the `Accept-Encoding` of RFC 9110 §12.5.3.
 
 ## Security (`whitetext-security`)
 

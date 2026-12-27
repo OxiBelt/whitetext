@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `server::Compress` encodes the responses of a service in the
+  content coding that the request's `Accept-Encoding` prefers, and
+  `server::Decompress` decodes the content of requests, up to 64 MiB by
+  default, answering 415 (Unsupported Media Type) to other codings.
 - `whitetext`: `client::Builder::decompress` asks servers for the content
   codings of the build and decodes responses as they are read, and
   `whitetext::compression` (feature `compression`, which each coding turns
