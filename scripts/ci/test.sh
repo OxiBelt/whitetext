@@ -24,6 +24,11 @@ run -p whitetext --no-default-features --features h1,query --locked
 run -p whitetext --no-default-features --features h1,incremental --locked
 run -p whitetext --no-default-features --features h1,immutable --locked
 run -p whitetext --no-default-features --features h1,stale-content --locked
+run -p whitetext --no-default-features --features h1,cache,cache-status --locked
+run -p whitetext --no-default-features --features h1,targeted-cache-control --locked
+run -p whitetext --no-default-features --features h1,cache-groups --locked
+run -p whitetext --no-default-features --features h1,live-ranges --locked
+run -p whitetext --no-default-features --features h1,memento --locked
 run -p whitetext --no-default-features --features h1,forwarded --locked
 run -p whitetext --no-default-features --features h1,proxy-status --locked
 run -p whitetext --no-default-features --features h1,cdn-loop --locked
