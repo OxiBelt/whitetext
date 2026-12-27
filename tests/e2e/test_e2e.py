@@ -207,7 +207,17 @@ class CapabilitiesTest(unittest.TestCase):
         tls = {p.capability for p in e2e.PROTOCOLS.values() if p.scheme in ("https", "wss")}
         clear = {p.capability for p in e2e.PROTOCOLS.values() if p.scheme in ("http", "ws")}
         self.assertEqual(tls & clear, set())
-        self.assertEqual({p.scheme for p in e2e.PROTOCOLS.values()}, {"http", "https", "ws"})
+        self.assertEqual({p.scheme for p in e2e.PROTOCOLS.values()}, {"http", "https", "ws", "wss"})
+
+    def test_the_certificate_names_every_tls_server(self) -> None:
+        names = e2e.certificate_names()
+        self.assertEqual(len(names), len(set(names)))
+        for name in (
+            "server", "whitetext-h2", "whitetext-wss-h2", "whitetext-dav-http1-tls",
+            "whitetext-proxy-h2", "whitetext-drafts-h2", "semantics-h2", "cookies-h2", "auth-h2",
+        ):
+            self.assertIn(name, names)
+        self.assertNotIn("whitetext-h2c", names)
 
     def test_unknown_capabilities(self) -> None:
         self.assertEqual(e2e.unknown_capabilities({"http/1.1", "h2c"}), set())
@@ -285,13 +295,22 @@ class RunScenarioTest(unittest.TestCase):
         self.assertEqual(fake.calls, [
             ("start", "ws"),
             ("curl", "ws", 8082, greeting, "server"),
+            ("curl", "wss", 8444, greeting, "server"),
             ("whitetext", "ws", 8082, echo, "server"),
             ("curl", "ws", port, greeting, "whitetext-ws"),
             ("whitetext", "ws-h2c", 8082, echo, "server"),
             ("start", "ws-h2c"),
             ("whitetext", "ws-h2c", port, echo, "whitetext-ws-h2c"),
+            ("whitetext", "wss", 8444, echo, "server"),
+            ("start", "wss"),
+            ("curl", "wss", port, greeting, "whitetext-wss"),
+            ("whitetext", "wss-h2", 8444, echo, "server"),
+            ("start", "wss-h2"),
+            ("whitetext", "wss-h2", port, echo, "whitetext-wss-h2"),
         ])
-        self.assertEqual(servers, {"ws": "whitetext-ws", "ws-h2c": "whitetext-ws-h2c"})
+        self.assertEqual(servers, {
+            name: f"whitetext-{name}" for name in ("ws", "ws-h2c", "wss", "wss-h2")
+        })
 
     def test_a_server_that_did_not_start_fails_each_scenario(self) -> None:
         class Broken(FakeRun):

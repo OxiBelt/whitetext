@@ -2,8 +2,7 @@
 uploads (draft-ietf-httpbis-resumable-upload-16), `Unencoded-Digest`
 (draft-ietf-httpbis-unencoded-digest-05), `No-Vary-Search`
 (draft-ietf-httpbis-no-vary-search-11) and 419 (Purpose Declined,
-draft-ietf-httpbis-pre-denied-01), for the cleartext protocols whitetext
-has:
+draft-ietf-httpbis-pre-denied-01), over TCP and TLS:
 
 - `whitetext -> whitetext`: `whitetext-e2e drafts-client ... all` against
   `whitetext-e2e drafts-server` (`crates/whitetext-e2e/src/drafts.rs`),
@@ -38,8 +37,8 @@ BODY = "whitetext-e2e\n"
 # one.
 PORT = 8092
 SUITE_PROXY_PORT = 8084
-# Protocols over TLS wait for the TLS integration.
-CLEARTEXT = ("http1", "h2c")
+# The HTTP protocols, which run the scenarios.
+HTTP = ("http1", "h2c", "http1-tls", "h2")
 # How long the drafts server may take to answer, in seconds.
 READY_TIMEOUT = 60
 
@@ -137,7 +136,7 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
     """The names of the scenarios that `run()` runs, in order."""
     names = []
     for protocol in protocols:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         names.append(f"whitetext -> whitetext ({protocol}, drafts)")
         names.extend(
@@ -193,8 +192,9 @@ def run(
 
     def curl(spec: Any, base: str, path: str, *args: str) -> subprocess.CompletedProcess:
         return docker(
-            "run", "--rm", "--network", current.network, client_image,
-            "--silent", "--show-error", "--max-time", "20", *spec.curl_flags,
+            "run", "--rm", *current.options, client_image,
+            "--silent", "--show-error", "--max-time", "20",
+            "--cacert", "/pki/ca.crt", *spec.curl_flags,
             "--include", "--write-out", WRITE_OUT, *args, f"{base}{path}",
         )
 
@@ -210,7 +210,7 @@ def run(
 
     for protocol in ports:
         spec = protocols[protocol]
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         names = iter(scenario_names(suite, [protocol]))
         if spec.capability not in capabilities:
@@ -225,7 +225,7 @@ def run(
                 result(name, failure)
             continue
         client = docker(
-            "run", "--rm", "--network", current.network, image,
+            "run", "--rm", *current.options, image,
             "drafts-client", spec.capability, base, "all",
         )
         result(next(names), client_failure(client))
@@ -237,7 +237,7 @@ def run(
         # server.
         proxied = f"http://server:{SUITE_PROXY_PORT}"
         client = docker(
-            "run", "--rm", "--network", current.network, image,
+            "run", "--rm", *current.options, image,
             "drafts-client", spec.capability, proxied, "upload",
         )
         result(next(names), client_failure(client))

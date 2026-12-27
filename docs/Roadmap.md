@@ -4,15 +4,15 @@
 |---|---|---|
 | Foundation | Workspace and crate layout, MSRV, CI, Docker end-to-end matrix, release workflow | In progress |
 | Shared types | `whitetext-core`: RFC 9110 semantics | In progress |
-| HTTP/1.1 | `whitetext-h1`: RFC 9112 low-level layer | Done over TCP, in the Docker end-to-end matrix; HTTPS done |
-| HTTP/2 | `whitetext-h2`: RFC 9113 and RFC 7541, `h2` and `h2c` | `h2c` done, in the Docker end-to-end matrix; `h2` done in the server |
+| HTTP/1.1 | `whitetext-h1`: RFC 9112 low-level layer | Done over TCP and TLS, in the Docker end-to-end matrix |
+| HTTP/2 | `whitetext-h2`: RFC 9113 and RFC 7541, `h2` and `h2c` | `h2c` and `h2` done, in the Docker end-to-end matrix |
 | Security mechanisms | `whitetext-security`: HTTP authentication, message signatures, digests, encrypted content coding | In progress |
 | Header fields | Optional field syntaxes of `whitetext-core`: Structured Fields, links, content disposition, origins and related RFCs | In progress |
 | High-level API | `whitetext`: client and server over the low-level layers | In progress (HTTP/1.1 and HTTP/2 over TCP and TLS) |
 | HTTP extensions | RFC 8441, RFC 9218, RFC 7838, RFC 8336 as cargo features | In progress |
 | Caching extensions | RFC 8246, RFC 5861, RFC 9211, RFC 9213, RFC 9875 on the RFC 9111 cache; RFC 8673, RFC 7089 | In progress |
 | Internet-Drafts | draft-ietf-httpbis-resumable-upload-16, -unencoded-digest-05, -no-vary-search-11, -pre-denied-01 as cargo features ([Architecture](Architecture.md#internet-drafts)) | In progress |
-| WebSocket | `whitetext-ws`: RFC 6455 over HTTP/1.1 and HTTP/2 (RFC 8441), and the `whitetext` API | `ws://` and `wss://` done over HTTP/1.1 and HTTP/2; `ws://` in the Docker end-to-end matrix |
+| WebSocket | `whitetext-ws`: RFC 6455 over HTTP/1.1 and HTTP/2 (RFC 8441), and the `whitetext` API | `ws://` and `wss://` done over HTTP/1.1 and HTTP/2, in the Docker end-to-end matrix |
 | HTTP/3 | `whitetext-h3`: RFC 9114 and QPACK (RFC 9204) | Blocked on the QUIC library |
 
 ## Foundation
