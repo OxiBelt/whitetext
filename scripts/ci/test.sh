@@ -73,6 +73,7 @@ run -p whitetext-compression --no-default-features --features dictionary --locke
 run -p whitetext-security --no-default-features --locked
 run -p whitetext-security --no-default-features --features basic --locked
 run -p whitetext-security --no-default-features --features bearer --locked
+run -p whitetext-security --no-default-features --features concealed --locked
 run -p whitetext-security --no-default-features --features digest-auth --locked
 run -p whitetext-security --no-default-features --features digest-fields --locked
 run -p whitetext-security --no-default-features --features unencoded-digest,rustcrypto --locked

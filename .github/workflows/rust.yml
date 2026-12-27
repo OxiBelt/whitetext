@@ -130,6 +130,7 @@ jobs:
           cargo clippy -p whitetext-security --all-targets --no-default-features --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features basic --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features bearer --locked -- -D warnings
+          cargo clippy -p whitetext-security --all-targets --no-default-features --features concealed --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-auth --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-fields --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features unencoded-digest --locked -- -D warnings
