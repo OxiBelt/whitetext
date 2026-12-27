@@ -207,7 +207,9 @@ fn nominated_fields_stay() {
             Some("close"),
         ),
         (&["x", "client-cert, close"], Some("x, close")),
-        (&["close", "client-certs"], Some("close")),
+        (&["\"x, client-cert, y\""], Some("\"x, y\"")),
+        (&["\", client-cert"], Some("\"")),
+        (&["a=\"b,client-cert,\""], Some("a=\"b, \"")),
     ] {
         let mut fields: Vec<_> = lines.iter().map(|line| ("connection", *line)).collect();
         fields.push(("a", "b"));
@@ -218,7 +220,7 @@ fn nominated_fields_stay() {
         assert_eq!(value, kept.map(str::as_bytes));
     }
     // What does not name a field is not touched.
-    let mut other = headers(&[("connection", "close,x"), ("connection", "")]);
+    let mut other = headers(&[("connection", "close,client-certs"), ("connection", "")]);
     assert!(!remove(&mut other));
     assert_eq!(other.len(), 2);
     assert!(remove(&mut headers(&[("connection", "client-cert-chain")])));
