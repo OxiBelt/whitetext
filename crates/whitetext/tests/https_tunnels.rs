@@ -24,6 +24,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use whitetext::client::{Builder, Client};
 use whitetext::connect_tcp::TcpTunnel;
+#[cfg(feature = "extended-connect")]
+use whitetext::server::serve_tls_connection;
 use whitetext::server::{Server, Service, TcpProxy, UdpProxy};
 #[cfg(feature = "extended-connect")]
 use whitetext::tls::TlsError;
@@ -338,40 +340,41 @@ async fn hosts_without_certificates_are_not_contacted() {
 #[cfg(feature = "extended-connect")]
 #[tokio::test]
 async fn extended_connect_asks_the_server_again() {
-    let old = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = old.local_addr().unwrap();
-    let mut config = Pki::new().server_config();
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
-    let acceptor = TlsAcceptor::from(Arc::new(config));
-    // One connection, which stays open while another server takes over.
-    let server = tokio::spawn(async move {
-        let (tcp, _) = old.accept().await.unwrap();
-        drop(old);
-        let mut io = acceptor.accept(tcp).await.unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let acceptor = |alpn: &[u8]| {
+        let mut config = Pki::new().server_config();
+        config.alpn_protocols = vec![alpn.to_vec()];
+        TlsAcceptor::from(Arc::new(config))
+    };
+    let (old, new) = (acceptor(b"http/1.1"), acceptor(b"h2"));
+    // One connection over HTTP/1.1, which stays open while the server
+    // takes the next one over HTTP/2.
+    tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut io = old.accept(tcp).await.unwrap();
         read_head(&mut io).await;
         let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
         io.write_all(answer).await.unwrap();
         io.flush().await.unwrap();
-        io
+        let (tcp, _) = listener.accept().await.unwrap();
+        let next = new.accept(tcp).await.unwrap();
+        let config = Server::builder().extended_connect(true).config();
+        let _ = serve_tls_connection(next, &echo, &config).await;
+        drop(io);
     });
     let client = builder().https_extended_connect(true).build();
-    let uri = format!("wss://localhost:{}/", addr.port());
+    let uri = format!("wss://localhost:{port}/");
     let error = client.websocket(&uri).await.unwrap_err();
     let kind = error.kind();
     assert!(
         matches!(kind, ErrorKind::Tls(TlsError::UnsupportedProtocol)),
         "{error}"
     );
-    let get = format!("https://localhost:{}/", addr.port());
+    let get = format!("https://localhost:{port}/");
     let response = client.get(&get).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.body.collect().await.unwrap(), b"");
-    let _io = server.await.unwrap();
-    let new = Server::builder()
-        .extended_connect(true)
-        .tls(Pki::new().server_config());
-    let new = new.bind(addr).await.unwrap();
-    tokio::spawn(new.serve(echo));
     client.websocket(&uri).await.unwrap();
 }
 
