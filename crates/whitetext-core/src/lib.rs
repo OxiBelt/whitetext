@@ -93,6 +93,10 @@
 //! | `no-vary-search` | [`no_vary_search`] | The `No-Vary-Search` field (draft-ietf-httpbis-no-vary-search-11); enables `sf` |
 //! | `pre-denied` | [`pre_denied`] | The 419 (Purpose Declined) status code and `Sec-Purpose` (draft-ietf-httpbis-pre-denied-01); enables `sf` |
 //! | `cookie` | [`cookie`] | Cookies: `Set-Cookie`, `Cookie` and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109) |
+//! | `tls` | [`tls`] | HTTP over TLS: ALPN identifiers and the server's reference identity (RFC 9110 §4.3.4, RFC 9113 §3.2) |
+//! | `mime` | [`mime`] | MIME entities: header fields and content transfer encodings (RFC 2045) |
+//! | `multipart` | [`multipart`] | `multipart` bodies (RFC 2046); enables `mime` |
+//! | `form-data` | [`form_data`] | Forms in `multipart/form-data` (RFC 7578); enables `multipart` and `content-disposition` |
 //!
 //! Without a feature, since it needs no more than a status code and a
 //! link, [`legal`] builds 451 (Unavailable For Legal Reasons) answers
@@ -148,6 +152,8 @@ pub mod api_catalog;
 pub mod auth;
 #[cfg(feature = "bhttp")]
 pub mod bhttp;
+#[cfg(any(feature = "range", feature = "multipart"))]
+mod boundary;
 #[cfg(feature = "cache")]
 pub mod cache;
 #[cfg(feature = "cache-status")]
@@ -192,6 +198,8 @@ pub mod etag;
 #[cfg(feature = "ext-value")]
 pub mod ext_value;
 pub mod field;
+#[cfg(feature = "form-data")]
+pub mod form_data;
 #[cfg(feature = "forwarded")]
 pub mod forwarded;
 pub mod header;
@@ -219,6 +227,10 @@ mod masque;
 pub mod media_type;
 mod message;
 mod method;
+#[cfg(feature = "mime")]
+pub mod mime;
+#[cfg(feature = "multipart")]
+pub mod multipart;
 #[cfg(feature = "negotiation")]
 pub mod negotiation;
 #[cfg(feature = "no-vary-search")]
@@ -260,6 +272,8 @@ pub mod sunset;
 mod syntax;
 #[cfg(feature = "tcn")]
 pub mod tcn;
+#[cfg(feature = "tls")]
+pub mod tls;
 mod token;
 pub mod uri;
 #[cfg(feature = "uri-template")]

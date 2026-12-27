@@ -454,7 +454,10 @@ impl<S: Service> ResumableUploads<S> {
         interim: Option<Informational>,
         superseded: watch::Receiver<u64>,
     ) -> Response<Body> {
-        let informational = body.informational().cloned();
+        // The completed content reaches the service as a request on the
+        // connection that completed it.
+        let mut completed = Body::empty();
+        completed.inherit(&body);
         let outcome = self
             .transfer(entry, append, &mut body, interim, superseded)
             .await;
@@ -472,9 +475,7 @@ impl<S: Service> ResumableUploads<S> {
             Outcome::Completed(head, data) => {
                 self.keep_completed();
                 let mut body = Body::full(data);
-                if let Some(tx) = informational {
-                    body.set_informational(tx);
-                }
+                body.inherit(&completed);
                 let mut response = self.inner.call(Request::new(head, body)).await;
                 upload::mark_complete(&mut response.head.headers);
                 response

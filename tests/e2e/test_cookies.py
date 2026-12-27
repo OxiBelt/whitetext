@@ -27,12 +27,16 @@ SET_HEAD = "HTTP/1.1 200 OK\r\n" + "".join(
 class OutputTest(unittest.TestCase):
     def test_engine_output(self) -> None:
         echo = "HTTP/2 200\r\nx-echo-cookie: a=1; b=2\r\n\r\nwhitetext-e2e\n"
-        self.assertIsNone(cookies.check_engine(SET_HEAD + echo))
+        self.assertIsNone(cookies.check_engine(SET_HEAD + echo, False))
         wrong = echo.replace("a=1; b=2", "a=1; b=2; s=3")
-        self.assertIn("x-echo-cookie", cookies.check_engine(SET_HEAD + wrong) or "")
+        self.assertIn("x-echo-cookie", cookies.check_engine(SET_HEAD + wrong, False) or "")
         missing = echo.replace("x-echo-cookie: a=1; b=2\r\n", "")
-        self.assertIsNotNone(cookies.check_engine(SET_HEAD + missing))
-        self.assertIn("statuses", cookies.check_engine(echo) or "")
+        self.assertIsNotNone(cookies.check_engine(SET_HEAD + missing, False))
+        self.assertIn("statuses", cookies.check_engine(echo, False) or "")
+        secure = echo.replace("a=1; b=2", "a=1; b=2; s=3; __Host-h=4")
+        self.assertIsNone(cookies.check_engine(SET_HEAD + secure, True))
+        self.assertIsNotNone(cookies.check_engine(SET_HEAD + secure, False))
+        self.assertIsNotNone(cookies.check_engine(SET_HEAD + echo, True))
 
     def test_names_output(self) -> None:
         output = (
@@ -47,8 +51,8 @@ class OutputTest(unittest.TestCase):
 
     def test_scenario_names(self) -> None:
         names = cookies.scenario_names("nginx", ["http1", "h2", "h2c", "ws"])
-        self.assertEqual(len(names), 10)
-        self.assertTrue(all("(http1," in n or "(h2c," in n for n in names))
+        self.assertEqual(len(names), 15)
+        self.assertFalse(any("(ws," in n for n in names))
 
 
 class PeerTest(unittest.TestCase):
@@ -59,6 +63,7 @@ class PeerTest(unittest.TestCase):
         for constant in (cookies.SET, cookies.ECHO, cookies.ECHO_FIELD, cookies.NAMES_FIELD):
             self.assertIn(f'"{constant}"', source)
         self.assertIn(f'const AFTER_SET: &str = "{cookies.AFTER_SET}";', source)
+        self.assertIn(f'const SECURE: &str = "{cookies.SECURE}";', source)
 
     def test_the_suites_set_the_same_cookies(self) -> None:
         nginx = re.findall(r'add_header Set-Cookie "([^"]*)"', NGINX.read_text())

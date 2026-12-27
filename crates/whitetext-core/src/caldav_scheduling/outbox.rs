@@ -12,6 +12,7 @@ use super::property::ScheduleCalendarTransp;
 use super::response::RecipientResponse;
 use super::scheduler::{Limits, SchedulingError};
 use crate::caldav::condition::{MAX_ATTENDEES_PER_INSTANCE, VALID_CALENDAR_DATA};
+use crate::caldav::xml::trim;
 use crate::caldav::{CalendarData, EvalBudget, EvalError, FreeBusy, TimeRange};
 use crate::icalendar::{self, Component, DateTime, LocalDateTime, Property, Timezones, Zone};
 
@@ -205,7 +206,8 @@ impl FreeBusyRequest {
     /// that is not a calendar user of the server, as in RFC 6638 Appendix
     /// B.5, or [`ItipStatus::NO_AUTHORITY`] when the requester lacks the
     /// `CALDAV:schedule-query-freebusy` privilege on the recipient's Inbox
-    /// (§11.3 item 3).
+    /// (§11.3 item 3). The recipient is the attendee's address without the
+    /// whitespace around it.
     pub fn response(
         &self,
         attendee: &Property,
@@ -213,16 +215,16 @@ impl FreeBusyRequest {
         prodid: &str,
         dtstamp: LocalDateTime,
     ) -> RecipientResponse {
+        let recipient = trim(&attendee.value);
         match busy {
             Ok(busy) => {
                 let calendar = self.reply(attendee, busy, prodid, dtstamp);
-                let mut response =
-                    RecipientResponse::new(attendee.value.as_str(), ItipStatus::SUCCESS);
+                let mut response = RecipientResponse::new(recipient, ItipStatus::SUCCESS);
                 response.calendar_data =
                     Some(CalendarData::new(calendar.to_text().unwrap_or_default()));
                 response
             }
-            Err(status) => RecipientResponse::new(attendee.value.as_str(), status),
+            Err(status) => RecipientResponse::new(recipient, status),
         }
     }
 }

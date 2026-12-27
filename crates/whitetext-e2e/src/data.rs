@@ -18,11 +18,10 @@ use std::time::Duration;
 use whitetext::cbor;
 use whitetext::client::Client;
 use whitetext::json;
-use whitetext::server::Server;
 use whitetext::{Body, HeaderName, Method, Request, RequestHead, Response, ResponseHead};
 use whitetext::{StatusCode, Uri};
 
-use crate::H2C;
+use crate::transport;
 
 /// Takes JSON and answers with CBOR.
 pub(crate) const FROM_JSON: &str = "/data/from-json";
@@ -45,9 +44,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Runs the client checks of `mode` against `base` (scheme and authority).
 pub(crate) async fn client(protocol: &str, base: &str, mode: &str) -> Result<(), String> {
-    let client = Client::builder()
-        .http2_prior_knowledge(protocol == H2C)
-        .build();
+    let client = transport::client(protocol)?.build();
     let checks = async {
         match mode {
             "convert" => Ok(vec![
@@ -186,8 +183,7 @@ async fn check_cbor(response: Response<Body>) -> Result<(), String> {
 
 /// Serves the two paths on `port`.
 pub(crate) async fn server(protocol: &str, port: u16) -> Result<(), String> {
-    let server = Server::builder()
-        .http2(protocol == H2C)
+    let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;

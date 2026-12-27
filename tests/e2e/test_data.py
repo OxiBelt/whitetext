@@ -99,8 +99,8 @@ class OutputTest(unittest.TestCase):
 
     def test_scenario_names(self) -> None:
         names = data.scenario_names("nginx", ["http1", "h2", "h2c", "ws"])
-        self.assertEqual(len(names), 10)
-        self.assertTrue(all("(http1," in n or "(h2c," in n for n in names))
+        self.assertEqual(len(names), 15)
+        self.assertFalse(any("(ws," in n for n in names))
 
 
 class PeerTest(unittest.TestCase):

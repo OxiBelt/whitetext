@@ -1,5 +1,5 @@
 """JSON (RFC 8259) and CBOR (RFC 8949) content scenarios of the Docker
-end-to-end matrix, for the cleartext protocols whitetext has.
+end-to-end matrix, for the HTTP protocols whitetext has.
 
 - `whitetext -> <suite>`: `whitetext-e2e data-client` stores a value in
   both formats on the suite's WebDAV server, which gives the files the
@@ -11,7 +11,7 @@ end-to-end matrix, for the cleartext protocols whitetext has.
 - `curl -> whitetext`: curl does the same with the content of `JSON` and
   `CBOR`, and sends the requests of `REFUSED`.
 
-`e2e.py run` calls `run()` after the cookie scenarios.
+`e2e.py run` calls `run()` after the form scenarios.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-PORT = 8093
-CLEARTEXT = ("http1", "h2c")
+PORT = 8095
+HTTP = ("http1", "h2c", "http1-tls", "h2")
 READY_TIMEOUT = 60
 
 FROM_JSON = "/data/from-json"
@@ -144,7 +144,7 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
     """The names of the scenarios that `run()` runs, in order."""
     names = []
     for protocol in protocols:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         names += [
             f"whitetext -> {suite} ({protocol}, JSON and CBOR)",
@@ -191,9 +191,9 @@ def run(
     def curl(spec: Any, url: str, *args: str, content: bytes = b"") -> Answer | str:
         """The answer to curl's request, or why there is none."""
         done = docker(
-            "run", "--rm", "--interactive", "--network", current.network,
+            "run", "--rm", "--interactive", *current.options,
             client_image, "--silent", "--show-error", "--max-time", "10",
-            *spec.curl_flags, "--output", "-", "--write-out", WRITE_OUT, *args, url,
+            "--cacert", "/pki/ca.crt", *spec.curl_flags, "--output", "-", "--write-out", WRITE_OUT, *args, url,
             content=content,
         )
         if done.returncode != 0:
@@ -211,7 +211,7 @@ def run(
 
     def client(base: str, spec: Any, mode: str) -> str | None:
         done = docker(
-            "run", "--rm", "--network", current.network, image,
+            "run", "--rm", *current.options, image,
             "data-client", spec.capability, base, mode,
         )
         if done.returncode == 0:
@@ -219,7 +219,7 @@ def run(
         return (done.stdout + b" " + done.stderr).decode("utf-8", "replace").strip()
 
     for protocol in ports:
-        if protocol not in CLEARTEXT:
+        if protocol not in HTTP:
             continue
         spec = protocols[protocol]
         names = scenario_names(suite, [protocol])

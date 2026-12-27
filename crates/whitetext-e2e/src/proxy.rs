@@ -53,11 +53,13 @@ use whitetext::connect_tcp;
 use whitetext::connect_udp::{Target, Template};
 use whitetext::forwarded::Forwarded;
 use whitetext::proxy_status::ProxyStatus;
-use whitetext::server::{DetectCdnLoop, Server, Service, TcpProxy, UdpProxy, WellKnownRoutes};
+use whitetext::server::{DetectCdnLoop, Service, TcpProxy, UdpProxy, WellKnownRoutes};
 use whitetext::{
     Body, ErrorKind, HeaderName, HeaderValue, Method, Request, Response, ResponseHead, StatusCode,
     proxy_status,
 };
+
+use crate::transport;
 
 /// The CDN and proxy identifier of the peer, in `CDN-Loop` and
 /// `Proxy-Status`.
@@ -82,7 +84,7 @@ const MAX_MESSAGE: usize = 64 * 1024;
 const UDP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Runs the proxy server of `protocol` on `port` until it fails.
-pub(crate) async fn server(h2c: bool, port: u16) -> ExitCode {
+pub(crate) async fn server(protocol: &str, port: u16) -> ExitCode {
     let echo = match UdpSocket::bind(("127.0.0.1", UDP_ECHO_PORT)).await {
         Ok(socket) => socket,
         Err(error) => {
@@ -106,12 +108,14 @@ pub(crate) async fn server(h2c: bool, port: u16) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let server = Server::builder()
-        .http2(h2c)
-        .extended_connect(h2c)
-        .bind(("0.0.0.0", port))
-        .await;
-    let server = match server {
+    let builder = match transport::server(protocol) {
+        Ok(builder) => builder,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let server = match builder.bind(("0.0.0.0", port)).await {
         Ok(server) => server,
         Err(error) => {
             eprintln!("cannot listen on port {port}: {error}");
@@ -303,7 +307,7 @@ async fn gateway(request: Request<Body>) -> Response<Body> {
 
 /// Opens a UDP tunnel, sends [`crate::BODY`] and prints the echo and the
 /// HTTP version.
-pub(crate) async fn udp_client(h2c: bool, template: &str, target: &str) -> ExitCode {
+pub(crate) async fn udp_client(protocol: &str, template: &str, target: &str) -> ExitCode {
     let (template, target) = match (Template::parse(template), target.parse::<Target>()) {
         (Ok(template), Ok(target)) => (template, target),
         _ => {
@@ -311,7 +315,13 @@ pub(crate) async fn udp_client(h2c: bool, template: &str, target: &str) -> ExitC
             return ExitCode::FAILURE;
         }
     };
-    let client = Client::builder().http2_prior_knowledge(h2c).build();
+    let client = match transport::client(protocol) {
+        Ok(builder) => builder.build(),
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let exchange = async {
         let mut tunnel = client
             .connect_udp(&template, &target)
@@ -342,7 +352,7 @@ pub(crate) async fn udp_client(h2c: bool, template: &str, target: &str) -> ExitC
             ExitCode::FAILURE
         }
         Ok(Ok(echo)) => {
-            let version = if h2c { "2" } else { "1.1" };
+            let version = transport::version(protocol);
             print!("{}\n{version}", String::from_utf8_lossy(&echo));
             ExitCode::SUCCESS
         }
@@ -352,7 +362,7 @@ pub(crate) async fn udp_client(h2c: bool, template: &str, target: &str) -> ExitC
 /// Opens a TCP tunnel, sends [`crate::BODY`] and `FINAL_DATA`, reads until
 /// the peer's `FINAL_DATA`, then asks for [`PROHIBITED`]; prints the echo,
 /// the refusal and the HTTP version.
-pub(crate) async fn tcp_client(h2c: bool, template: &str, target: &str) -> ExitCode {
+pub(crate) async fn tcp_client(protocol: &str, template: &str, target: &str) -> ExitCode {
     let parsed = (
         connect_tcp::Template::parse(template),
         target.parse::<Target>(),
@@ -362,7 +372,13 @@ pub(crate) async fn tcp_client(h2c: bool, template: &str, target: &str) -> ExitC
         eprintln!("invalid template or target");
         return ExitCode::FAILURE;
     };
-    let client = Client::builder().http2_prior_knowledge(h2c).build();
+    let client = match transport::client(protocol) {
+        Ok(builder) => builder.build(),
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let exchange = async {
         let mut tunnel = client
             .connect_tcp(&template, &target)
@@ -404,7 +420,7 @@ pub(crate) async fn tcp_client(h2c: bool, template: &str, target: &str) -> ExitC
             ExitCode::FAILURE
         }
         Ok(Ok((echo, status, error))) => {
-            let version = if h2c { "2" } else { "1.1" };
+            let version = transport::version(protocol);
             print!(
                 "{}\n{} {error}\n{version}",
                 String::from_utf8_lossy(&echo),
