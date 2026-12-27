@@ -8,6 +8,11 @@ TCP and TLS:
   semantics-client` checks against the suite's server and against the
   whitetext semantics server. Both serve `/e2e.txt` with validators and
   ranges and redirect `/redirect` to it;
+- `whitetext -> whitetext (caching)`: the `whitetext-e2e caching-client`
+  checks of the caching extensions (RFC 8246, 5861, 9211, 9213, 9875, RFC
+  9111 §4.3.5), live content (RFC 8673) and Memento (RFC 7089) against the
+  routes under `/caching/` of the whitetext semantics server, over the
+  cleartext protocols (`CACHING`);
 - `curl -> whitetext`: curl requests to the whitetext semantics server, one
   scenario per entry of `CURL_CHECKS`.
 
@@ -30,6 +35,9 @@ ETAG = '"e2e-1"'
 LAST_MODIFIED = "Thu, 01 Jan 2026 00:00:00 GMT"
 # The HTTP protocols, which run the scenarios.
 HTTP = ("http1", "h2c", "http1-tls", "h2")
+# The protocols of the caching client's checks: cleartext only, since
+# `Client::get_memento` follows only `http` targets.
+CACHING = ("http1", "h2c")
 # How long the semantics server may take to answer, in seconds.
 READY_TIMEOUT = 60
 
@@ -110,6 +118,34 @@ CURL_CHECKS: tuple[CurlCheck, ...] = (
         (("content-type", "text/plain"),),
     ),
     CurlCheck("not-acceptable", "/negotiate", ("--header", "Accept: image/png"), 406),
+    # Caching extensions and Memento (crates/whitetext-e2e/src/caching.rs).
+    CurlCheck(
+        "immutable", "/caching/immutable", (), 200, "cached\n",
+        tokens=(("cache-control", "immutable"),),
+    ),
+    CurlCheck(
+        "live-range", "/caching/live", ("--range", "0-5"), 206, "......",
+        (("content-range", "bytes 0-5/*"),),
+    ),
+    CurlCheck(
+        "memento-timegate", "/caching/timegate",
+        ("--header", "Accept-Datetime: Thu, 31 May 2007 20:35:00 GMT"), 302, "",
+        (("location", "/caching/web/2"),), (("vary", "accept-datetime"),),
+    ),
+    CurlCheck(
+        "memento-timegate-invalid", "/caching/timegate",
+        ("--header", "Accept-Datetime: 2007-05-31"), 400,
+    ),
+    CurlCheck(
+        "memento-followed", "/caching/timegate",
+        ("--location", "--header", "Accept-Datetime: Wed, 21 Jun 2000 01:17:40 GMT"), 200,
+        "state 1\n", (("memento-datetime", "Wed, 21 Jun 2000 01:17:31 GMT"),), redirects=1,
+    ),
+    CurlCheck(
+        "memento-timemap", "/caching/timemap", (), 200, None,
+        (("content-type", "application/link-format"),),
+        contains=('</caching/web/0>; rel="first memento"', '</caching/timegate>; rel="timegate"'),
+    ),
     # RFC 1945 and RFC 9112 §9.3: a 1.0 request without keep-alive gets
     # a response delimited without the chunked coding of HTTP/1.1
     # (§6.1), and the server says it closes the connection.
@@ -204,6 +240,8 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
             continue
         names.append(f"whitetext -> {suite} ({protocol}, semantics)")
         names.append(f"whitetext -> whitetext ({protocol}, semantics)")
+        if protocol in CACHING:
+            names.append(f"whitetext -> whitetext ({protocol}, caching)")
         names.extend(name for name, _ in curl_checks(protocol))
     return names
 
@@ -294,6 +332,13 @@ def run(
         )
         result(names[1], None if client.returncode == 0 else
                f"{client.stdout.strip()} {client.stderr.strip()}".strip())
+        if protocol in CACHING:
+            client = docker(
+                "run", "--rm", *current.options, image,
+                "caching-client", spec.capability, f"{spec.scheme}://{host}:{PORT}",
+            )
+            result(names[2], None if client.returncode == 0 else
+                   f"{client.stdout.strip()} {client.stderr.strip()}".strip())
         for name, check in curl_checks(protocol):
             done = curl(spec, host, check.path, *check.args)
             if done.returncode != 0:
