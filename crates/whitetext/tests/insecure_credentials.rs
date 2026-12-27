@@ -240,6 +240,41 @@ mod reachable {
             }
         }
 
+        #[cfg(feature = "resumable-upload")]
+        #[tokio::test]
+        async fn an_upload_resource_gets_no_credentials_in_cleartext() {
+            let server = Server::bind("127.0.0.1:0").await.unwrap();
+            let port = server.local_addr().unwrap().port();
+            let (sender, mut seen) = tokio::sync::mpsc::unbounded_channel();
+            // Names an upload resource under an address that is no loopback
+            // address, and completes the upload there.
+            tokio::spawn(server.serve(move |request: Request<Body>| {
+                let created = *request.method() == Method::POST;
+                let authorized = request.headers().contains(HeaderName::AUTHORIZATION);
+                sender.send((created, authorized)).unwrap();
+                let mut head = ResponseHead::new(StatusCode::CREATED);
+                let mut set = |name, value: &str| {
+                    let value = HeaderValue::from_bytes(value.as_bytes()).unwrap();
+                    head.headers.insert(HeaderName::from_static(name), value);
+                };
+                set("upload-complete", if created { "?0" } else { "?1" });
+                set("location", &format!("http://0.0.0.0:{port}/upload"));
+                async move {
+                    request.body.collect().await.unwrap();
+                    Response::new(head, Body::empty())
+                }
+            }));
+            let client = Client::builder().authenticator(Eager).build();
+            let uri = format!("http://127.0.0.1:{port}/");
+            let uri = Uri::from_bytes(uri.as_bytes()).unwrap();
+            let head = RequestHead::from_uri(Method::POST, uri);
+            let options = whitetext::client::UploadOptions::new().careful(true);
+            let upload = client.upload(head, "data", &options);
+            tokio::time::timeout(LIMIT, upload).await.unwrap().unwrap();
+            assert_eq!(seen.recv().await, Some((true, true)));
+            assert_eq!(seen.recv().await, Some((false, false)));
+        }
+
         #[tokio::test]
         async fn a_cleartext_challenge_gets_no_credentials() {
             let port = start().await;
@@ -293,4 +328,15 @@ async fn tunnels_are_requests_too() {
     let config = whitetext::capsule::Config::default();
     let opened = Client::new().open_tunnel(head, "connect-udp", config).await;
     assert!(is_refused(opened.map(|_| ())));
+}
+
+#[cfg(feature = "resumable-upload")]
+#[tokio::test]
+async fn uploads_are_requests_too() {
+    let token = HeaderValue::from_static("Bearer t");
+    let mut head = request("http://a.example/", HeaderName::AUTHORIZATION, token).head;
+    head.method = Method::POST;
+    let options = whitetext::client::UploadOptions::new();
+    let uploaded = Client::new().upload(head, "data", &options).await;
+    assert!(is_refused(uploaded.map(|_| ())));
 }
