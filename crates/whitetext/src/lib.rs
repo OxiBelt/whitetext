@@ -173,7 +173,8 @@
 //! of a resource (`properties`); minimal `PROPFIND`, `REPORT` and
 //! `PROPPATCH` answers with `webdav-prefer`; extended `MKCOL` with
 //! `webdav-mkcol`; `POST` of new members with `webdav-add-member`; and
-//! quotas with `webdav-quota`.
+//! quotas with `webdav-quota`; ordering types, `ORDERPATCH` and
+//! positioned `MKCOL`, `COPY` and `MOVE` with `webdav-ordering`.
 //!
 //! The content codings are features as well, off by default. Any of them
 //! turns on `compression`, which adds `whitetext::compression`: the
