@@ -297,6 +297,10 @@ rustcrypto = ["whitetext-security?/rustcrypto"]
 # `zeroize` for the passwords and secrets they hold.
 basic = ["security", "auth", "dep:zeroize", "whitetext-security/basic"]
 bearer = ["security", "auth", "whitetext-security/bearer"]
+# The `Concealed` scheme (RFC 9729), which signs keying material of the TLS
+# connection. With `h1`, `client::Builder::concealed`,
+# `server::AcceptConcealed` and `server::ForwardConcealed`; enables `tls`.
+concealed = ["security", "auth", "sf", "tls", "whitetext-security/concealed"]
 digest-auth = ["security", "auth", "dep:zeroize", "whitetext-security/digest-auth"]
 digest-fields = ["security", "whitetext-security/digest-fields"]
 # `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05) in

@@ -56,6 +56,11 @@
 //! that scheme (RFC 7617, RFC 6750, RFC 7616, RFC 7804, RFC 8120) that a
 //! caller's check accepts reach it; others get the scheme's challenge.
 //!
+//! With the `concealed` feature, [`AcceptConcealed`] tells its
+//! [`AuthenticatedService`] who made a request by the `Concealed` scheme
+//! (RFC 9729), without ever asking for credentials, and
+//! [`ForwardConcealed`] lets the server behind a reverse proxy do so.
+//!
 //! Request and response bodies are never buffered whole: a service reads
 //! the request content as it arrives and can send its response, and
 //! stream it, before the request ends, which is how a message marked
@@ -98,6 +103,7 @@
     feature = "basic",
     feature = "bearer",
     feature = "client-cert",
+    feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
     feature = "scram"
@@ -113,6 +119,8 @@ mod cdn_loop;
 mod client_cert;
 #[cfg(feature = "compression")]
 mod compression;
+#[cfg(feature = "concealed")]
+mod concealed;
 #[cfg(feature = "conditional")]
 mod conditional;
 mod conn;
@@ -173,6 +181,7 @@ use crate::body::Body;
     feature = "basic",
     feature = "bearer",
     feature = "client-cert",
+    feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
     feature = "scram"
@@ -188,6 +197,8 @@ pub use cdn_loop::DetectCdnLoop;
 pub use client_cert::{AcceptClientCert, ForwardClientCert};
 #[cfg(feature = "compression")]
 pub use compression::{Compress, DEFAULT_MAX_DECODED, Decompress};
+#[cfg(feature = "concealed")]
+pub use concealed::{AcceptConcealed, ForwardConcealed};
 #[cfg(feature = "conditional")]
 pub use conditional::check_preconditions;
 pub use conn::serve_connection;

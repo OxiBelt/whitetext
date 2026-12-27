@@ -137,6 +137,9 @@ impl Tls {
 pub(super) struct TlsIo {
     stream: TlsStream<TcpStream>,
     info: Arc<TlsInfo>,
+    /// Makes the credentials that are for this connection only.
+    #[cfg(feature = "concealed")]
+    signer: super::concealed::Signer,
     /// Whether dropping it sends the closure alert.
     alert: bool,
 }
@@ -148,6 +151,13 @@ impl TlsIo {
 
     pub(super) fn stream(&mut self) -> &mut TlsStream<TcpStream> {
         &mut self.stream
+    }
+
+    /// Adds the credentials that are for this connection only to `head`, a
+    /// request about to go out on it; tells whether it did.
+    #[cfg(feature = "concealed")]
+    pub(super) fn authorize(&mut self, head: &mut RequestHead) -> bool {
+        self.signer.authorize(self.stream.get_ref().1, head)
     }
 
     /// Leaves the closure alert to a protocol that takes over the
@@ -241,6 +251,8 @@ impl Inner {
         Ok(Box::new(TlsIo {
             stream,
             info,
+            #[cfg(feature = "concealed")]
+            signer: super::concealed::Signer::new(&self.config.concealed),
             alert: true,
         }))
     }

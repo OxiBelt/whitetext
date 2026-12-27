@@ -1437,6 +1437,35 @@ With `h1`, `mutual` adds `client::MutualAuthenticator` and
   holds pushes out the key exchanges of others, so that new logins fail while it
   lasts.
 
+With `h1`, `concealed` adds `client::ConcealedKeys`,
+`server::AcceptConcealed` and `server::ForwardConcealed` (RFC 9729). The
+scheme works over TLS only, which the feature turns on, and without
+challenges, so none of them is like the authenticators and wrappers above:
+
+- Credentials are a signature of keying material of the TLS connection, so
+  the client makes them when a request goes out on one, below the cache,
+  redirects and authenticators, which see the request without them, and
+  leaves out those of a request that is sent again on another connection.
+  A connection signs once for each key and target and repeats the value. A
+  request that has an `Authorization` field keeps it. A shared
+  `MemoryCache`, which could not tell from the request that the answer is
+  for one user (RFC 9111 §3.5), is passed by.
+- The server exports the keying material when it gets a request with
+  well-formed `Concealed` credentials, whatever its service is, and keeps it
+  with the request's body as it does `TlsInfo`: the connection is not there
+  any more when the service asks. The export costs a few hashes, the
+  signature is only checked by `AcceptConcealed`.
+- `AcceptConcealed` never answers by itself. What is wrong with credentials,
+  if anything, shows in nothing but the time it takes: the service gets the
+  request without them (§6.3), and gives the answer it gives to everyone.
+- `ForwardConcealed` puts the keying material into `Concealed-Auth-Export`
+  for a server whose `AcceptConcealed` is told that it is behind a
+  frontend, and removes what the client wrote there. Without being told so,
+  `AcceptConcealed` ignores the field.
+- browntls refuses to export from a TLS 1.2 connection without the extended
+  master secret, on which the scheme must not be used (§7): the client then
+  sends no credentials, and the server ignores them.
+
 On `http`, the opt-in above stands in for rules such as sending `Bearer`
 tokens over TLS only.
 

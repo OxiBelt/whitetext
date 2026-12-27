@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext` (`concealed`): the `Concealed` authentication scheme (RFC
+  9729) over HTTP/1.1 and HTTP/2. `client::Builder::concealed` signs the
+  requests to the origins it has `client::ConcealedKeys` for, once for
+  each TLS connection, WebSocket handshakes and tunnels included.
+  `server::AcceptConcealed` tells the service who made a request, or that
+  nobody proved it, and never asks for credentials;
+  `server::ForwardConcealed` passes the keying material on to a server
+  behind a reverse proxy, in `Concealed-Auth-Export`.
 - `whitetext-security` (`concealed`): the `Concealed` authentication
   scheme (RFC 9729), in which the client signs keying material of the TLS
   connection and the server never has to say that it wants

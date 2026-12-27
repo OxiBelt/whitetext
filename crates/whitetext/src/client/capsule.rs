@@ -100,6 +100,7 @@ impl Client {
             .append(HeaderName::CONNECTION, HeaderValue::from_static("upgrade"));
         let key = self.prepare(&mut head, &Body::empty())?;
         let mut pooled = self.connect(&key).await?;
+        pooled.io.authorize(&mut head);
         pooled.conn.send_request(head)?;
         pooled.conn.finish(&HeaderMap::new())?;
         let mut buf = vec![0; READ_BUF];
