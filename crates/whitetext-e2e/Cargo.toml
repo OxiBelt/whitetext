@@ -58,6 +58,12 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "well-known",
     # The cookie scenarios (src/cookies.rs).
     "cookie",
+    # The compression scenarios (src/compression.rs).
+    "brotli",
+    "compression-dictionary",
+    "deflate",
+    "gzip",
+    "zstd",
     # The Internet-Draft scenarios (src/drafts.rs).
     "no-vary-search",
     "pre-denied",
