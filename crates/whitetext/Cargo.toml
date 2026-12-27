@@ -223,6 +223,12 @@ pre-denied = ["sf", "whitetext-core/pre-denied"]
 # fields and a user agent's cookie store, and with `h1` `client::CookieJar`
 # for `client::Builder::cookie_jar`.
 cookie = ["whitetext-core/cookie"]
+# HTTP over TLS with browntls: `whitetext::tls`, and with `h1` the server's
+# HTTPS (`server::Builder::tls`), with HTTP/2 over TLS (`h2`) chosen by ALPN
+# when `h2` is on. TLS 1.3; `tls12` adds TLS 1.2, which the TLS
+# configuration must then enable.
+tls = ["dep:browntls", "whitetext-core/tls", "whitetext-h2?/tls"]
+tls12 = ["tls", "browntls/tls12"]
 
 # HTTP security mechanisms (authentication schemes, message signatures,
 # digests, encrypted content coding): `whitetext::security`
@@ -258,6 +264,9 @@ whitetext-h1 = { workspace = true, optional = true }
 whitetext-h2 = { workspace = true, optional = true }
 whitetext-security = { workspace = true, optional = true }
 whitetext-ws = { workspace = true, optional = true }
+# TLS (`tls`): connections, certificate verification and Tokio streams, with
+# browntls's own cryptography (`native`).
+browntls = { version = "0.1", default-features = false, features = ["std", "native", "tokio", "coop"], optional = true }
 # Clears the passwords that the `Basic`, `Digest`, Mutual and SCRAM
 # authenticators of the client, the `Basic` logins of the server and the
 # secret of its SCRAM wrapper hold when they are dropped (`basic`,
@@ -273,6 +282,8 @@ tokio = { workspace = true, features = ["net", "io-util", "rt", "sync", "time", 
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "test-util"] }
+# Signs the certificates that the TLS tests make when they run.
+p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "pkcs8"] }
 
 [lints]
 workspace = true

@@ -4,11 +4,11 @@
 |---|---|---|
 | Foundation | Workspace and crate layout, MSRV, CI, Docker end-to-end matrix, release workflow | In progress |
 | Shared types | `whitetext-core`: RFC 9110 semantics | In progress |
-| HTTP/1.1 | `whitetext-h1`: RFC 9112 low-level layer | Done over TCP, in the Docker end-to-end matrix; TLS waits for browntls |
-| HTTP/2 | `whitetext-h2`: RFC 9113 and RFC 7541, `h2` and `h2c` | `h2c` done, in the Docker end-to-end matrix; `h2` waits for browntls |
+| HTTP/1.1 | `whitetext-h1`: RFC 9112 low-level layer | Done over TCP, in the Docker end-to-end matrix; HTTPS done in the server |
+| HTTP/2 | `whitetext-h2`: RFC 9113 and RFC 7541, `h2` and `h2c` | `h2c` done, in the Docker end-to-end matrix; `h2` done in the server |
 | Security mechanisms | `whitetext-security`: HTTP authentication, message signatures, digests, encrypted content coding | In progress |
 | Header fields | Optional field syntaxes of `whitetext-core`: Structured Fields, links, content disposition, origins and related RFCs | In progress |
-| High-level API | `whitetext`: client and server over the low-level layers | In progress (HTTP/1.1 and `h2c` over TCP) |
+| High-level API | `whitetext`: client and server over the low-level layers | In progress (HTTP/1.1 and `h2c` over TCP, HTTPS in the server) |
 | HTTP extensions | RFC 8441, RFC 9218, RFC 7838, RFC 8336 as cargo features | In progress |
 | Caching extensions | RFC 8246, RFC 5861, RFC 9211, RFC 9213, RFC 9875 on the RFC 9111 cache; RFC 8673, RFC 7089 | In progress |
 | Internet-Drafts | draft-ietf-httpbis-resumable-upload-16, -unencoded-digest-05, -no-vary-search-11, -pre-denied-01 as cargo features ([Architecture](Architecture.md#internet-drafts)) | In progress |
@@ -41,8 +41,8 @@ and the high-level API defines its own body type.
 
 ## HTTP/2
 
-The HTTP/2 milestone covers `h2c` first, over cleartext TCP; `h2` over TLS
-waits for the TLS integration. The low-level layers of
+The HTTP/2 milestone covered `h2c` first, over cleartext TCP; `h2` over TLS
+follows with the TLS integration. The low-level layers of
 [`whitetext-h2`](Architecture.md#http2-whitetext-h2) land in this order:
 
 | Step | Scope | Status |
@@ -54,6 +54,7 @@ waits for the TLS integration. The low-level layers of
 | Server | `h2c` in the high-level server: prior knowledge and `Upgrade` | Done |
 | Client | `h2c` in the high-level client, with prior knowledge | Done |
 | TLS requirements | Versions and cipher suites of `h2` (RFC 9113 §9.2), feature `tls` | Done (sans-I/O) |
+| Server over TLS | HTTPS with browntls: HTTP/1.1 and `h2` by ALPN, feature `tls` | Done |
 | End-to-end | `h2c` both ways in the Docker matrix, against nginx, Apache httpd and curl | Done |
 
 ## Security mechanisms

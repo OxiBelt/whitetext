@@ -143,6 +143,9 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,no-v
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,resumable-upload --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features resumable-upload --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,cookie --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features tls --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --features tls --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-auth --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-fields --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features unencoded-digest --locked -- -D warnings

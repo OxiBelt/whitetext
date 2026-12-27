@@ -1,4 +1,4 @@
-//! Serving one connection in HTTP/2 over cleartext (`h2c`).
+//! Serving one connection in HTTP/2, over cleartext (`h2c`) or TLS (`h2`).
 //!
 //! Each request runs its service call, then streams its response body,
 //! in a future of its own that the connection task polls together with
@@ -23,6 +23,7 @@ use whitetext_h2::frame::{ErrorCode, StreamId};
 use whitetext_h2::priority::{Priority, PriorityParams, Scheduler};
 use whitetext_h2::{Connection, Event};
 
+use super::security::Security;
 use super::{Config, Service};
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
@@ -41,6 +42,7 @@ pub(super) async fn serve<'a, T, S>(
     io: T,
     service: &'a S,
     config: &'a Config,
+    security: Security,
     conn: Connection,
     input: &[u8],
 ) -> Result<(), Error>
@@ -52,6 +54,7 @@ where
         transport: Transport::new(io),
         conn,
         config,
+        security,
         streams: BTreeMap::new(),
         idle: None,
         #[cfg(feature = "priority")]
@@ -71,6 +74,7 @@ struct Driver<'a, T> {
     transport: Transport<T>,
     conn: Connection,
     config: &'a Config,
+    security: Security,
     streams: BTreeMap<StreamId, Exchange<'a>>,
     /// Ends the connection when no request comes for a while.
     idle: Option<Pin<Box<Sleep>>>,
@@ -234,6 +238,7 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                 .and_then(|v| std::str::from_utf8(v.as_bytes()).ok()?.parse().ok())
         };
         let (sender, mut body) = Body::channel_with_length(BODY_CHANNEL, length);
+        self.security.mark(&mut body);
         let informational = super::informational::channel(&mut body);
         let mut request = Inbox::new(sender);
         if end_stream {

@@ -133,8 +133,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Transport<T> {
         }
     }
 
-    /// Writes what is left for the peer, for at most a few seconds, then
-    /// shuts the transport down. With `drain` (a server), it then reads
+    /// Writes what is left for the peer, then shuts the transport down, each
+    /// for at most a few seconds. With `drain` (a server), it then reads
     /// what the peer still sends, briefly.
     pub(crate) async fn close(&mut self, conn: &mut Connection, drain: bool) -> Result<(), Error> {
         use tokio::io::AsyncWriteExt;
@@ -151,7 +151,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Transport<T> {
             io.flush().await
         };
         let sent = tokio::time::timeout(CLOSE_LINGER, send).await;
-        let _ = self.io.shutdown().await;
+        // A TLS stream writes what it holds and its closure alert first.
+        let _ = tokio::time::timeout(CLOSE_LINGER, self.io.shutdown()).await;
         // Read what the peer still sends (requests that crossed our
         // `GOAWAY`) until it closes too, briefly: closing with unread input
         // resets the connection, and the peer could lose the `GOAWAY`
