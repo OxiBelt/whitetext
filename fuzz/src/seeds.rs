@@ -213,6 +213,21 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_data::cbor_encoder,
     ),
     (
+        "json_pointer",
+        crate::json_pointer,
+        crate::seeds_data::json_pointer,
+    ),
+    (
+        "json_patch",
+        crate::json_patch,
+        crate::seeds_data::json_patch,
+    ),
+    (
+        "json_merge_patch",
+        crate::json_merge_patch,
+        crate::seeds_data::json_merge_patch,
+    ),
+    (
         "compression_decode",
         crate::compression_decode,
         crate::seeds_compression::compression_decode,

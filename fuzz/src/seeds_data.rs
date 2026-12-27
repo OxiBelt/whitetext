@@ -1,4 +1,6 @@
-//! Seeds of the CBOR targets (`cbor`, `cbor_encoder`).
+//! Seeds of the CBOR targets (`cbor`, `cbor_encoder`) and of those for
+//! changes to JSON documents (`json_pointer`, `json_patch`,
+//! `json_merge_patch`).
 
 pub(crate) fn cbor() -> Vec<Vec<u8>> {
     let mut seeds: Vec<Vec<u8>> = [
@@ -78,4 +80,82 @@ pub(crate) fn cbor_encoder() -> Vec<Vec<u8>> {
         vec![10, 0],
         vec![15, 4, 17],
     ]
+}
+
+/// The document of RFC 6901 §5, with an array in an array.
+const POINTED: &str = r#"{"foo":["bar",["baz"]],"":0,"a/b":1,"c%d":2,"e^f":3,"g|h":4,"i\\j":5,"k\"l":6," ":7,"m~n":8}"#;
+
+fn lines(pairs: &[(&str, &str)]) -> Vec<Vec<u8>> {
+    let line = |(a, b): &(&str, &str)| format!("{a}\n{b}").into_bytes();
+    pairs.iter().map(line).collect()
+}
+
+pub(crate) fn json_pointer() -> Vec<Vec<u8>> {
+    let pointers = [
+        "", "/foo", "/foo/0", "/foo/1/0", "/foo/-", "/foo/01", "/", "/a~1b", "/c%d", "/c%25d",
+        "/e^f", "/g%7Ch", "/i\\j", "/k\"l", "/%20", "/m~0n", "/~01", "/~~01", "/~2", "foo",
+        "/\u{e9}", "/%C3%A9", "/%ff", "//",
+    ];
+    lines(&pointers.map(|pointer| (pointer, POINTED)))
+}
+
+pub(crate) fn json_patch() -> Vec<Vec<u8>> {
+    let mut seeds = lines(&[
+        (
+            r#"{"a":{"b":{"c":"foo"}}}"#,
+            r#"[{"op":"test","path":"/a/b/c","value":"foo"},{"op":"remove","path":"/a/b/c"},{"op":"add","path":"/a/b/c","value":["foo","bar"]},{"op":"replace","path":"/a/b/c","value":42},{"op":"move","from":"/a/b/c","path":"/a/b/d"},{"op":"copy","from":"/a/b/d","path":"/a/b/e"}]"#,
+        ),
+        (
+            r#"{"foo":["all","grass","cows","eat"]}"#,
+            r#"[{"op":"move","from":"/foo/1","path":"/foo/3"},{"op":"add","path":"/foo/-","value":["abc"]},{"op":"replace","path":"/foo/0","value":null}]"#,
+        ),
+        (
+            r#"{"/":9,"~1":10.0}"#,
+            r#"[{"op":"test","path":"/~01","value":1e1},{"op":"test","path":"","value":{"~1":100e-1,"/":0.9e1}},{"op":"remove","path":"/x"}]"#,
+        ),
+        (
+            r#"[-0.0,1200e-2,0.012,1e9999999999999999999999999999999999999999]"#,
+            r#"[{"op":"test","path":"","value":[0,12,12E-3,1.0e9999999999999999999999999999999999999999]}]"#,
+        ),
+        (
+            r#"{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":9}"#,
+            r#"[{"op":"remove","path":"/a"},{"op":"move","from":"/c","path":"/j"},{"op":"add","path":"/i","value":0},{"op":"remove","path":"/j"},{"op":"test","path":"/h","value":8}]"#,
+        ),
+        (
+            "[1]",
+            r#"[{"op":"replace","path":"","value":{}},{"op":"move","from":"","path":""},{"op":"remove","path":""}]"#,
+        ),
+        (
+            r#"{"a":{}}"#,
+            r#"[{"op":"move","from":"/a","path":"/a/b"},{"op":"add","path":"/baz","value":"qux","xyz":123}]"#,
+        ),
+    ]);
+    // Copies that double the document in length, or in depth.
+    let wide = vec![r#"{"op":"copy","from":"","path":"/-"}"#; 24].join(",");
+    seeds.push(format!("[[1]]\n[{wide}]").into_bytes());
+    let deep = |i| {
+        let path = "/a".repeat(1usize << i);
+        format!(r#"{{"op":"copy","from":"","path":"{path}"}}"#)
+    };
+    let deep: Vec<_> = (0..8).map(deep).collect();
+    seeds.push(format!("{{}}\n[{}]", deep.join(",")).into_bytes());
+    seeds
+}
+
+pub(crate) fn json_merge_patch() -> Vec<Vec<u8>> {
+    lines(&[
+        (
+            r#"{"title":"Goodbye!","author":{"givenName":"John","familyName":"Doe"},"tags":["example","sample"],"content":"This will be unchanged"}"#,
+            r#"{"title":"Hello!","phoneNumber":"+01-123-456-7890","author":{"familyName":null},"tags":["example"]}"#,
+        ),
+        (r#"{"e":null}"#, r#"{"a":1}"#),
+        ("[1,2]", r#"{"a":"b","c":null}"#),
+        ("{}", r#"{"a":{"bb":{"ccc":null}}}"#),
+        (r#"{"a":"foo"}"#, "null"),
+        (r#"{"a":[{"b":"c"}]}"#, r#"{"a":[{"b":null}]}"#),
+        (
+            r#"{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":9}"#,
+            r#"{"a":null,"h":null,"j":1,"i":{"x":null},"c":null}"#,
+        ),
+    ])
 }
