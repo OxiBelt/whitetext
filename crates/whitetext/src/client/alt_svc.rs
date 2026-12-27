@@ -67,10 +67,15 @@ impl Known {
     }
 }
 
-/// The origin of the connections to `key`, which are `http`, in the form
-/// that `alt_svc::origin` gives.
+/// The origin of the connections to `key`, in the form that
+/// `alt_svc::origin` gives.
 pub(super) fn origin_of(key: &Key) -> String {
-    let mut origin = String::from("http://");
+    let (scheme, default_port) = if key.secure {
+        ("https://", 443)
+    } else {
+        ("http://", 80)
+    };
+    let mut origin = String::from(scheme);
     if key.host.contains(':') {
         origin.push('[');
         origin.push_str(&key.host);
@@ -78,7 +83,7 @@ pub(super) fn origin_of(key: &Key) -> String {
     } else {
         origin.push_str(&key.host);
     }
-    if key.port != 80 {
+    if key.port != default_port {
         origin.push(':');
         origin.push_str(&key.port.to_string());
     }
@@ -111,12 +116,19 @@ mod tests {
     #[test]
     fn origins_match_the_core_form() {
         let key = |host: &str, port| Key {
+            secure: false,
             host: host.into(),
             port,
         };
         assert_eq!(origin_of(&key("example.com", 80)), "http://example.com");
         assert_eq!(origin_of(&key("a", 8080)), "http://a:8080");
         assert_eq!(origin_of(&key("::1", 80)), "http://[::1]");
+        let secure = |port| Key {
+            secure: true,
+            ..key("a", port)
+        };
+        assert_eq!(origin_of(&secure(443)), "https://a");
+        assert_eq!(origin_of(&secure(80)), "https://a:80");
         let authority = whitetext_core::Authority::from_bytes(b"[::1]:8080").unwrap();
         assert_eq!(
             origin_of(&key("::1", 8080)),
