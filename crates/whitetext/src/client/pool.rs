@@ -4,12 +4,15 @@ use std::collections::HashMap;
 use std::sync::{Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use tokio::net::TcpStream;
 use whitetext_h1::conn::ClientConnection;
 
-/// A host and port.
+use super::stream::Stream;
+
+/// A host and port, and how to talk to it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Key {
+    /// Whether over TLS, for `https`.
+    pub(super) secure: bool,
     pub(super) host: String,
     pub(super) port: u16,
 }
@@ -17,7 +20,7 @@ pub(super) struct Key {
 /// A connection with its transport.
 #[derive(Debug)]
 pub(super) struct Pooled {
-    pub(super) io: TcpStream,
+    pub(super) io: Stream,
     pub(super) conn: ClientConnection,
 }
 
