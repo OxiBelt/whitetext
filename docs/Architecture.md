@@ -1091,8 +1091,13 @@ and kept at its end; nothing is fetched only for its use as a dictionary.
 Dictionaries are used for `https`, `localhost` and loopback addresses, and
 for origins that the application names (§8).
 
-A server can also send content that another tool compressed, after
-`DictionaryCoding::header`.
+`server::Dictionaries` holds the prepared dictionaries of a server by their
+hash, and `server::Compress` uses the one that a request offers. The
+application chooses them, and can add and remove them while the server runs:
+nothing becomes a dictionary on its own, since its content has to be public
+to all who get responses compressed with it (§9.2). `Use-As-Dictionary` is
+the service's to send. A server can also send content that another tool
+compressed, after `DictionaryCoding::header`.
 
 In `whitetext`, a coded body wraps another one and codes its data as it is
 read, in the reader's task: there is no task or queue in between, so

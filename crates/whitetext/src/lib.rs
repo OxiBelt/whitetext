@@ -175,7 +175,7 @@
 //! asks servers for encoded content and decodes it, `server::Compress`
 //! encodes the responses of a service and `server::Decompress` decodes its
 //! requests. `client::Dictionaries` keeps the compression dictionaries of a
-//! client.
+//! client, and `server::Dictionaries` those that `server::Compress` uses.
 //!
 //! | Feature | Coding | Specification |
 //! |---|---|---|

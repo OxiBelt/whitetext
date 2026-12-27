@@ -90,7 +90,7 @@ The content codings live in `whitetext-compression`
 | Server | Encoded responses (`server::Compress`), decoded requests (`server::Decompress`) | Done |
 | Dictionaries, sans-I/O | RFC 9842: fields, URL Patterns, `dcb` and `dcz`, their negotiation | Done |
 | Dictionaries, client | `client::Dictionaries`: keeps the dictionaries of responses, offers them and decodes `dcb` and `dcz` | Done |
-| Dictionaries, server | Responses in `dcb` and `dcz` from `server::Compress` | In progress |
+| Dictionaries, server | `server::Dictionaries`: `server::Compress` encodes `dcb` and `dcz` for clients that offer one of them | Done |
 
 ## Header fields
 
