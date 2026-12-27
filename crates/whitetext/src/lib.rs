@@ -141,7 +141,9 @@
 //! status code and the `Sec-Purpose` field
 //! (draft-ietf-httpbis-pre-denied-01), and with `h1`
 //! `server::DeclinePurpose`, which declines requests by their purpose,
-//! and a client that discards the content of 419 responses.
+//! and a client that discards the content of 419 responses;
+//! `mime` adds `whitetext::mime`, the header fields of MIME entities and
+//! their content transfer encodings (RFC 2045).
 //!
 //! Preferences and the WebDAV extensions are features too; so far each
 //! brings its sans-I/O module, re-exported from `whitetext-core`:

@@ -93,6 +93,7 @@
 //! | `pre-denied` | [`pre_denied`] | The 419 (Purpose Declined) status code and `Sec-Purpose` (draft-ietf-httpbis-pre-denied-01); enables `sf` |
 //! | `cookie` | [`cookie`] | Cookies: `Set-Cookie`, `Cookie` and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109) |
 //! | `tls` | [`tls`] | HTTP over TLS: ALPN identifiers and the server's reference identity (RFC 9110 §4.3.4, RFC 9113 §3.2) |
+//! | `mime` | [`mime`] | MIME entities: header fields and content transfer encodings (RFC 2045) |
 //!
 //! Without a feature, since it needs no more than a status code and a
 //! link, [`legal`] builds 451 (Unavailable For Legal Reasons) answers
@@ -217,6 +218,8 @@ mod masque;
 pub mod media_type;
 mod message;
 mod method;
+#[cfg(feature = "mime")]
+pub mod mime;
 #[cfg(feature = "negotiation")]
 pub mod negotiation;
 #[cfg(feature = "no-vary-search")]

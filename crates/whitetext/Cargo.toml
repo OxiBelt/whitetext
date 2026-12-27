@@ -249,6 +249,9 @@ zstd = ["compression", "whitetext-compression/zstd"]
 # dictionary and the decoder of `dcz`, and with `h1` `client::Dictionaries`;
 # enables `zstd`, `sf` and `cache`, which tells how long one is fresh.
 compression-dictionary = ["zstd", "sf", "cache", "whitetext-compression/dictionary"]
+# MIME entities (RFC 2045): `whitetext::mime`, the header fields of body
+# parts and the content transfer encodings.
+mime = ["whitetext-core/mime"]
 
 # HTTP security mechanisms (authentication schemes, message signatures,
 # digests, encrypted content coding): `whitetext::security`
