@@ -56,6 +56,7 @@ run -p whitetext-compression --no-default-features --features gzip --locked
 run -p whitetext-compression --no-default-features --features deflate --locked
 run -p whitetext-compression --no-default-features --features brotli --locked
 run -p whitetext-compression --no-default-features --features zstd --locked
+run -p whitetext-compression --no-default-features --features dictionary --locked
 run -p whitetext-security --no-default-features --locked
 run -p whitetext-security --no-default-features --features basic --locked
 run -p whitetext-security --no-default-features --features bearer --locked

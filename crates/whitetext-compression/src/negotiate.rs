@@ -299,7 +299,7 @@ fn entity_tag(headers: &HeaderMap) -> Option<EntityTag> {
 }
 
 /// Makes the `ETag` in `headers` a weak one.
-fn weaken(headers: &mut HeaderMap) {
+pub(crate) fn weaken(headers: &mut HeaderMap) {
     if let Some(tag) = entity_tag(headers)
         && !tag.is_weak()
         && let Ok(weak) = EntityTag::weak(tag.tag())

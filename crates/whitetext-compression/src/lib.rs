@@ -13,7 +13,9 @@
 //! | `brotli` | `br` | RFC 7932 |
 //! | `zstd` | `zstd` | RFC 8878, windows of at most 8 MB (RFC 9659) |
 //!
-//! All are on by default. The `compress` coding (LZW, RFC 9110 §8.4.1.1)
+//! All are on by default. The feature `dictionary`, which is not, adds
+//! `dictionary`: compression dictionaries and the decoder of the `dcz`
+//! coding (RFC 9842). The `compress` coding (LZW, RFC 9110 §8.4.1.1)
 //! is not supported.
 //!
 //! - [`ContentCoding`]: the codings, and those of a message
@@ -66,6 +68,8 @@ extern crate std;
 
 mod coding;
 mod decode;
+#[cfg(feature = "dictionary")]
+pub mod dictionary;
 mod encode;
 pub mod negotiate;
 #[cfg(feature = "deflate")]

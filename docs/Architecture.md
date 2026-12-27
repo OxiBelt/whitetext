@@ -935,6 +935,7 @@ project's compression library; the crate wraps them, so that no type of
 | `gzip` | `gzip`, and `x-gzip` when read | RFC 1952: one or more members, each checked against its CRC-32 and length |
 | `deflate` | `deflate` | RFC 1950 around RFC 1951, checked against its Adler-32. `DecodeOptions::raw_deflate` also reads the bare RFC 1951 data that some servers send (RFC 9110 §8.4.1.2); off by default |
 | `brotli` | `br` | RFC 7932: windows of at most 16 MiB, no large-window extension |
+| `dictionary` (`compression-dictionary` in `whitetext`) | `dcz`, decoding only | RFC 9842 ([Dictionaries](#compression-dictionaries-rfc-9842)) |
 | `zstd` | `zstd` | RFC 8878, as updated by RFC 9659: a frame whose window is over 8 MB is refused, and the encoder's levels stop at 19, the last one without a larger window |
 
 - **Decoding.** A `Decoder` is one streaming state machine for all of a
@@ -960,6 +961,32 @@ project's compression library; the crate wraps them, so that no type of
   any: such clients are often unable to decode.
 
 The `compress` coding (LZW) is not supported.
+
+### Compression dictionaries (RFC 9842)
+
+The `dictionary` module of `whitetext-compression` holds Compression
+Dictionary Transport without I/O.
+
+- `UseAsDictionary` is the field with which a response offers itself as a
+  dictionary. Its `match` is a URL Pattern: `MatchPattern` follows the URL
+  Pattern Standard (constructor strings, `*`, `:name`, `{}` groups and
+  modifiers, inheritance from the dictionary's URL) and refuses regular
+  expressions as §2.1.1 asks. It compiles each component to an automaton
+  that reads the URL once, so no pattern makes it backtrack, and limits
+  patterns to 1024 characters and 32 groups.
+- `offer` adds `Available-Dictionary`, `Dictionary-ID` and `dcz` to a
+  request, and `Offer` reads them on a server. `encoded_with` and `vary` set
+  the fields of the response, and `is_readable` is the check of §9.3.3 for
+  cross-origin requests.
+- `Decoder::with_dictionary` decodes `dcz`. Content for another dictionary
+  than the one that the decoder has is an error before any of it is decoded.
+  The window is limited to 8 MB or 1.25 times the dictionary, whichever is
+  greater, and 128 MB in all (§5).
+
+Encoding `dcz` waits for a Zstandard encoder with a dictionary in
+`titanium-press`, and `dcb` for Shared Brotli (RFC 9841). Until then a server
+can send `dcz` content that another tool compressed, after `dcz_header`, and
+a client never offers `dcb`.
 
 In `whitetext`, a coded body wraps another one and codes its data as it is
 read, in the reader's task: there is no task or queue in between, so

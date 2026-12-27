@@ -33,6 +33,9 @@ brotli = []
 # The `zstd` coding: Zstandard (RFC 8878) with windows of at most 8 MB
 # (RFC 9659).
 zstd = []
+# Compression dictionaries (RFC 9842): `dictionary`, the fields that
+# negotiate one, and the decoder of the `dcz` coding.
+dictionary = ["zstd", "whitetext-core/sf"]
 
 [dependencies]
 whitetext-core = { workspace = true, features = ["negotiation"] }

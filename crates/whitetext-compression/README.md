@@ -18,7 +18,12 @@ changes to the response's fields that follow from it.
 | `brotli` | `br` | RFC 7932 |
 | `zstd` | `zstd` | RFC 8878, windows of at most 8 MB (RFC 9659) |
 
-All are on by default, and so is `std`, which finds the processor's
+The feature `dictionary`, off by default, adds Compression Dictionary
+Transport (RFC 9842): the fields that negotiate a dictionary and the decoder
+of the `dcz` coding. Encoding `dcz`, and the `dcb` coding, are not
+supported.
+
+The codings are on by default, and so is `std`, which finds the processor's
 instructions at run time. Without `std` the crate is `no_std` with `alloc`.
 The `compress` coding (LZW) is not supported. See the
 [project README](https://github.com/OxiBelt/whitetext#readme).
