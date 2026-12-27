@@ -22,7 +22,9 @@ redirects, negotiation, HTTP/1.0 and the client cache) run after them;
 (`cookies.py`), those of content codings and compression dictionaries
 (`codings.py`), those of forms and `multipart` bodies (`forms.py`) and those
 of JSON and CBOR content (`data.py`) follow them. The authentication
-scenarios (`security.py`) run next.
+scenarios (`security.py`) run next, and the groupware scenarios
+(`groupware.py`: CalDAV, CardDAV, collection synchronization and scheduling
+against Radicale and a Python client) run last, in the jobs of one suite.
 Scenarios of HTTP extensions (WebDAV and Early Hints) run the same way as
 the plain ones, for the HTTP protocols whitetext has; `extensions.py`
 defines their requests and checks. The proxy and tunnel scenarios
@@ -68,6 +70,7 @@ import data
 import drafts
 import extensions
 import forms
+import groupware
 import proxy
 import security
 import semantics
@@ -458,12 +461,19 @@ def build(arch_name: str) -> None:
         )
 
 
+def peer_images(suite: str) -> list[tuple[str, str]]:
+    """The tags and Dockerfiles of the peer images a suite's run needs:
+    its server, the reference client and, for `groupware.SUITE`, the
+    groupware image."""
+    images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE)]
+    if suite == groupware.SUITE:
+        images.append((groupware.IMAGE, groupware.DOCKERFILE))
+    return images
+
+
 def build_peer(suite: str) -> None:
-    """Build the suite's server image and the reference client image."""
-    for tag, dockerfile in (
-        (peer_image(suite), SUITES[suite].dockerfile),
-        (CLIENT_IMAGE, CLIENT_DOCKERFILE),
-    ):
+    """Build the peer images of a suite (`peer_images`)."""
+    for tag, dockerfile in peer_images(suite):
         docker("build", "--tag", tag, "--file", str(PEER_DIR / dockerfile), str(PEER_DIR))
 
 
@@ -702,9 +712,10 @@ def whitetext_capabilities(arch: str) -> set[str]:
 
 
 def unknown_capabilities(capabilities: set[str]) -> set[str]:
-    """The capabilities no protocol of the harness enables."""
+    """The capabilities that neither a protocol of the harness nor an
+    extension of `groupware.FEATURES` enables."""
     known = {p.capability for p in PROTOCOLS.values() if p.capability}
-    return capabilities - known
+    return capabilities - known - set(groupware.FEATURES)
 
 
 def check_output(
@@ -975,7 +986,8 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
 
             for name in sorted(unknown_capabilities(capabilities)):
                 log(f"FAIL whitetext-e2e reports `{name}`, which no protocol "
-                    "of the harness has; add its scenarios to tests/e2e/e2e.py")
+                    "or extension of the harness has; add its scenarios to "
+                    "tests/e2e/e2e.py")
                 failures += 1
 
             current.install_pki()
@@ -1034,6 +1046,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
             failures += drafts.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += groupware.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), log,
             )
         except (subprocess.CalledProcessError, RuntimeError) as error:
             log(f"ERROR {error}")
