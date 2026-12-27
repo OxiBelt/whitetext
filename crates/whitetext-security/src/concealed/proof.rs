@@ -100,11 +100,12 @@ impl Proof {
     }
 }
 
-/// Who reads a proof can use it on the same connection: the key ID only.
+/// Who reads a proof can use it on the same connection, and key IDs may be
+/// hard to guess for a reason.
 impl fmt::Debug for Proof {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Proof")
-            .field("key_id", &format_args!("{}", self.key_id.escape_ascii()))
+            .field("key_id_len", &self.key_id.len())
             .field("signature_scheme", &self.signature_scheme)
             .finish_non_exhaustive()
     }
