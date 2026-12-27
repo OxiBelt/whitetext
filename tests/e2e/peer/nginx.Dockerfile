@@ -9,6 +9,10 @@ COPY nginx-dav.conf /etc/nginx/whitetext-e2e-dav.conf
 RUN mkdir -p /var/lib/whitetext-e2e/dav && chown nginx:nginx /var/lib/whitetext-e2e/dav
 COPY nginx-fields.conf /etc/nginx/whitetext-e2e-fields.conf
 COPY nginx-cookies.conf /etc/nginx/whitetext-e2e-cookies.conf
+COPY nginx-compression.conf /etc/nginx/whitetext-e2e-compression.conf
+COPY compression /usr/share/whitetext-e2e/compression
+RUN base64 -d /usr/share/whitetext-e2e/compression/v2.dcz.base64 \
+        > /usr/share/whitetext-e2e/compression/v2.dcz
 COPY e2e.txt /usr/share/whitetext-e2e/e2e.txt
 # The authentication scenarios: `Basic` for the test user (no secret).
 COPY nginx-auth.conf /etc/nginx/whitetext-e2e-auth.conf

@@ -59,12 +59,12 @@ async fn get(addr: SocketAddr) -> Response<Body> {
 #[tokio::test]
 async fn a_refused_connection_is_reported() {
     let _serial = SERIAL.lock().await;
-    // A port that nothing listens on.
-    let closed = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap()
-    };
-    let response = get(gateway(closed).await).await;
+    // A port that nothing listens on. It is freed only once the gateway has
+    // its own, which could otherwise be the same one.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let gateway = gateway(listener.local_addr().unwrap()).await;
+    drop(listener);
+    let response = get(gateway).await;
     assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
     let field = ProxyStatus::from_headers(response.headers()).unwrap();
     assert_eq!(field.members().len(), 1);

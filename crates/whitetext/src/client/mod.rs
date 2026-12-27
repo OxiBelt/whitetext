@@ -26,9 +26,19 @@
 //! stream. The connection closes after the idle timeout, or when the
 //! server sends `GOAWAY`. The HTTP/1.1 `Upgrade` to `h2c` is not used.
 //!
+//! With the `tls` feature, [`Builder::tls`] makes the client support
+//! `https`: the server selects HTTP/2 or HTTP/1.1 by ALPN, and
+//! [`TlsInfo::for_response`](crate::tls::TlsInfo::for_response) tells
+//! about the connection of a response. Requests that need a connection to
+//! the same host at the same time wait for one handshake, which tells
+//! whether they can share it; after HTTP/1.1 was selected, the others open
+//! their own. WebSocket connections and tunnels over TLS are HTTP/1.1
+//! upgrades on connections of their own, or streams of the HTTP/2
+//! connection with `Builder::https_extended_connect`.
+//!
 //! With the `alt-svc` feature, the client keeps the alternative services
 //! that servers advertise (RFC 7838), which [`Client::alternatives`]
-//! returns; it does not connect to them, which needs TLS.
+//! returns; it does not connect to them.
 //!
 //! With the `extended-connect` feature and HTTP/2, a `CONNECT` request
 //! with a [`RequestHead::protocol`], such as `websocket`, is an extended
@@ -90,17 +100,23 @@ mod bhttp;
 mod cache;
 #[cfg(feature = "capsule")]
 mod capsule;
+#[cfg(feature = "compression")]
+mod compression;
 #[cfg(feature = "connect-tcp")]
 mod connect_tcp;
 #[cfg(feature = "connect-udp")]
 mod connect_udp;
 #[cfg(feature = "cookie")]
 mod cookie;
+#[cfg(feature = "compression-dictionary")]
+mod dictionary;
 #[cfg(feature = "digest-auth")]
 mod digest;
 mod exchange;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(any(feature = "cookie", feature = "compression-dictionary"))]
+mod loopback;
 #[cfg(feature = "mutual")]
 mod mutual;
 mod pool;
@@ -116,6 +132,9 @@ mod scram;
     feature = "scram"
 ))]
 mod space;
+mod stream;
+#[cfg(feature = "tls")]
+mod tls;
 #[cfg(feature = "resumable-upload")]
 mod upload;
 #[cfg(feature = "ws")]
@@ -127,6 +146,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::TcpStream;
+#[cfg(feature = "compression")]
+use whitetext_compression::DecodeOptions;
 use whitetext_core::{
     HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead, Scheme, Uri,
     Version,
@@ -137,6 +158,7 @@ use whitetext_h1::conn::ClientConnection;
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
 use pool::{Key, Pool};
+use stream::Stream;
 
 #[cfg(feature = "auth")]
 pub use auth::{AuthError, AuthSession, Authenticator, Completed, MAX_ROUNDS, Unauthorized};
@@ -148,6 +170,10 @@ pub use bearer::BearerAuthenticator;
 pub use cache::MemoryCache;
 #[cfg(feature = "cookie")]
 pub use cookie::CookieJar;
+#[cfg(feature = "compression-dictionary")]
+pub(crate) use dictionary::Keeper;
+#[cfg(feature = "compression-dictionary")]
+pub use dictionary::{DEFAULT_MAX_DICTIONARIES, DEFAULT_MAX_DICTIONARY, Dictionaries};
 #[cfg(feature = "digest-auth")]
 pub use digest::DigestAuthenticator;
 #[cfg(feature = "mutual")]
@@ -226,6 +252,15 @@ struct Config {
     /// The HTTP/2 settings, when requests use `h2c` with prior knowledge.
     #[cfg(feature = "h2")]
     http2: Option<whitetext_h2::Config>,
+    /// The TLS configuration, when `https` is supported.
+    #[cfg(feature = "tls")]
+    tls: Option<Arc<browntls::ClientConfig>>,
+    /// The HTTP/2 settings of `https` connections, when they offer it.
+    #[cfg(all(feature = "h2", feature = "tls"))]
+    https_http2: Option<whitetext_h2::Config>,
+    /// Whether tunnels to `https` targets use HTTP/2.
+    #[cfg(all(feature = "extended-connect", feature = "tls"))]
+    https_extended_connect: bool,
     /// Answers `401` challenges.
     #[cfg(feature = "auth")]
     authenticator: Option<auth::Shared>,
@@ -244,6 +279,12 @@ struct Config {
     /// Stores the cookies of responses and adds them to requests.
     #[cfg(feature = "cookie")]
     cookie_jar: Option<CookieJar>,
+    /// Asks for encoded responses and decodes them.
+    #[cfg(feature = "compression")]
+    decompress: Option<DecodeOptions>,
+    /// Keeps compression dictionaries and offers them.
+    #[cfg(feature = "compression-dictionary")]
+    dictionaries: Option<Dictionaries>,
 }
 
 impl Default for Config {
@@ -259,6 +300,12 @@ impl Default for Config {
             ))),
             #[cfg(feature = "h2")]
             http2: None,
+            #[cfg(feature = "tls")]
+            tls: None,
+            #[cfg(all(feature = "h2", feature = "tls"))]
+            https_http2: Some(tls::http2_config(Default::default())),
+            #[cfg(all(feature = "extended-connect", feature = "tls"))]
+            https_extended_connect: false,
             #[cfg(feature = "auth")]
             authenticator: None,
             #[cfg(feature = "redirect")]
@@ -271,6 +318,10 @@ impl Default for Config {
             alt_svc_origins: 256,
             #[cfg(feature = "cookie")]
             cookie_jar: None,
+            #[cfg(feature = "compression")]
+            decompress: None,
+            #[cfg(feature = "compression-dictionary")]
+            dictionaries: None,
         }
     }
 }
@@ -288,7 +339,9 @@ impl Builder {
         self
     }
 
-    /// How long connecting may take (default 10 s; `None` for no limit).
+    /// How long connecting may take, with the TLS handshake for `https`
+    /// (default 10 s; `None` for no limit). Without a limit, a connection
+    /// attempt that hangs lasts as long as a request waits for it.
     /// For a WebSocket over HTTP/1.1, which resolves the host itself to
     /// open one connection at a time to each address (RFC 6455 §4.1), it
     /// bounds resolving and each address's attempt separately.
@@ -375,8 +428,9 @@ impl Builder {
 
     /// Asks `policy` before following each redirect
     /// ([`follow_redirects`](Self::follow_redirects)): it can refuse it or
-    /// change the next request. Without one, every redirect to `http` is
-    /// followed, up to the limit.
+    /// change the next request. Without one, every redirect to a
+    /// scheme the client supports is followed, up to the limit, even from
+    /// `https` to `http`.
     #[cfg(feature = "redirect")]
     pub fn redirect_policy(mut self, policy: impl RedirectPolicy + 'static) -> Self {
         self.config.redirect_policy = Some(redirect::Shared(Arc::new(policy)));
@@ -442,6 +496,8 @@ impl Builder {
                 pool: Pool::new(self.config.max_idle_per_host, self.config.idle_timeout),
                 #[cfg(feature = "h2")]
                 h2: h2::Connections::default(),
+                #[cfg(feature = "tls")]
+                tls: tls::Tls::new(&self.config),
                 #[cfg(feature = "alt-svc")]
                 alt_svc: Arc::new(alt_svc::Known::new(self.config.alt_svc_origins)),
                 #[cfg(feature = "ws")]
@@ -464,6 +520,9 @@ struct Inner {
     pool: Pool,
     #[cfg(feature = "h2")]
     h2: h2::Connections,
+    /// What opens TLS connections, when `https` is supported.
+    #[cfg(feature = "tls")]
+    tls: Option<tls::Tls>,
     #[cfg(feature = "alt-svc")]
     alt_svc: Arc<alt_svc::Known>,
     /// The addresses that WebSocket handshakes are connecting to.
@@ -516,10 +575,29 @@ impl Client {
         self.request(Request::new(head, content.into())).await
     }
 
+    /// Submits `form` to `uri` in a `POST` request with
+    /// `multipart/form-data` (RFC 7578).
+    ///
+    /// The form is held in memory. To stream files, or to submit with
+    /// another method, see [`form_data`](crate::form_data).
+    #[cfg(feature = "form-data")]
+    pub async fn post_form(
+        &self,
+        uri: &str,
+        form: &crate::form_data::Form,
+    ) -> Result<Response<Body>, Error> {
+        let uri = Uri::from_bytes(uri.as_bytes()).map_err(|_| ErrorKind::InvalidUri)?;
+        let (content_type, content) = crate::form_data::encode(form)?;
+        let mut head = RequestHead::from_uri(Method::POST, uri);
+        head.headers.insert(HeaderName::CONTENT_TYPE, content_type);
+        self.request(Request::new(head, content.into())).await
+    }
+
     /// Sends `request` and returns the response once its head arrives; its
     /// body streams in as it is read.
     ///
-    /// The request needs an `http` scheme and an authority. `Host`,
+    /// The request needs an authority and the scheme `http`, or `https` with
+    /// `Builder::tls` (feature `tls`). `Host`,
     /// `User-Agent` and the body framing (`Content-Length` for a body of
     /// known length, chunked otherwise) are added when absent. The chunked
     /// coding assumes an HTTP/1.1 server (RFC 9112 §6.1); for a server
@@ -580,8 +658,20 @@ impl Client {
         self.route(request, Some(&on_informational)).await
     }
 
-    /// Sends `request`, following redirects if they are to be followed.
+    /// Sends `request` through every layer that the client has.
     async fn route(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
+        #[cfg(feature = "compression")]
+        return self.decompressed(request, on_informational).await;
+        #[cfg(not(feature = "compression"))]
+        self.redirected(request, on_informational).await
+    }
+
+    /// Sends `request`, following redirects if they are to be followed.
+    async fn redirected(
         &self,
         request: Request<Body>,
         on_informational: Option<&OnInformational>,
@@ -625,6 +715,21 @@ impl Client {
             self.add_cookies(&mut head);
             Request::new(head, body)
         };
+        #[cfg(feature = "compression-dictionary")]
+        let kept = self.dictionary_request(&request.head);
+        let result = self.through_cache(request, on_informational).await;
+        #[cfg(feature = "compression-dictionary")]
+        let result =
+            result.map(|(response, source)| (self.keep_dictionary(kept, response), source));
+        result
+    }
+
+    /// Answers `request` from the cache, if there is one, or sends it.
+    async fn through_cache(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<(Response<Body>, Source), Error> {
         #[cfg(feature = "cache")]
         if let Some(cache) = &self.inner.config.cache {
             return cache::send(self, cache, request, on_informational).await;
@@ -643,8 +748,18 @@ impl Client {
         let (mut head, body) = request.into_parts();
         #[cfg(feature = "cookie")]
         let cookie_target = self.cookie_target(&head);
+        #[cfg(feature = "compression-dictionary")]
+        let (offered, method) = (self.offer_dictionary(&mut head), head.method.clone());
         let key = self.prepare(&mut head, &body)?;
-        let response = self.dispatch(&key, head, body, on_informational).await;
+        // Boxed, since this is most of the state of a request, which the
+        // futures of all layers above, and the caller's, would hold inline.
+        let exchange = Box::pin(self.dispatch(&key, head, body, on_informational));
+        let response = exchange.await;
+        #[cfg(feature = "compression-dictionary")]
+        let response = match offered {
+            Some(offered) => response.map(|r| self.decode_dictionary(&method, r, &offered)),
+            None => response,
+        };
         #[cfg(feature = "cookie")]
         if let Ok(response) = &response {
             self.store_cookies(cookie_target.as_ref(), &response.head);
@@ -655,7 +770,9 @@ impl Client {
         #[cfg(feature = "pre-denied")]
         let response = response.map(|mut response| {
             if whitetext_core::pre_denied::discards_content(response.status()) {
-                response.body = Body::empty();
+                let mut empty = Body::empty();
+                empty.inherit(&response.body);
+                response.body = empty;
             }
             response
         });
@@ -668,30 +785,6 @@ impl Client {
         response
     }
 
-    /// The fresh alternative services that the origin of `uri` advertised
-    /// (RFC 7838), the most preferred first: from the `Alt-Svc` field of
-    /// its responses other than 421 (Misdirected Request), and over HTTP/2
-    /// from `ALTSVC` frames for it. The client does not use them, since
-    /// that needs a TLS certificate valid for the origin (§2.1); they are
-    /// there for the application to see.
-    #[cfg(feature = "alt-svc")]
-    pub fn alternatives(&self, uri: &Uri) -> Vec<whitetext_core::alt_svc::Alternative> {
-        match (uri.scheme(), uri.authority()) {
-            (Some(scheme), Some(authority)) => self
-                .inner
-                .alt_svc
-                .get(&whitetext_core::alt_svc::origin(scheme, authority)),
-            _ => Vec::new(),
-        }
-    }
-
-    /// Forgets the alternative services not marked `persist`, as a client
-    /// should when its network changes (RFC 7838 §2.2).
-    #[cfg(feature = "alt-svc")]
-    pub fn network_changed(&self) {
-        self.inner.alt_svc.network_changed();
-    }
-
     /// Sends a prepared request to the server.
     async fn dispatch(
         &self,
@@ -700,21 +793,31 @@ impl Client {
         body: Body,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
+        #[cfg(feature = "tls")]
+        if key.secure {
+            return self.dispatch_tls(key, head, body, on_informational).await;
+        }
         #[cfg(feature = "h2")]
         if let Some(config) = &self.inner.config.http2 {
-            let connector = h2::Connector {
-                connect_timeout: self.inner.config.connect_timeout,
-                config: config.clone(),
-                idle_timeout: self.inner.config.idle_timeout,
-                #[cfg(feature = "alt-svc")]
-                alt_svc: self.inner.alt_svc.clone(),
-            };
+            let connector = self.inner.h2_connector(config);
             return self
                 .inner
                 .h2
                 .send(key, head, body, &connector, on_informational.cloned())
                 .await;
         }
+        self.dispatch_http1(key, head, body, on_informational).await
+    }
+
+    /// Sends a prepared request over HTTP/1.1, on an idle connection if
+    /// there is one.
+    async fn dispatch_http1(
+        &self,
+        key: &Key,
+        head: RequestHead,
+        body: Body,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
         let retry = if head.method.is_idempotent() {
             body.try_clone()
         } else {
@@ -754,20 +857,22 @@ impl Client {
 
     /// Checks the target and adds the fields the request needs.
     fn prepare(&self, head: &mut RequestHead, body: &Body) -> Result<Key, Error> {
-        match &head.scheme {
-            Some(scheme) if *scheme == Scheme::HTTP => {}
-            Some(_) => return Err(ErrorKind::UnsupportedScheme.into()),
-            None => return Err(ErrorKind::InvalidUri.into()),
+        let scheme = head.scheme.as_ref().ok_or(ErrorKind::InvalidUri)?;
+        if !self.supports(scheme) {
+            return Err(ErrorKind::UnsupportedScheme.into());
         }
+        let secure = *scheme == Scheme::HTTPS;
         let authority = head.authority.as_ref().ok_or(ErrorKind::InvalidUri)?;
         let host = authority.host();
         let host = host
             .strip_prefix('[')
             .and_then(|h| h.strip_suffix(']'))
             .unwrap_or(host);
+        let default_port = if secure { 443 } else { 80 };
         let key = Key {
+            secure,
             host: host.to_ascii_lowercase(),
-            port: authority.port().unwrap_or(80),
+            port: authority.port().unwrap_or(default_port),
         };
         head.version = Version::Http11;
         if let Some(agent) = &self.inner.config.user_agent
@@ -820,7 +925,37 @@ impl Client {
         Ok(key)
     }
 
+    /// Whether the client sends requests for `scheme`.
+    fn supports(&self, scheme: &Scheme) -> bool {
+        #[cfg(feature = "tls")]
+        if *scheme == Scheme::HTTPS {
+            return self.inner.tls.is_some();
+        }
+        *scheme == Scheme::HTTP
+    }
+
+    /// Whether tunnels and WebSocket connections to `scheme` are extended
+    /// `CONNECT` requests over HTTP/2 rather than HTTP/1.1 upgrades.
+    #[cfg(all(feature = "h2", any(feature = "ws", feature = "capsule")))]
+    fn tunnels_over_http2(&self, scheme: Option<&Scheme>) -> bool {
+        let config = &self.inner.config;
+        #[cfg(feature = "tls")]
+        if scheme == Some(&Scheme::HTTPS) {
+            #[cfg(feature = "extended-connect")]
+            return config.https_extended_connect;
+            #[cfg(not(feature = "extended-connect"))]
+            return false;
+        }
+        let _ = scheme;
+        config.http2.is_some()
+    }
+
+    /// Opens a connection for HTTP/1.1.
     async fn connect(&self, key: &Key) -> Result<pool::Pooled, Error> {
+        #[cfg(feature = "tls")]
+        if key.secure {
+            return self.connect_tls(key).await;
+        }
         let connect = TcpStream::connect((key.host.as_str(), key.port));
         let stream = match self.inner.config.connect_timeout {
             Some(timeout) => tokio::time::timeout(timeout, connect)
@@ -828,30 +963,35 @@ impl Client {
                 .map_err(|_| ErrorKind::Timeout)??,
             None => connect.await?,
         };
-        Ok(self.pooled(stream))
-    }
-
-    /// A new HTTP/1.1 connection over `stream`.
-    fn pooled(&self, stream: TcpStream) -> pool::Pooled {
         let _ = stream.set_nodelay(true);
+        Ok(self.inner.pooled(Stream::Tcp(stream)))
+    }
+}
+
+impl Inner {
+    /// A new HTTP/1.1 connection over `io`.
+    fn pooled(&self, io: Stream) -> pool::Pooled {
         pool::Pooled {
-            io: stream,
+            io,
             conn: ClientConnection::with_options(
-                self.inner.config.limits,
+                self.config.limits,
                 whitetext_h1::write::TargetForm::Origin,
             ),
         }
     }
-}
 
-#[cfg(all(test, feature = "origin-frame"))]
-mod tests {
-    #[test]
-    fn h2c_ignores_origin_frames() {
-        let mut config = whitetext_h2::Config::default();
-        config.initial_origin = Some("https://example.com".into());
-        let builder = super::Client::builder().http2_config(config);
-        let http2 = builder.config.http2.as_ref();
-        assert!(http2.is_some_and(|c| c.initial_origin.is_none()));
+    /// How to open and run an HTTP/2 connection with `config`.
+    #[cfg(feature = "h2")]
+    fn h2_connector(&self, config: &whitetext_h2::Config) -> h2::Connector {
+        h2::Connector {
+            connect_timeout: self.config.connect_timeout,
+            config: config.clone(),
+            idle_timeout: self.config.idle_timeout,
+            #[cfg(feature = "alt-svc")]
+            alt_svc: self.alt_svc.clone(),
+        }
     }
 }
+
+#[cfg(test)]
+mod tests;
