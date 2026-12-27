@@ -10,8 +10,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   Security in the client (RFC 6797): `client::Hsts` with
   `client::Builder::hsts` notes the hosts whose responses over TLS carry
   `Strict-Transport-Security`, and sends every `http` and `ws` request to
-  them over TLS, redirect hops, WebSocket handshakes and tunnels included.
-  `Hsts::save` and `Hsts::load` keep the hosts in a file.
+  them over TLS, redirect hops, WebSocket handshakes, tunnels and
+  resumable uploads included. `Hsts::save` and `Hsts::load` keep the hosts
+  in a file.
 - `whitetext` (`hsts`): `server::StrictTransport` wraps a service so that
   clients use it over TLS only: responses over TLS carry the policy, and
   cleartext requests are redirected to `https` with 308.

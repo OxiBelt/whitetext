@@ -1,7 +1,9 @@
 //! The Known HSTS Hosts of a user agent (RFC 6797 §8).
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BinaryHeap};
 use alloc::string::String;
+use alloc::vec::Vec;
+use core::cmp::Reverse;
 
 use super::{Policy, domain_name};
 use crate::date::HttpDate;
@@ -25,7 +27,10 @@ const NEVER: i64 = 253_402_300_799;
 /// [`with_max_hosts`](Self::with_max_hosts). Beyond that a new host
 /// replaces another one: of the domains (the last two labels) with the most
 /// hosts, the one whose policy ends first, so that a server that makes up
-/// subdomains pushes out its own before those of others.
+/// subdomains pushes out its own before those of others. This knows no
+/// public suffixes: all of `co.uk` counts as one domain, so a server below
+/// such a suffix can push out others below it, and with enough registered
+/// domains any host. [Declared](Self::preload) hosts never give way.
 #[derive(Clone, Debug)]
 pub struct KnownHosts {
     /// From responses, by [`domain_name`].
@@ -78,9 +83,7 @@ impl KnownHosts {
     /// declared hosts count. Declared ones are not limited.
     pub fn with_max_hosts(mut self, max: usize) -> Self {
         self.max_hosts = max;
-        while self.learned.len() > max {
-            self.evict_one(None);
-        }
+        self.shrink();
         self
     }
 
@@ -133,18 +136,35 @@ impl KnownHosts {
 
     /// Adds or replaces a learned host, making room for it. Returns whether
     /// it was kept.
-    pub(super) fn insert(&mut self, name: String, entry: Entry) -> bool {
+    fn insert(&mut self, name: String, entry: Entry) -> bool {
         if self.max_hosts == 0 {
             return false;
         }
         if !self.learned.contains_key(&name) {
             while self.learned.len() >= self.max_hosts {
-                self.evict_one(Some(&name));
+                self.evict_one(&name);
             }
         }
         self.next_expiry = self.next_expiry.min(entry.expires);
         self.learned.insert(name, entry);
         true
+    }
+
+    /// Adds the learned hosts that are not there yet, makes room once for
+    /// all of them, and returns how many of them were kept.
+    pub(super) fn insert_new(&mut self, entries: Vec<(String, Entry)>) -> usize {
+        let mut added = Vec::new();
+        for (name, entry) in entries {
+            if self.learned.contains_key(&name) {
+                continue;
+            }
+            self.next_expiry = self.next_expiry.min(entry.expires);
+            added.push(name.clone());
+            self.learned.insert(name, entry);
+        }
+        self.shrink();
+        let kept = added.iter().filter(|name| self.learned.contains_key(*name));
+        kept.count()
     }
 
     /// Declares `host` an HSTS host (§12.2, §12.3) until it is
@@ -319,17 +339,16 @@ impl KnownHosts {
         self.len() == 0
     }
 
-    /// Removes one learned host, to make room for `new` if there is one.
-    fn evict_one(&mut self, new: Option<&str>) {
+    /// Removes one learned host, to make room for `new`.
+    fn evict_one(&mut self, new: &str) {
         let mut sizes: BTreeMap<&str, usize> = BTreeMap::new();
-        for name in self.learned.keys().map(String::as_str).chain(new) {
+        for name in self.learned.keys().map(String::as_str).chain([new]) {
             *sizes.entry(site(name)).or_default() += 1;
         }
         // On a tie, the site of the new host gives way.
-        let new_site = new.map(site);
         let largest = sizes
             .iter()
-            .max_by_key(|&(&name, &size)| (size, Some(name) == new_site))
+            .max_by_key(|&(&name, &size)| (size, name == site(new)))
             .map(|(&name, _)| name);
         let victim = self
             .learned
@@ -343,6 +362,41 @@ impl KnownHosts {
             self.learned.remove(&victim);
         }
     }
+
+    /// Removes the learned hosts beyond the limit, by the same rule but in
+    /// one pass, however many there are.
+    fn shrink(&mut self) {
+        let Some(excess) = self.learned.len().checked_sub(self.max_hosts) else {
+            return;
+        };
+        if excess == 0 {
+            return;
+        }
+        let mut sites: BTreeMap<&str, Vec<(HttpDate, &str)>> = BTreeMap::new();
+        for (name, entry) in &self.learned {
+            let hosts = sites.entry(site(name)).or_default();
+            hosts.push((entry.expires, name));
+        }
+        let mut largest: BinaryHeap<_> = sites
+            .into_values()
+            .map(|mut hosts| {
+                // The policy that ends first comes last, to be popped.
+                hosts.sort_unstable_by(|a, b| b.cmp(a));
+                rank(hosts)
+            })
+            .collect();
+        let mut victims = Vec::with_capacity(excess);
+        while victims.len() < excess {
+            let Some((_, _, mut hosts)) = largest.pop() else {
+                break;
+            };
+            victims.extend(hosts.pop().map(|(_, name)| String::from(name)));
+            largest.push(rank(hosts));
+        }
+        for victim in victims {
+            self.learned.remove(&victim);
+        }
+    }
 }
 
 impl Entry {
@@ -351,6 +405,19 @@ impl Entry {
     pub(super) fn is_expired(&self, now: HttpDate) -> bool {
         self.expires < now
     }
+}
+
+/// A site's learned hosts, by falling end of their policies. The largest
+/// site compares greatest; of those as large, the one with the policy that
+/// ends first.
+type Site<'a> = (
+    usize,
+    Reverse<Option<(HttpDate, &'a str)>>,
+    Vec<(HttpDate, &'a str)>,
+);
+
+fn rank(hosts: Vec<(HttpDate, &str)>) -> Site<'_> {
+    (hosts.len(), Reverse(hosts.last().copied()), hosts)
 }
 
 /// The last two labels of `name`, which stand for whoever registered it.

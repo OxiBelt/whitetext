@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use tls_support::Pki;
 use whitetext::client::{Client, Hsts};
-use whitetext::hsts::Policy;
+use whitetext::hsts::{KnownHosts, Policy};
 use whitetext::server::Server;
 use whitetext::tls::{TlsInfo, browntls};
 use whitetext::{Body, ErrorKind, HeaderName, HeaderValue, Request, Response, ResponseHead};
@@ -285,6 +285,50 @@ async fn mementos_are_asked_for_over_tls() {
     );
 }
 
+#[cfg(feature = "resumable-upload")]
+#[tokio::test]
+async fn uploads_and_their_resources_are_upgraded() {
+    use whitetext::client::UploadOptions;
+    use whitetext::{Method, RequestHead, Uri};
+
+    // An upload resource with an `http` URI, or a relative one.
+    for location in ["http://localhost:PORT/upload", "/upload"] {
+        let server = Server::builder().tls(Pki::new().server_config());
+        let server = server.bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        let location = location.replace("PORT", &port.to_string());
+        tokio::spawn(server.serve(move |request: Request<Body>| {
+            let created = *request.method() == Method::POST;
+            let mut head = ResponseHead::new(StatusCode::CREATED);
+            let mut set = |name, value: &str| {
+                let value = HeaderValue::from_bytes(value.as_bytes()).unwrap();
+                head.headers.insert(HeaderName::from_static(name), value);
+            };
+            set("upload-complete", if created { "?0" } else { "?1" });
+            if created {
+                set("location", &location);
+            }
+            async move {
+                request.body.collect().await.unwrap();
+                Response::new(head, Body::empty())
+            }
+        }));
+
+        let hsts = Hsts::new();
+        hsts.lock().preload("localhost", false);
+        let uri = format!("http://localhost:{port}/files");
+        let uri = Uri::from_bytes(uri.as_bytes()).unwrap();
+        let head = RequestHead::from_uri(Method::POST, uri);
+        // Sent in cleartext, the server would not understand any of the
+        // requests.
+        let options = UploadOptions::new().careful(true).max_retries(0);
+        let client = client(&hsts);
+        let response = client.upload(head, "data", &options);
+        let response = tokio::time::timeout(LIMIT, response).await.unwrap();
+        assert!(is_tls(&response.unwrap()));
+    }
+}
+
 /// A directory for the files of a test, removed at its end.
 struct Directory(PathBuf);
 
@@ -333,6 +377,58 @@ async fn hosts_outlive_the_client_in_a_file() {
     let loaded = Hsts::load(&file).await.unwrap();
     assert!(loaded.lock().applies_to("www.example.com", clock::now()));
     assert!(loaded.lock().applies_to("example.org", clock::now()));
+}
+
+// Windows can refuse to replace a file while it is opened elsewhere.
+#[cfg(unix)]
+#[tokio::test]
+async fn stores_that_share_a_file_do_not_disturb_each_other() {
+    let directory = Directory::new("shared");
+    let file = directory.file();
+    // Hosts enough that the writes overlap.
+    let stores: Vec<Hsts> = (0..8).map(|_| Hsts::new()).collect();
+    for hsts in &stores {
+        for i in 0..2000 {
+            let host = format!("h{i}.example");
+            hsts.lock().note(&host, Policy::new(1000), clock::now());
+        }
+    }
+    let saves = stores.into_iter().map(|hsts| {
+        let file = file.clone();
+        tokio::spawn(async move {
+            for _ in 0..5 {
+                hsts.save(&file).await.unwrap();
+                let loaded = Hsts::load(&file).await.unwrap();
+                assert_eq!(loaded.lock().len(), 2000);
+            }
+        })
+    });
+    for save in saves.collect::<Vec<_>>() {
+        save.await.unwrap();
+    }
+    assert_eq!(std::fs::read_dir(&directory.0).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn files_are_read_into_hosts_with_their_limit() {
+    let directory = Directory::new("limit");
+    let file = directory.file();
+    let hosts = || KnownHosts::new().with_max_hosts(20_000);
+    let hsts = Hsts::from_hosts(hosts());
+    for i in 0..10_500 {
+        let host = format!("h{i}.example");
+        hsts.lock().note(&host, Policy::new(1000), clock::now());
+    }
+    hsts.save(&file).await.unwrap();
+
+    let mut declared = hosts();
+    declared.preload("declared.example", false);
+    let loaded = Hsts::load_into(declared, &file).await.unwrap();
+    assert_eq!(loaded.lock().len(), 10_501);
+    assert_eq!(Hsts::load(&file).await.unwrap().lock().len(), 10_000);
+    let missing = directory.0.join("missing.txt");
+    let empty = Hsts::load_into(hosts(), missing).await.unwrap();
+    assert!(empty.lock().is_empty());
 }
 
 #[tokio::test]
