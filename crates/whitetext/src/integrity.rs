@@ -18,8 +18,8 @@
 //!
 //! # Which fields apply
 //!
-//! whitetext applies no content coding, so the bytes of a message's
-//! content are all it can digest:
+//! This module digests the bytes of a message's content as they are,
+//! without decoding or encoding them:
 //!
 //! - `Content-Digest` always covers them.
 //! - `Repr-Digest` covers them when they are the whole selected
@@ -28,8 +28,9 @@
 //!   `Content-Range`.
 //! - `Unencoded-Digest` covers them when they are the whole representation
 //!   and it has no content coding ([`is_unencoded`]). A message whose
-//!   `Content-Encoding` names a coding is not decoded, so its
-//!   `Unencoded-Digest` is not added and cannot be checked here; a sender
+//!   `Content-Encoding` names a coding does not get it, and it cannot be
+//!   checked before the message is decoded (`whitetext::compression`, which
+//!   removes the other two fields, as they are then unusable); a sender
 //!   that knows the digest of the decoded representation adds it with
 //!   [`Digests::to_header_value`]. It is never added to an `aes128gcm`
 //!   message, where it would reveal information about the plaintext (draft
@@ -491,7 +492,8 @@ where
     F: FnOnce(Body, crate::body::BodySender) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    let (tx, out) = Body::channel_with_length(CHANNEL, length);
+    let (tx, mut out) = Body::channel_with_length(CHANNEL, length);
+    out.inherit(&body);
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => {
             handle.spawn(relay(body, tx));

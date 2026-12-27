@@ -613,3 +613,28 @@ fn error_responses_need_no_timer() {
         assert!(response.starts_with(b"HTTP/1.1 400 Bad Request\r\n"));
     });
 }
+
+/// A server that answers and closes while the request is still being sent
+/// is heard. Other systems drop what arrived before a reset.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn early_responses_survive_a_closed_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let uri = format!("http://{}/", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        loop {
+            let (mut tcp, _) = listener.accept().await.unwrap();
+            let mut head = [0; 64];
+            let _ = tcp.read(&mut head).await.unwrap();
+            let answer = b"HTTP/1.1 413 Content Too Large\r\nConnection: close\r\n\
+                           Content-Length: 0\r\n\r\n";
+            tcp.write_all(answer).await.unwrap();
+        }
+    });
+    let client = Client::new();
+    for _ in 0..60 {
+        let body = Body::from(vec![b'x'; 8 << 20]);
+        let response = client.request(request(Method::POST, &uri, body)).await;
+        assert_eq!(response.unwrap().status().as_u16(), 413);
+    }
+}

@@ -589,6 +589,34 @@ fn busy_time_request() {
 }
 
 #[test]
+fn busy_time_recipients_have_no_whitespace_around_them() {
+    let body = B5_REQUEST.replacen(
+        "mailto:wilfredo@example.com",
+        "mailto:wilfredo@example.com ",
+        1,
+    );
+    assert_ne!(body, B5_REQUEST);
+    let request = FreeBusyRequest::parse(
+        body.as_bytes(),
+        &icalendar::Limits::DEFAULT,
+        &Limits::DEFAULT,
+    )
+    .unwrap();
+    let busy = b5_busy(&request, "wilfredo");
+    let stamp = utc("20090602T200733Z");
+    for busy in [Ok(&busy), Err(ItipStatus::NO_AUTHORITY)] {
+        let response = request.response(&request.attendees[0], busy, "-//Example//EN", stamp);
+        assert_eq!(response.recipient, "mailto:wilfredo@example.com");
+        let body = ScheduleResponse {
+            responses: vec![response],
+        };
+        let xml = body.to_element().to_document().unwrap();
+        let read = ScheduleResponse::parse(xml.as_bytes(), &XmlLimits::DEFAULT).unwrap();
+        assert_eq!(read, body);
+    }
+}
+
+#[test]
 fn invalid_busy_time_requests() {
     let check =
         |text: &str| FreeBusyRequest::from_calendar(&parse(text), &Limits::DEFAULT).map(|_| ());

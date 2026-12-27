@@ -227,37 +227,10 @@ impl ContentDisposition {
             .map(ParamValue::as_str)
     }
 
-    /// The file name reduced as RFC 6266 §4.3 recommends, the same way on
-    /// every platform:
-    ///
-    /// - only the last path segment, after the last `/` or `\`;
-    /// - `:` (Windows drive prefixes and alternate data streams), `|` and
-    ///   the Unicode look-alikes of `/` and `\` become `_`;
-    /// - control characters and invisible format characters (bidirectional
-    ///   controls, zero-width characters, byte order marks) are removed;
-    /// - leading whitespace and trailing whitespace and dots (which Windows
-    ///   drops) are removed;
-    ///
-    /// and `None` if nothing is left or the result is `~`.
+    /// The [file name](Self::filename) reduced by [`sanitize_filename`] as
+    /// RFC 6266 §4.3 recommends, or `None` if nothing is left.
     pub fn safe_filename(&self) -> Option<String> {
-        let name = self.filename()?;
-        let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
-        let cleaned: String = last
-            .chars()
-            .filter(|&c| !c.is_control() && !is_invisible_format(c))
-            .map(|c| match c {
-                ':' | '|' | '\u{2215}' | '\u{2044}' | '\u{29f8}' | '\u{ff0f}' | '\u{29f5}'
-                | '\u{29f9}' | '\u{ff3c}' | '\u{fe68}' => '_',
-                c => c,
-            })
-            .collect();
-        let trimmed = cleaned
-            .trim_start()
-            .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
-        if trimmed.is_empty() || trimmed == "~" {
-            return None;
-        }
-        Some(String::from(trimmed))
+        sanitize_filename(self.filename()?)
     }
 
     /// Sets the file name. A name of printable ASCII is sent as `filename`;
@@ -436,6 +409,38 @@ impl Cursor<'_> {
             Err(e) => e.into_bytes().into_iter().map(char::from).collect(),
         })
     }
+}
+
+/// A file name from a peer reduced as RFC 6266 §4.3 recommends, the same way
+/// on every platform:
+///
+/// - only the last path segment, after the last `/` or `\`;
+/// - `:` (Windows drive prefixes and alternate data streams), `|` and the
+///   Unicode look-alikes of `/` and `\` become `_`;
+/// - control characters and invisible format characters (bidirectional
+///   controls, zero-width characters, byte order marks) are removed;
+/// - leading whitespace and trailing whitespace and dots (which Windows
+///   drops) are removed;
+///
+/// and `None` if nothing is left or the result is `~`.
+pub fn sanitize_filename(name: &str) -> Option<String> {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let cleaned: String = last
+        .chars()
+        .filter(|&c| !c.is_control() && !is_invisible_format(c))
+        .map(|c| match c {
+            ':' | '|' | '\u{2215}' | '\u{2044}' | '\u{29f8}' | '\u{ff0f}' | '\u{29f5}'
+            | '\u{29f9}' | '\u{ff3c}' | '\u{fe68}' => '_',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned
+        .trim_start()
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    if trimmed.is_empty() || trimmed == "~" {
+        return None;
+    }
+    Some(String::from(trimmed))
 }
 
 /// Invisible format characters (Unicode category Cf) that can disguise a

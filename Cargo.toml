@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/whitetext-core",
+  "crates/whitetext-compression",
   "crates/whitetext-h1",
   "crates/whitetext-h2",
   "crates/whitetext-h3",
@@ -30,6 +31,7 @@ publish = false
 # Exact pins between the workspace crates: they are released together with
 # one version, which the release tooling stages in place of `0.0.0-dev`.
 whitetext-core = { path = "crates/whitetext-core", version = "=0.0.0-dev" }
+whitetext-compression = { path = "crates/whitetext-compression", version = "=0.0.0-dev", default-features = false }
 whitetext-h1 = { path = "crates/whitetext-h1", version = "=0.0.0-dev" }
 whitetext-h2 = { path = "crates/whitetext-h2", version = "=0.0.0-dev" }
 whitetext-security = { path = "crates/whitetext-security", version = "=0.0.0-dev", default-features = false }
@@ -60,3 +62,7 @@ lto = "thin"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# The codecs are too slow for tests without optimization.
+[profile.dev.package.titanium-press]
+opt-level = 3

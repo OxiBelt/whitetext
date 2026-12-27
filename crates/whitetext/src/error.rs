@@ -31,10 +31,16 @@ pub enum ErrorKind {
     /// The HTTP/2 layer refused to send the caller's message.
     #[cfg(feature = "h2")]
     Http2Send(whitetext_h2::SendError),
-    /// The target URI is invalid or has no authority.
+    /// The TLS handshake or connection failed, or the TLS connection
+    /// cannot carry HTTP.
+    #[cfg(feature = "tls")]
+    Tls(crate::tls::TlsError),
+    /// The target URI is invalid or has no authority, or the host of an
+    /// `https` URI is one that no certificate can name.
     InvalidUri,
-    /// The URI scheme is not supported: only `http` (and `ws` for
-    /// WebSocket) is, until TLS support arrives.
+    /// The URI scheme is not supported: `http` is, `https` with the `tls`
+    /// feature and `client::Builder::tls`, and for WebSocket `ws` and `wss`
+    /// alike.
     UnsupportedScheme,
     /// A configured time limit passed.
     Timeout,
@@ -110,6 +116,18 @@ pub enum ErrorKind {
     /// trusted.
     #[cfg(feature = "unencoded-digest")]
     Integrity(crate::integrity::IntegrityError),
+    /// A body could not be decoded: it is not valid in its content coding,
+    /// or longer than the limit. The data read so far is what came before.
+    #[cfg(feature = "compression")]
+    ContentCoding(whitetext_compression::DecodeError),
+    /// A `multipart` body (RFC 2046) does not parse: a delimiter or a header
+    /// section is invalid, it is over a limit, or it is cut short.
+    #[cfg(feature = "multipart")]
+    Multipart(whitetext_core::multipart::Error),
+    /// A form (RFC 7578) does not parse, is over a limit or cut short, or is
+    /// not `multipart/form-data`.
+    #[cfg(feature = "form-data")]
+    Form(whitetext_core::form_data::Error),
     /// A resumable upload (draft-ietf-httpbis-resumable-upload-16) could
     /// not be completed by [`Client::upload`].
     ///
@@ -142,6 +160,10 @@ impl From<ErrorKind> for Error {
 
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
+        #[cfg(feature = "tls")]
+        if let Some(tls) = crate::tls::library_error(&error) {
+            return tls.into();
+        }
         Self::new(ErrorKind::Io(error))
     }
 }
@@ -164,6 +186,13 @@ impl From<whitetext_h2::ConnectionError> for Error {
 impl From<whitetext_h2::SendError> for Error {
     fn from(error: whitetext_h2::SendError) -> Self {
         Self::new(ErrorKind::Http2Send(error))
+    }
+}
+
+#[cfg(feature = "tls")]
+impl From<crate::tls::TlsError> for Error {
+    fn from(error: crate::tls::TlsError) -> Self {
+        Self::new(ErrorKind::Tls(error))
     }
 }
 
@@ -209,6 +238,13 @@ impl From<whitetext_core::connect_tcp::StreamError> for Error {
     }
 }
 
+#[cfg(feature = "compression")]
+impl From<whitetext_compression::DecodeError> for Error {
+    fn from(error: whitetext_compression::DecodeError) -> Self {
+        Self::new(ErrorKind::ContentCoding(error))
+    }
+}
+
 #[cfg(feature = "bhttp")]
 impl From<whitetext_core::bhttp::InvalidMessage> for Error {
     fn from(error: whitetext_core::bhttp::InvalidMessage) -> Self {
@@ -228,6 +264,8 @@ impl fmt::Display for Error {
             ErrorKind::Http2Stream(code) => write!(f, "HTTP/2 stream reset: {code}"),
             #[cfg(feature = "h2")]
             ErrorKind::Http2Send(error) => error.fmt(f),
+            #[cfg(feature = "tls")]
+            ErrorKind::Tls(error) => write!(f, "TLS error: {error}"),
             ErrorKind::InvalidUri => f.write_str("invalid target URI"),
             ErrorKind::UnsupportedScheme => f.write_str("unsupported URI scheme"),
             ErrorKind::Timeout => f.write_str("timed out"),
@@ -259,6 +297,12 @@ impl fmt::Display for Error {
             ErrorKind::BinaryMessage(error) => error.fmt(f),
             #[cfg(feature = "unencoded-digest")]
             ErrorKind::Integrity(error) => write!(f, "integrity check failed: {error}"),
+            #[cfg(feature = "compression")]
+            ErrorKind::ContentCoding(error) => error.fmt(f),
+            #[cfg(feature = "multipart")]
+            ErrorKind::Multipart(error) => error.fmt(f),
+            #[cfg(feature = "form-data")]
+            ErrorKind::Form(error) => error.fmt(f),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
             ErrorKind::Upload(error) => error.fmt(f),
         }
@@ -275,6 +319,8 @@ impl std::error::Error for Error {
             ErrorKind::Http2(error) => Some(error),
             #[cfg(feature = "h2")]
             ErrorKind::Http2Send(error) => Some(error),
+            #[cfg(feature = "tls")]
+            ErrorKind::Tls(error) => Some(error),
             #[cfg(all(feature = "auth", feature = "h1"))]
             ErrorKind::Authentication(error) => Some(&**error),
             #[cfg(feature = "ws")]
@@ -293,6 +339,12 @@ impl std::error::Error for Error {
             ErrorKind::BinaryMessage(error) => Some(error),
             #[cfg(feature = "unencoded-digest")]
             ErrorKind::Integrity(error) => Some(error),
+            #[cfg(feature = "compression")]
+            ErrorKind::ContentCoding(error) => Some(error),
+            #[cfg(feature = "multipart")]
+            ErrorKind::Multipart(error) => Some(error),
+            #[cfg(feature = "form-data")]
+            ErrorKind::Form(error) => Some(error),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
             ErrorKind::Upload(error) => Some(error),
             _ => None,

@@ -17,6 +17,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+whitetext-compression = { path = "../crates/whitetext-compression", features = ["dictionary"] }
 whitetext-core = { path = "../crates/whitetext-core", features = [
   "alt-svc",
   "api-catalog",
@@ -37,10 +38,13 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "cookie",
   "delta",
   "deprecation",
+  "form-data",
   "forwarded",
   "incremental",
   "iri",
   "link-template",
+  "mime",
+  "multipart",
   "negotiation",
   "no-vary-search",
   "origin",
@@ -54,12 +58,13 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "resumable-upload",
   "sunset",
   "tcn",
+  "tls",
   "webdav",
   "webdav-sync",
   "well-known",
 ] }
 whitetext-h1 = { path = "../crates/whitetext-h1" }
-whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority"] }
+whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority", "tls"] }
 whitetext-security = { path = "../crates/whitetext-security", features = [
   "basic",
   "bearer",
@@ -164,6 +169,13 @@ bench = false
 [[bin]]
 name = "core_types"
 path = "fuzz_targets/core_types.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "core_tls"
+path = "fuzz_targets/core_tls.rs"
 test = false
 doc = false
 bench = false
@@ -500,6 +512,62 @@ bench = false
 [[bin]]
 name = "cookie_jar"
 path = "fuzz_targets/cookie_jar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_decode"
+path = "fuzz_targets/compression_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_dictionary"
+path = "fuzz_targets/compression_dictionary.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_encode"
+path = "fuzz_targets/compression_encode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compression_negotiation"
+path = "fuzz_targets/compression_negotiation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mime_entity"
+path = "fuzz_targets/mime_entity.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mime_encoding"
+path = "fuzz_targets/mime_encoding.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "multipart_body"
+path = "fuzz_targets/multipart_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "form_data"
+path = "fuzz_targets/form_data.rs"
 test = false
 doc = false
 bench = false

@@ -164,7 +164,7 @@ fn content_ranges() {
 #[test]
 fn multipart() {
     assert!(Boundary::new("THIS_STRING_SEPARATES").is_ok());
-    for bad in ["", "a b", "a;b", "a\r\nb", &"x".repeat(71)] {
+    for bad in ["", "a ", "a;b", "a\r\nb", &"x".repeat(71)] {
         assert!(Boundary::new(bad).is_err(), "{bad:?}");
     }
     let boundary = Boundary::new("B1").unwrap();
