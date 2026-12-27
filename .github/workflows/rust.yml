@@ -51,7 +51,8 @@ jobs:
       # (its client and server integration, without a crypto provider, and
       # Digest, SCRAM and Mutual with one, which their tests need), SCRAM
       # and Mutual without HTTP/1.1, the protocol crates without their
-      # extension features, and `whitetext-security` without a provider.
+      # extension features, `whitetext-compression` with each content coding
+      # alone and with none, and `whitetext-security` without a provider.
       - name: Clippy (feature sets)
         run: |
           cargo clippy -p whitetext-h2 --all-targets --no-default-features --locked -- -D warnings
@@ -85,6 +86,20 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,resumable-upload --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features resumable-upload --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,cookie --locked -- -D warnings
+          cargo clippy -p whitetext-compression --all-targets --no-default-features --locked -- -D warnings
+          cargo clippy -p whitetext-compression --all-targets --no-default-features --features std --locked -- -D warnings
+          cargo clippy -p whitetext-compression --all-targets --no-default-features --features gzip --locked -- -D warnings
+          cargo clippy -p whitetext-compression --all-targets --no-default-features --features deflate --locked -- -D warnings
+          cargo clippy -p whitetext-compression --all-targets --no-default-features --features brotli --locked -- -D warnings
+          cargo clippy -p whitetext-compression --all-targets --no-default-features --features zstd --locked -- -D warnings
+          cargo clippy -p whitetext-compression --all-targets --no-default-features --features dictionary --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features gzip --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,compression-dictionary --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,gzip,zstd --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features tls --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --features tls --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,multipart --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features multipart --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features security --locked -- -D warnings
@@ -216,7 +231,8 @@ jobs:
   test-musl:
     name: Test (${{ matrix.toolchain }}, Alpine ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # The riscv64 jobs take 40 to 60 minutes, by the speed of the runner.
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:

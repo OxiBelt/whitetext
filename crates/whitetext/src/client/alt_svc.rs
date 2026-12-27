@@ -7,10 +7,31 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use whitetext_core::alt_svc::{AltSvc, Alternative, Cache};
-use whitetext_core::{HeaderName, ResponseHead};
+use whitetext_core::alt_svc::{AltSvc, Alternative, Cache, origin};
+use whitetext_core::{HeaderName, ResponseHead, Uri};
 
+use super::Client;
 use super::pool::Key;
+
+impl Client {
+    /// The fresh alternative services that the origin of `uri` advertised
+    /// (RFC 7838), the most preferred first: from the `Alt-Svc` field of
+    /// its responses other than 421 (Misdirected Request), and over HTTP/2
+    /// from `ALTSVC` frames for it. The client does not use them; they are
+    /// there for the application to see.
+    pub fn alternatives(&self, uri: &Uri) -> Vec<Alternative> {
+        match (uri.scheme(), uri.authority()) {
+            (Some(scheme), Some(authority)) => self.inner.alt_svc.get(&origin(scheme, authority)),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Forgets the alternative services not marked `persist`, as a client
+    /// should when its network changes (RFC 7838 §2.2).
+    pub fn network_changed(&self) {
+        self.inner.alt_svc.network_changed();
+    }
+}
 
 /// The cache of a client, on a clock that starts with the client: a
 /// monotonic clock, which may stand still while the system sleeps, so
@@ -67,10 +88,15 @@ impl Known {
     }
 }
 
-/// The origin of the connections to `key`, which are `http`, in the form
-/// that `alt_svc::origin` gives.
+/// The origin of the connections to `key`, in the form that
+/// `alt_svc::origin` gives.
 pub(super) fn origin_of(key: &Key) -> String {
-    let mut origin = String::from("http://");
+    let (scheme, default_port) = if key.secure {
+        ("https://", 443)
+    } else {
+        ("http://", 80)
+    };
+    let mut origin = String::from(scheme);
     if key.host.contains(':') {
         origin.push('[');
         origin.push_str(&key.host);
@@ -78,7 +104,7 @@ pub(super) fn origin_of(key: &Key) -> String {
     } else {
         origin.push_str(&key.host);
     }
-    if key.port != 80 {
+    if key.port != default_port {
         origin.push(':');
         origin.push_str(&key.port.to_string());
     }
@@ -111,16 +137,23 @@ mod tests {
     #[test]
     fn origins_match_the_core_form() {
         let key = |host: &str, port| Key {
+            secure: false,
             host: host.into(),
             port,
         };
         assert_eq!(origin_of(&key("example.com", 80)), "http://example.com");
         assert_eq!(origin_of(&key("a", 8080)), "http://a:8080");
         assert_eq!(origin_of(&key("::1", 80)), "http://[::1]");
+        let secure = |port| Key {
+            secure: true,
+            ..key("a", port)
+        };
+        assert_eq!(origin_of(&secure(443)), "https://a");
+        assert_eq!(origin_of(&secure(80)), "https://a:80");
         let authority = whitetext_core::Authority::from_bytes(b"[::1]:8080").unwrap();
         assert_eq!(
             origin_of(&key("::1", 8080)),
-            whitetext_core::alt_svc::origin(&whitetext_core::Scheme::HTTP, &authority)
+            origin(&whitetext_core::Scheme::HTTP, &authority)
         );
     }
 
