@@ -8,5 +8,5 @@
 #     --output-file groupware-requirements.txt groupware-requirements.in
 caldav==3.7.0
 radicale[cheroot]==3.9.3
-vobject==0.9.12
+vobject==0.9.13
 lxml==6.2.1

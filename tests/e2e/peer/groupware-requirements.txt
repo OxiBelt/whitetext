@@ -776,9 +776,9 @@ urllib3-future==2.25.911 \
     --hash=sha256:515d1829ae4b4b26d6e63c8a263fc30432c17457e5b9162d00e7d7dbee177639 \
     --hash=sha256:d50302ee6561791f11a256699296d7e3d1718b635d2583a051da9d83ee3217f0
     # via niquests
-vobject==0.9.12 \
-    --hash=sha256:47c043daae3bf7a11170ab8c2e5a5f96379fd44fa6dc9a3ecf36e69fb853592e \
-    --hash=sha256:60f5f173521cf755449e30d2bbcddfaaf6424d40e6d70ce37e2d0d00147b694e
+vobject==0.9.13 \
+    --hash=sha256:63cf3d8ff8b8b59ade359006009e9de40b8bc8cc622b2187f4f08e0909b7ddde \
+    --hash=sha256:e8b94c3bd3e77ba8cf8f4f3cd98528be88602910e7370345fb70517b73620008
     # via
     #   -r groupware-requirements.in
     #   radicale
