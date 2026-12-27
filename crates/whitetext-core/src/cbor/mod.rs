@@ -23,6 +23,10 @@
 //! floating-point numbers with the bits of a NaN, and simple values and
 //! tags without a meaning yet.
 //!
+//! `Value` writes its diagnostic notation (§8) with
+//! [`Display`](core::fmt::Display). With the `json` feature,
+//! `Value::to_json` and `Value::from_json` convert to and from JSON (§6).
+//!
 //! # Decoding untrusted data
 //!
 //! Only well-formed data decodes (§5.3, Appendix C). Nesting is limited to
@@ -48,7 +52,10 @@
 //! of [`Value`] recurse, so values of many thousands of levels can
 //! overflow the stack, and their encoding does not decode.
 
+#[cfg(feature = "json")]
+mod convert;
 mod decode;
+mod diagnostic;
 mod encode;
 mod number;
 mod options;
@@ -59,6 +66,8 @@ mod value;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "json")]
+pub use convert::ToJsonError;
 pub use decode::{DecodeError, DecodeErrorKind, Decoder, Token};
 pub use encode::{EncodeError, Encoder, KeyOrder};
 pub use number::{Integer, OutOfRange, Simple};

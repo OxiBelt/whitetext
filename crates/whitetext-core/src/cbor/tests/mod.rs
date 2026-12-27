@@ -1,5 +1,8 @@
 use alloc::vec::Vec;
 
+#[cfg(feature = "json")]
+mod convert;
+mod diagnostic;
 mod encoder;
 mod rfc;
 mod tokens;

@@ -13,7 +13,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   serialization. `Value` holds a data item: `Value::decode` refuses
   invalid data (repeated map keys, wrong content of the tags of RFC 8949),
   `DecodeOptions` changes what is checked, and `Value::to_deterministic`
-  encodes with sorted keys.
+  encodes with sorted keys. Values display in diagnostic notation, and
+  with the `json` feature `Value::to_json` and `Value::from_json` convert
+  to and from JSON (RFC 8949 §6).
 - `whitetext-core`: `json::Value::parse_with` and `json::ParseOptions`:
   JSON texts that RFC 8259 allows and the I-JSON rules of `Value::parse`
   (RFC 7493) refuse can be read, each rule by its own option
