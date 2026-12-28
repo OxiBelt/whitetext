@@ -110,12 +110,13 @@ fn is_ours(name: &[u8]) -> bool {
     name == b"CLIENT_CERT" || name == b"CLIENT_CERT_CHAIN"
 }
 
-/// Whether a recipient of the `Connection` option `option` could take it
-/// for one of the fields, whatever it drops around a token.
+/// Whether a recipient of the `Connection` option `option` could find one
+/// of the fields in it, whatever it takes for a separator.
 fn names_ours(option: &[u8]) -> bool {
     let text: String = option.iter().map(|&b| char::from(b)).collect();
     let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
-    is_ours(text.trim_matches(|c| !token(c)).as_bytes())
+    text.split(|c| !token(c))
+        .any(|token| is_ours(token.as_bytes()))
 }
 
 /// The options of `Connection`, split at every comma.
@@ -233,6 +234,7 @@ pub(crate) fn seeds() -> Vec<Vec<u8>> {
         "connection:close , Client-Cert,x\nconnection:client_cert-chain",
         "connection:\"x, client-cert, y\"\nconnection:\", client-cert",
         "connection:\x0cclient-cert\x0c,\"client-cert-chain\",\x0c",
+        "connection:x;client-cert,close client_cert",
         "vary:accept, Client-Cert\nvary:client-cert-chain",
         "vary:*\ncache-control:no-store",
     ] {
