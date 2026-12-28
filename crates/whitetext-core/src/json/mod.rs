@@ -35,6 +35,7 @@
 //! thousands of levels) can overflow the stack, and their text does not
 //! parse back.
 
+mod equal;
 mod options;
 mod parse;
 mod write;
@@ -49,6 +50,8 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::str::FromStr;
 
+#[cfg_attr(not(feature = "json-patch"), allow(unused_imports))]
+pub(crate) use equal::{equivalent, read_steps};
 pub use options::{DuplicateNames, ParseOptions};
 pub use parse::ParseError;
 #[cfg_attr(not(feature = "linkset"), allow(unused_imports))]
@@ -331,6 +334,12 @@ impl Object {
     /// Whether the object has no members.
     pub fn is_empty(&self) -> bool {
         self.members.is_empty()
+    }
+
+    /// Whether the object keeps an index, which has a copy of every name.
+    #[cfg(feature = "json-patch")]
+    pub(crate) fn is_indexed(&self) -> bool {
+        self.index.is_some()
     }
 
     fn position(&self, name: &str) -> Option<usize> {

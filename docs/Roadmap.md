@@ -275,6 +275,7 @@ Structured data as message content
 | JSON and CBOR content | `whitetext::json` and `whitetext::cbor`: requests and responses with values as content, for the client and the server | Done |
 | Fuzzing and end-to-end tests | Fuzz targets and Docker scenarios for both formats | Done |
 | JSON Pointer | RFC 6901 (`json-pointer`), names a value within a JSON document | Done |
+| JSON Patch | RFC 6902 (`json-patch`): patch documents, applied whole or not at all within limits | Done |
 
 ## MIME and multipart
 
