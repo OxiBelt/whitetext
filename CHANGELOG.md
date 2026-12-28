@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzz targets `client_cert` (the fields of RFC 9440, and what a reverse
+  proxy removes from requests) and `sec_concealed` (the `Concealed`
+  scheme of RFC 9729: credentials, exporter contexts, tampered proofs,
+  ECDSA signatures in DER and public keys).
 - `whitetext` (`concealed`): the `Concealed` authentication scheme (RFC
   9729) over HTTP/1.1 and HTTP/2. `client::Builder::concealed` signs the
   requests to the origins it has `client::ConcealedKeys` for, once for

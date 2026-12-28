@@ -32,6 +32,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "carddav",
   "cbor",
   "cdn-loop",
+  "client-cert",
   "client-hints",
   "conditional",
   "connect-ip",
@@ -86,6 +87,7 @@ whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extend
 whitetext-security = { path = "../crates/whitetext-security", features = [
   "basic",
   "bearer",
+  "concealed",
   "digest-auth",
   "digest-fields",
   "ece",
@@ -493,6 +495,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "sec_concealed"
+path = "fuzz_targets/sec_concealed.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "sec_mutual"
 path = "fuzz_targets/sec_mutual.rs"
 test = false
@@ -502,6 +511,13 @@ bench = false
 [[bin]]
 name = "sec_mutual_exchange"
 path = "fuzz_targets/sec_mutual_exchange.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_cert"
+path = "fuzz_targets/client_cert.rs"
 test = false
 doc = false
 bench = false
