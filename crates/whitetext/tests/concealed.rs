@@ -70,7 +70,8 @@ fn last(seen: &Seen) -> HeaderMap {
     seen.lock().unwrap().pop().unwrap()
 }
 
-/// Serves `service` over TLS, and returns the origin.
+/// Serves `service` over TLS, and returns the origin. It names the address,
+/// because Windows takes seconds to find that `localhost` is not `::1`.
 async fn start_tls(service: impl Service) -> String {
     let server = Server::builder().tls(Pki::new().server_config());
     #[cfg(feature = "extended-connect")]
@@ -78,7 +79,7 @@ async fn start_tls(service: impl Service) -> String {
     let server = server.bind("127.0.0.1:0").await.unwrap();
     let port = server.local_addr().unwrap().port();
     tokio::spawn(server.serve(service));
-    format!("https://localhost:{port}")
+    format!("https://127.0.0.1:{port}")
 }
 
 /// Serves `service` in cleartext, and returns the authority.
@@ -225,6 +226,7 @@ async fn other_and_malformed_credentials() {
 async fn hosts_in_any_case() {
     let seen = Seen::default();
     let origin = start_tls(service(&seen, false)).await;
+    let origin = origin.replace("127.0.0.1", "localhost");
     for builder in builders() {
         let client = builder()
             .concealed(with_key(&origin, key("alice", 1)))
@@ -250,7 +252,7 @@ async fn connections_that_go_away() {
     let origin = start_tls(service(&seen, false)).await;
     let server = origin.replace("https://", "");
     let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("https://localhost:{}", relay.local_addr().unwrap().port());
+    let origin = format!("https://{}", relay.local_addr().unwrap());
     let (cut, _) = tokio::sync::broadcast::channel::<()>(1);
     let cutter = cut.clone();
     tokio::spawn(async move {
@@ -406,7 +408,7 @@ async fn tls12() {
         .unwrap();
     let server = Server::builder().tls(server);
     let server = server.bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("https://localhost:{}", server.local_addr().unwrap().port());
+    let origin = format!("https://{}", server.local_addr().unwrap());
     tokio::spawn(server.serve(service(&Seen::default(), false)));
     let client = Client::builder()
         .tls(tls)
