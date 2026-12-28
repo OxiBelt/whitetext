@@ -913,6 +913,7 @@ What keeps clients from talking to a host in cleartext, on top of
 | Feature | Module | Contents | Status |
 |---|---|---|---|
 | `hsts` | `hsts` | HTTP Strict Transport Security (RFC 6797). `Policy` is the `Strict-Transport-Security` field: a strict parser (§6.1: any syntax error, repeated directive, missing `max-age` or valued `includeSubDomains` refuses the field, unknown directives are skipped), of the first field of a response only (§8.1). `KnownHosts` is the user agent's store (§8): congruent and superdomain matches label by label, without regard to case or a final dot, never for IP addresses; policies that end, are renewed or are ended by `max-age=0`; hosts the application declares (§12.2, §12.3), which no response changes; `upgrade` rewrites a request's scheme and port (§8.3); at most 10,000 hosts from responses, the domain with the most hosts giving way first, so that made-up subdomains do not push out other sites (a domain is the last two labels: there is no public suffix list, so hosts below `co.uk` count as one domain); and a text form to save them. `https_location` is where a server redirects a cleartext request (§7.2, §9). Tokio (with `h1`, enables `tls`): `client::Hsts`, a shared `KnownHosts` on the system clock that `load`s from and `save`s to a file (replaced as a whole, readable by its owner only), and `client::Builder::hsts`: each request, redirect hop, WebSocket handshake and tunnel is upgraded before cookies, cache and authentication see it, fails without a TLS configuration rather than go out in cleartext, and only responses over TLS set policies; `server::StrictTransport`, a service that sends one policy over TLS (`TlsInfo`, or what the application says of a proxy in front) and answers cleartext requests with 308 to `https`, never with the service (§7) | Done |
+| `credential-protection` | `credential_protection` | Servers that receive credentials in cleartext (RFC 10095, BCP 249, §2.4, §4). `Detector` finds them, valid or not, well-formed or not: by default `Authorization`, `Proxy-Authorization`, `Cookie` and the query parameter `access_token`, more fields and parameters or fewer cookies by configuration; content is not looked at. `Credential` tells derived ones (Digest, SCRAM, Mutual, HOBA, Concealed, HTTP signatures) from secrets, `forbidden` is the 403 that every such request gets, `RateLimit` a token bucket on the caller's clock. Tokio (with `h1`): `server::ProtectCredentials`, a service that gives these requests one answer without calling the inner service, closes HTTP/1.1 connections, and passes the credentials to a hook in tasks of their own, 10 per minute by default for all clients, since a service does not know the client's address; it goes around `StrictTransport`, not inside | Done |
 
 Host names must be ASCII (A-labels): U-labels are not mapped, since that
 needs the IDNA tables, and `Uri` cannot hold them.
@@ -927,6 +928,10 @@ authenticator (`allow_insecure_http`) says so. Loopback hosts are exempt. The
 check comes after the HSTS upgrade. It is about request fields only: secrets
 in the URI or the content are the caller's to keep off `http`, and cookies
 follow their `Secure` attribute.
+
+Left to the deployment: not to listen for cleartext at all (RFC 10095 §2.2),
+which is safer than to answer it, and HTTPS records for the server's name
+(§2.1). Over `h2c` a refused request does not end the connection.
 
 Not done of RFC 10095 §3.1: HTTPS records (RFC 9460), which a client SHOULD
 query for, need a DNS client; the client resolves names through the operating

@@ -229,7 +229,8 @@ dropped (RFC 9298 §4), as their RFCs require. **Follows.**
   (`Client::send_binary`, `bhttp::read_request`).
 - HTTPS-only protections: certificate checks are part of the `tls`
   feature, the cookie store honours `Secure`, and `Builder::hsts` keeps
-  a client on `https` (RFC 6797).
+  a client on `https` (RFC 6797). An API refuses credentials that come in
+  cleartext with `server::ProtectCredentials` (RFC 10095).
 
 ## Follow-up
 

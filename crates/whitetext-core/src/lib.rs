@@ -99,6 +99,7 @@
 //! | `pre-denied` | [`pre_denied`] | The 419 (Purpose Declined) status code and `Sec-Purpose` (draft-ietf-httpbis-pre-denied-01); enables `sf` |
 //! | `cookie` | [`cookie`] | Cookies: `Set-Cookie`, `Cookie` and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109) |
 //! | `hsts` | [`hsts`] | HTTP Strict Transport Security: `Strict-Transport-Security` and the Known HSTS Hosts of a user agent (RFC 6797) |
+//! | `credential-protection` | [`credential_protection`] | Credentials that a server received over an insecure channel (RFC 10095); enables `cookie` |
 //! | `tls` | [`tls`] | HTTP over TLS: ALPN identifiers and the server's reference identity (RFC 9110 §4.3.4, RFC 9113 §3.2) |
 //! | `mime` | [`mime`] | MIME entities: header fields and content transfer encodings (RFC 2045) |
 //! | `multipart` | [`multipart`] | `multipart` bodies (RFC 2046); enables `mime` |
@@ -192,6 +193,8 @@ pub mod content_disposition;
 mod content_line;
 #[cfg(feature = "cookie")]
 pub mod cookie;
+#[cfg(feature = "credential-protection")]
+pub mod credential_protection;
 pub mod date;
 #[cfg(feature = "delta")]
 pub mod delta;
