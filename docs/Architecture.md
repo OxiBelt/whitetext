@@ -905,6 +905,18 @@ attributes are unknown ones. The feature is a sans-I/O module of
 |---|---|---|---|
 | `cookie` | `cookie` | Servers: `SetCookie` checks the grammar and rules of §4.1 when it writes a field (token names, `cookie-octet` values, positive `Max-Age`, host-name `Domain`, `SameSite=None` and the `__Secure-` and `__Host-` prefixes only with `Secure`, no second cookie of one name in a response), `request_cookies` and `find_cookie` read the `Cookie` field lines leniently (§4.2). User agents: `SetCookie::parse` is the lenient algorithm of §5.6 (control characters other than a tab and name-value pairs over 4096 bytes ignore the line, attribute values over 1024 bytes are skipped, the last of repeated attributes counts), `parse_cookie_date` the `cookie-date` algorithm (§5.1.1), and `Jar` the storage model (§5.7: host canonicalization of ASCII hosts, domain and path matching, public suffixes through `PublicSuffixes` with single-label domains as the fallback, the 400-day lifetime limit, `Secure` cookies only from secure origins and never overlaid from insecure ones, `HttpOnly` against non-HTTP APIs, `SameSite` with `Context`'s same-site status and top-level navigations, the prefixes, replacement keeping the creation time, eviction of expired, then insecure, then least recently used cookies over 50 per domain and 3000 in all) and retrieval (§5.8.3: longest paths first, then oldest; optional Lax-allowing-unsafe enforcement). Tokio (with `h1`): `client::CookieJar`, a shared `Jar` on the system clock, and `client::Builder::cookie_jar`: every response but interim ones other than 101 stores its cookies (redirect hops and attempts after a challenge included, cache answers excluded), and requests without a `Cookie` field get the jar's cookies, over HTTP/1.1, `h2c` and WebSocket handshakes, tunnels (`CONNECT`) excepted; requests are same-site, and `https`, `wss` and (by default) `localhost` and loopback addresses count as secure | Done |
 
+## Transport security
+
+What keeps clients from talking to a host in cleartext, on top of
+[TLS](#tls):
+
+| Feature | Module | Contents | Status |
+|---|---|---|---|
+| `hsts` | `hsts` | HTTP Strict Transport Security (RFC 6797). `Policy` is the `Strict-Transport-Security` field: a strict parser (§6.1: any syntax error, repeated directive, missing `max-age` or valued `includeSubDomains` refuses the field, unknown directives are skipped), of the first field of a response only (§8.1). `KnownHosts` is the user agent's store (§8): congruent and superdomain matches label by label, without regard to case or a final dot, never for IP addresses; policies that end, are renewed or are ended by `max-age=0`; hosts the application declares (§12.2, §12.3), which no response changes; `upgrade` rewrites a request's scheme and port (§8.3); at most 10,000 hosts from responses, the domain with the most hosts giving way first, so that made-up subdomains do not push out other sites (a domain is the last two labels: there is no public suffix list, so hosts below `co.uk` count as one domain); and a text form to save them. `https_location` is where a server redirects a cleartext request (§7.2, §9) | Done (sans-I/O) |
+
+Host names must be ASCII (A-labels): U-labels are not mapped, since that
+needs the IDNA tables, and `Uri` cannot hold them.
+
 ## Data formats
 
 Formats of message content that carry structured data. Each is a sans-I/O

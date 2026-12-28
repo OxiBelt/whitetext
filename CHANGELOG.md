@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: new `hsts` feature, HTTP Strict Transport Security (RFC
+  6797) without I/O: `hsts::Policy` reads and writes
+  `Strict-Transport-Security`, `hsts::KnownHosts` keeps the hosts that a
+  user agent reaches over `https` only (from responses, or declared by the
+  application), turns `http` requests to them into `https` ones and saves
+  them as text, and `hsts::https_location` gives servers the target of
+  their redirect to `https`. `HeaderName::STRICT_TRANSPORT_SECURITY` is
+  always available.
 - Docker end-to-end tests: groupware scenarios (`tests/e2e/groupware.py`)
   of CalDAV, CardDAV, collection synchronization and CalDAV scheduling,
   in the jobs of the nginx suite. A Python client on the `caldav` library
