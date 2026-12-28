@@ -29,6 +29,18 @@
 //! looped back through a CDN (RFC 8586) and adds the CDN's `CDN-Loop`
 //! entry to the others.
 //!
+//! With the `client-cert` feature, [`ForwardClientCert`] passes the client
+//! certificate of a TLS connection on in `Client-Cert` (RFC 9440), as a
+//! reverse proxy does for the servers behind it, and [`AcceptClientCert`]
+//! hands it to the service of such a server.
+//!
+//! With the `hsts` feature, [`StrictTransport`] redirects cleartext requests
+//! to `https` and tells clients to stay there (RFC 6797).
+//!
+//! With the `credential-protection` feature, [`ProtectCredentials`] refuses
+//! requests that bring credentials in cleartext, and reports these so that
+//! they can be revoked (RFC 10095).
+//!
 //! With the `well-known` feature, [`WellKnownRoutes`] serves well-known
 //! URIs (RFC 8615) with documents or handlers of their own.
 //!
@@ -50,6 +62,11 @@
 //! [`AuthenticatedService`] so that only requests with credentials of
 //! that scheme (RFC 7617, RFC 6750, RFC 7616, RFC 7804, RFC 8120) that a
 //! caller's check accepts reach it; others get the scheme's challenge.
+//!
+//! With the `concealed` feature, [`AcceptConcealed`] tells its
+//! [`AuthenticatedService`] who made a request by the `Concealed` scheme
+//! (RFC 9729), without ever asking for credentials, and
+//! [`ForwardConcealed`] lets the server behind a reverse proxy do so.
 //!
 //! Request and response bodies are never buffered whole: a service reads
 //! the request content as it arrives and can send its response, and
@@ -92,6 +109,8 @@
 #[cfg(any(
     feature = "basic",
     feature = "bearer",
+    feature = "client-cert",
+    feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
     feature = "scram"
@@ -103,8 +122,14 @@ mod basic;
 mod bearer;
 #[cfg(feature = "cdn-loop")]
 mod cdn_loop;
+#[cfg(any(feature = "credential-protection", feature = "hsts"))]
+mod channel;
+#[cfg(feature = "client-cert")]
+mod client_cert;
 #[cfg(feature = "compression")]
 mod compression;
+#[cfg(feature = "concealed")]
+mod concealed;
 #[cfg(feature = "conditional")]
 mod conditional;
 mod conn;
@@ -112,6 +137,8 @@ mod conn;
 mod connect_tcp;
 #[cfg(feature = "connect-udp")]
 mod connect_udp;
+#[cfg(feature = "credential-protection")]
+mod credentials;
 #[cfg(feature = "compression-dictionary")]
 mod dictionary;
 #[cfg(feature = "digest-auth")]
@@ -124,6 +151,8 @@ pub mod form_data;
 mod forwarded;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(feature = "hsts")]
+mod hsts;
 mod informational;
 #[cfg(feature = "live-ranges")]
 mod live;
@@ -164,6 +193,8 @@ use crate::body::Body;
 #[cfg(any(
     feature = "basic",
     feature = "bearer",
+    feature = "client-cert",
+    feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
     feature = "scram"
@@ -175,8 +206,12 @@ pub use basic::{BasicLogin, RequireBasic};
 pub use bearer::RequireBearer;
 #[cfg(feature = "cdn-loop")]
 pub use cdn_loop::DetectCdnLoop;
+#[cfg(feature = "client-cert")]
+pub use client_cert::{AcceptClientCert, ForwardClientCert};
 #[cfg(feature = "compression")]
 pub use compression::{Compress, DEFAULT_MAX_DECODED, Decompress};
+#[cfg(feature = "concealed")]
+pub use concealed::{AcceptConcealed, ForwardConcealed};
 #[cfg(feature = "conditional")]
 pub use conditional::check_preconditions;
 pub use conn::serve_connection;
@@ -184,6 +219,8 @@ pub use conn::serve_connection;
 pub use connect_tcp::TcpProxy;
 #[cfg(feature = "connect-udp")]
 pub use connect_udp::UdpProxy;
+#[cfg(feature = "credential-protection")]
+pub use credentials::{DEFAULT_EXPOSED_PERIOD, DEFAULT_MAX_EXPOSED, ProtectCredentials};
 #[cfg(feature = "compression-dictionary")]
 pub use dictionary::Dictionaries;
 #[cfg(feature = "digest-auth")]
@@ -192,6 +229,8 @@ pub use digest::{DEFAULT_MAX_NONCES, NONCE_COUNT_WINDOW, RequireDigest};
 pub use early_data::RejectEarlyData;
 #[cfg(feature = "forwarded")]
 pub use forwarded::{Disclose, Forwarding, Incoming};
+#[cfg(feature = "hsts")]
+pub use hsts::StrictTransport;
 pub use informational::Informational;
 #[cfg(feature = "live-ranges")]
 pub use live::LiveContent;
@@ -242,7 +281,9 @@ where
 /// request with 2xx.
 #[non_exhaustive]
 pub struct Upgraded<T> {
-    /// The request that asked for the switch.
+    /// The request that asked for the switch, as the client sent it: what
+    /// a wrapper around the service changed, such as the fields that a
+    /// reverse proxy removes, is not in it.
     pub request: RequestHead,
     /// The transport, after the HTTP/1.1 response.
     pub io: T,

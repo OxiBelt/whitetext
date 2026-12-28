@@ -55,6 +55,11 @@
 //! - `auth-client <protocol> <scheme> <url> <secret>` and
 //!   `auth-server <protocol> <port> <host>`: HTTP authentication
 //!   ([`auth`]);
+//! - `identity-server <protocol> <port>`,
+//!   `identity-frontend <protocol> <port> <backend protocol> <backend>` and
+//!   `concealed-client <protocol> <url> <algorithm> <key ID>`: client
+//!   certificates behind a reverse proxy and `Concealed` authentication
+//!   ([`identity`]);
 //! - `cookie-client <protocol> <base>` and
 //!   `cookie-server <protocol> <port>`: cookies ([`cookies`]);
 //! - `compression-client <protocol> <base> <codings>` and
@@ -70,7 +75,11 @@
 //! - `drafts-client <protocol> <base> <all | upload>` and
 //!   `drafts-server <protocol> <port>`: resumable uploads,
 //!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
-//!   ([`drafts`]).
+//!   ([`drafts`]);
+//! - `strict-client <protocol> <cleartext base> <TLS base> <file>`,
+//!   `strict-server <protocol> <cleartext port> <TLS port>` and
+//!   `hsts-client <protocol> <cleartext base> <TLS base>`: HTTP Strict
+//!   Transport Security and credentials in cleartext ([`strict`]).
 //!
 //! `capabilities` also names the extensions of [`FEATURES`] after the
 //! protocols; the harness runs them over cleartext `http/1.1` and `h2c`.
@@ -95,10 +104,12 @@ mod fields;
 mod forms;
 mod groupware;
 mod hints;
+mod identity;
 mod patches;
 mod proxy;
 mod schedule;
 mod semantics;
+mod strict;
 mod transport;
 mod webdav;
 mod websocket;
@@ -170,6 +181,9 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      semantics-server <protocol> <port> | \
                      auth-client <protocol> <scheme> <url> <secret> | \
                      auth-server <protocol> <port> <host> | \
+                     identity-server <protocol> <port> | \
+                     identity-frontend <protocol> <port> <backend protocol> <backend> | \
+                     concealed-client <protocol> <url> <algorithm> <key ID> | \
                      cookie-client <protocol> <base> | \
                      cookie-server <protocol> <port> | \
                      compression-client <protocol> <base> <codings> | \
@@ -181,7 +195,10 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      patch-client <protocol> <base> | \
                      patch-server <protocol> <port> | \
                      drafts-client <protocol> <base> <all | upload> | \
-                     drafts-server <protocol> <port>>";
+                     drafts-server <protocol> <port> | \
+                     strict-client <protocol> <cleartext base> <TLS base> <file> | \
+                     strict-server <protocol> <cleartext port> <TLS port> | \
+                     hsts-client <protocol> <cleartext base> <TLS base>>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -318,22 +335,45 @@ fn main() -> ExitCode {
                 eprintln!("unknown scheme `{scheme}`\n{USAGE}");
                 return ExitCode::from(2);
             };
-            runtime(async {
-                match auth::client(protocol, scheme, url, secret).await {
-                    Ok(output) => {
-                        print!("{output}");
-                        ExitCode::SUCCESS
-                    }
-                    Err(failure) => {
-                        eprintln!("{failure}");
-                        ExitCode::FAILURE
-                    }
-                }
-            })
+            runtime(show(auth::client(protocol, scheme, url, secret)))
         }
         ["auth-server", protocol, port, host] => {
             match check_protocol(protocol).and_then(|()| parse_port(port)) {
                 Ok(port) => runtime(report(auth::server(protocol, port, host))),
+                Err(code) => code,
+            }
+        }
+        ["identity-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(identity::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        [
+            "identity-frontend",
+            protocol,
+            port,
+            backend_protocol,
+            backend,
+        ] => {
+            match check_proxy_protocol(protocol)
+                .and_then(|()| check_proxy_protocol(backend_protocol))
+                .and_then(|()| parse_port(port))
+            {
+                Ok(port) => runtime(report(identity::frontend(
+                    protocol,
+                    port,
+                    backend_protocol,
+                    backend,
+                ))),
+                Err(code) => code,
+            }
+        }
+        ["concealed-client", protocol, url, algorithm, key_id] => {
+            match check_proxy_protocol(protocol) {
+                Ok(()) => runtime(show(identity::concealed_client(
+                    protocol, url, algorithm, key_id,
+                ))),
                 Err(code) => code,
             }
         }
@@ -397,6 +437,22 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        ["strict-client", protocol, base, tls_base, file] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(strict::client(protocol, base, tls_base, file))),
+            Err(code) => code,
+        },
+        ["strict-server", protocol, port, tls_port] => {
+            let ports = check_proxy_protocol(protocol)
+                .and_then(|()| Ok((parse_port(port)?, parse_port(tls_port)?)));
+            match ports {
+                Ok((port, tls_port)) => runtime(report(strict::server(protocol, port, tls_port))),
+                Err(code) => code,
+            }
+        }
+        ["hsts-client", protocol, base, tls_base] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(strict::hsts_client(protocol, base, tls_base))),
+            Err(code) => code,
+        },
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
@@ -410,6 +466,20 @@ async fn report(task: impl Future<Output = Result<(), String>>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             eprintln!("FAIL {failure}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The exit code of a client command, printing its output or its failure.
+async fn show(task: impl Future<Output = Result<String, String>>) -> ExitCode {
+    match task.await {
+        Ok(output) => {
+            print!("{output}");
+            ExitCode::SUCCESS
+        }
+        Err(failure) => {
+            eprintln!("{failure}");
             ExitCode::FAILURE
         }
     }

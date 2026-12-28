@@ -90,6 +90,7 @@
 //! | `tcn` | [`tcn`] | Transparent content negotiation (RFC 2295) |
 //! | `forwarded` | [`forwarded`] | The `Forwarded` field of proxies (RFC 7239) |
 //! | `cdn-loop` | [`cdn_loop`] | The `CDN-Loop` field (RFC 8586) |
+//! | `client-cert` | [`client_cert`] | The `Client-Cert` and `Client-Cert-Chain` fields of reverse proxies (RFC 9440); enables `sf` |
 //! | `well-known` | [`well_known`] | Well-known URIs (RFC 8615) |
 //! | `capsule` | [`capsule`] | The Capsule Protocol and HTTP Datagrams (RFC 9297); enables `sf` |
 //! | `bhttp` | [`bhttp`] | Binary Representation of HTTP Messages (RFC 9292) |
@@ -101,6 +102,8 @@
 //! | `no-vary-search` | [`no_vary_search`] | The `No-Vary-Search` field (draft-ietf-httpbis-no-vary-search-11); enables `sf` |
 //! | `pre-denied` | [`pre_denied`] | The 419 (Purpose Declined) status code and `Sec-Purpose` (draft-ietf-httpbis-pre-denied-01); enables `sf` |
 //! | `cookie` | [`cookie`] | Cookies: `Set-Cookie`, `Cookie` and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109) |
+//! | `hsts` | [`hsts`] | HTTP Strict Transport Security: `Strict-Transport-Security` and the Known HSTS Hosts of a user agent (RFC 6797) |
+//! | `credential-protection` | [`credential_protection`] | Credentials that a server received over an insecure channel (RFC 10095); enables `cookie` |
 //! | `tls` | [`tls`] | HTTP over TLS: ALPN identifiers and the server's reference identity (RFC 9110 §4.3.4, RFC 9113 §3.2) |
 //! | `mime` | [`mime`] | MIME entities: header fields and content transfer encodings (RFC 2045) |
 //! | `multipart` | [`multipart`] | `multipart` bodies (RFC 2046); enables `mime` |
@@ -178,6 +181,8 @@ pub mod carddav;
 pub mod cbor;
 #[cfg(feature = "cdn-loop")]
 pub mod cdn_loop;
+#[cfg(feature = "client-cert")]
+pub mod client_cert;
 #[cfg(feature = "client-hints")]
 pub mod client_hints;
 #[cfg(feature = "conditional")]
@@ -194,6 +199,8 @@ pub mod content_disposition;
 mod content_line;
 #[cfg(feature = "cookie")]
 pub mod cookie;
+#[cfg(feature = "credential-protection")]
+pub mod credential_protection;
 pub mod date;
 #[cfg(feature = "delta")]
 pub mod delta;
@@ -211,6 +218,8 @@ pub mod form_data;
 #[cfg(feature = "forwarded")]
 pub mod forwarded;
 pub mod header;
+#[cfg(feature = "hsts")]
+pub mod hsts;
 #[cfg(feature = "icalendar")]
 pub mod icalendar;
 #[cfg(feature = "incremental")]

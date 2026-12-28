@@ -6,6 +6,7 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
+use whitetext_core::RequestHead;
 
 use crate::body::Body;
 
@@ -28,6 +29,21 @@ impl Stream {
             Self::Tls(mut io) => {
                 io.hand_over();
                 Box::new(Self::Tls(io))
+            }
+        }
+    }
+
+    /// Adds the credentials that are for this connection only to `head`, a
+    /// request about to go out on it; tells whether it added an
+    /// `Authorization` field. A request that then goes out on another
+    /// connection has to lose it.
+    pub(super) fn authorize(&mut self, head: &mut RequestHead) -> bool {
+        match self {
+            #[cfg(feature = "concealed")]
+            Self::Tls(io) => io.authorize(head),
+            _ => {
+                let _ = head;
+                false
             }
         }
     }

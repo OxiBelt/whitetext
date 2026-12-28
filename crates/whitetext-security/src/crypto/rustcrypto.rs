@@ -37,6 +37,8 @@ pub fn provider() -> &'static CryptoProvider {
         ],
         aeads: &[&Aes128Gcm],
         signatures: &[
+            &signature::RSA_PSS_SHA256,
+            &signature::RSA_PSS_SHA384,
             &signature::RSA_PSS_SHA512,
             &signature::RSA_PKCS1_SHA256,
             &signature::RSA_PKCS1_SHA1,

@@ -97,6 +97,7 @@ impl Client {
             }
             _ => {}
         }
+        self.protect(&mut head)?;
         let protocols = options.protocols.iter().map(String::as_str);
         #[cfg(feature = "h2")]
         if self.tunnels_over_http2(head.scheme.as_ref()) {
@@ -124,6 +125,7 @@ impl Client {
         let key = self.prepare(&mut head, &Body::empty())?;
         // Held until the handshake succeeded or failed.
         let (mut pooled, _connecting) = self.connect_websocket(&key).await?;
+        pooled.io.authorize(&mut head);
         pooled.conn.send_request(head)?;
         pooled.conn.finish(&HeaderMap::new())?;
         let mut buf = vec![0; READ_BUF];
@@ -147,6 +149,8 @@ impl Client {
                 },
             }
         };
+        #[cfg(feature = "hsts")]
+        self.note_policy(&key, &response);
         let checked = handshake.check(&response);
         // A 101 sets cookies only once the handshake is valid (RFC 6455
         // §4.1); a refusal's final response sets them as any response.

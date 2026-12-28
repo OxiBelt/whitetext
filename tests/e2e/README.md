@@ -69,8 +69,7 @@ Dependabot.
   `whitetext-e2e caching-client` checks with the client cache (immutable
   reloads, `stale-while-revalidate`, `Cache-Status`, `CDN-Cache-Control`,
   cache groups, freshening with `HEAD`), `Client::get_live` and
-  `Client::get_memento` over the cleartext protocols (`get_memento`
-  follows only `http` targets); curl checks an immutable response, a range of
+  `Client::get_memento`; curl checks an immutable response, a range of
   live content (`bytes 0-5/*`) and the Memento TimeGate (`302`, `400`,
   followed), TimeMap and Memento fields.
 - **Cookies** (`cookies.py`, draft-ietf-httpbis-rfc6265bis-22): for the
@@ -261,6 +260,56 @@ is the name the clients reach it by (Mutual binds its verifiers to it), and
 `auth-client <protocol> <scheme> <url> <secret>`, which prints the final
 status, a newline, the HTTP version, a newline and the body, and exits with
 1 only when no response came or the authenticator refused the response.
+
+## Client identity scenarios
+
+[`identity.py`](identity.py) defines the scenarios of the two mechanisms
+that take a client's identity from its TLS connection: the `Client-Cert`
+field (RFC 9440), with which a TLS terminating reverse proxy tells the
+server behind it the client's certificate, and the `Concealed`
+authentication scheme (RFC 9729). Their peers are the same on every suite,
+so they run in the jobs of the `nginx` suite only, over `http1-tls` and
+`h2`.
+
+curl asks for `/client-cert` through a reverse proxy, with and without a
+certificate, with fields that forge one, and with a `Connection` field that
+names it (HTTP/1.1 only). The answer must show the certificate of the
+connection, or none, and have `Vary: *`:
+
+| Reverse proxy | Server behind it |
+|---|---|
+| nginx ([nginx-identity.conf](peer/nginx-identity.conf)) | whitetext (`server::AcceptClientCert`) |
+| whitetext (`server::ForwardClientCert`) | nginx, which shows the field as it came |
+| whitetext | whitetext, with the certificate chain, over HTTP/1.1 and `h2c` |
+
+The Concealed clients ask for `/concealed`, which a server shows only to
+those who prove one of the keys it knows, and everyone else gets 404:
+
+| Client | Server | Protocols | Cases |
+|---|---|---|---|
+| whitetext | whitetext, directly and behind a whitetext frontend | `http1-tls`, `h2` | Ed25519, ECDSA P-256 and RSA-PSS keys, the key of another ID, an unknown ID |
+| curl | whitetext | `http1-tls`, `h2` | no credentials |
+| Python | whitetext, directly and behind a whitetext frontend | `http1-tls` | each key with TLS 1.3, TLS 1.2 and TLS 1.2 without the extended master secret, a proof made for another connection |
+| whitetext | Python | `http1-tls` | each key with each TLS version |
+| Python | Python | `http1-tls` | each TLS version, a proof made for another connection |
+
+Python is [concealed_peer.py](peer/concealed_peer.py), a client and server
+of the scheme on pyOpenSSL and cryptography that shares no code with
+whitetext, in the identity image
+([identity.Dockerfile](peer/identity.Dockerfile)); its packages are pinned
+with their hashes in
+[identity-requirements.txt](peer/identity-requirements.txt), compiled from
+[identity-requirements.in](peer/identity-requirements.in) with pip-tools.
+Without the extended master secret (RFC 7627) the scheme must not be used
+(RFC 9729 §7): the Python peer does so all the same, and whitetext must
+neither accept its credentials nor send any.
+
+The whitetext servers are `whitetext-e2e identity-server <capability>
+<port>` and `identity-frontend <capability> <port> <backend capability>
+<backend>`, the client `concealed-client <capability> <url> <algorithm>
+<key ID>`, which prints the status, a newline, the HTTP version, a newline
+and the body. The keys are made for each run
+([gen-pki.sh](gen-pki.sh)).
 
 ## Groupware scenarios
 
@@ -465,6 +514,30 @@ The peer's commands are `drafts-server <capability> <port>` and
 `drafts-client <capability> <base> <all | upload>`, which prints `PASS
 <check>` or `FAIL <check>: <why>` per check and fails if any failed.
 
+## Transport security scenarios
+
+[`strict.py`](strict.py) defines the scenarios of HTTP Strict Transport
+Security (RFC 6797) and of credentials in cleartext (RFC 10095), for
+`http1-tls` and `h2`. Their server is `whitetext-e2e strict-server`
+(`crates/whitetext-e2e/src/strict.rs`), `ProtectCredentials` around
+`StrictTransport` on ports 80 and 443, which the harness starts per protocol
+as `strict-<protocol>`.
+
+- **HSTS**: the whitetext client follows the redirect of an `http` URI,
+  learns the policy, saves it, and with the saved hosts asks over TLS at
+  once; curl does the same with its own store (`--hsts`). Against nginx and
+  httpd, the client takes the policy of `/hsts` over TLS and ignores the same
+  field in cleartext.
+- **Credentials**: the whitetext client refuses to send a token in cleartext.
+  Told to, it gets the same 403 for a good and an unknown token, and the good
+  one no longer works over TLS. curl sees the same for tokens, a cookie, an
+  API key and a token in the query.
+
+The peer's commands are `strict-server <capability> <cleartext port> <TLS
+port>`, `strict-client <capability> <cleartext base> <TLS base> <file>` and
+`hsts-client <capability> <cleartext base> <TLS base>`; the clients print
+`PASS <check>` or `FAIL <check>: <why>` per check.
+
 The httpd suite uses the Debian image of httpd: mod_dav_fs keeps dead
 properties in a database of APR's default DBM driver, which the Alpine
 image lacks.
@@ -492,9 +565,11 @@ each architecture even for protocols whose scenarios are pending.
 `gen-pki.sh` generates a CA on the host for each run and one certificate for
 the network aliases of its servers: `server` and those of the `whitetext-e2e`
 servers over TLS (`certificate_names` in `e2e.py`). curl and the whitetext
-client trust only that CA. The harness copies them into a Docker
-volume of the run with `docker cp`, which also works with a remote daemon,
-and mounts the volume read-only at `/pki`. No key is committed.
+client trust only that CA. It also makes a client certificate and the
+Concealed keys of the client identity scenarios. The harness copies them
+into a Docker volume of the run with `docker cp`, which also works with a
+remote daemon, and mounts the volume read-only at `/pki`. No key is
+committed.
 
 ## Running locally
 
@@ -507,10 +582,10 @@ rustup target add x86_64-unknown-linux-musl
 python3 -B tests/e2e/e2e.py run --arch amd64 --suite nginx
 ```
 
-The groupware image installs its Python packages from PyPI while it is
-built; behind a proxy that intercepts TLS, give pip the proxy's CA
-(`PIP_CERT`) in a local copy of the Dockerfile and build the images
-yourself before `run --skip-build`.
+The groupware and identity images install their Python packages from PyPI
+while they are built; behind a proxy that intercepts TLS, give pip the
+proxy's CA (`PIP_CERT`) in a local copy of the Dockerfiles and build the
+images yourself before `run --skip-build`.
 
 `run` builds the images first unless `--skip-build` is given (then build them
 with `build --arch` and `build-peer --suite`). `--arch` must match the host;
