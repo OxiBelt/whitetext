@@ -160,7 +160,7 @@ pub(crate) async fn client(
 }
 
 /// The origin of `url`: what comes before its path.
-fn origin(url: &str) -> Result<&str, String> {
+pub(crate) fn origin(url: &str) -> Result<&str, String> {
     let (_, rest) = url
         .split_once("://")
         .ok_or_else(|| format!("no scheme in {url}"))?;

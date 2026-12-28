@@ -55,6 +55,11 @@
 //! - `auth-client <protocol> <scheme> <url> <secret>` and
 //!   `auth-server <protocol> <port> <host>`: HTTP authentication
 //!   ([`auth`]);
+//! - `identity-server <protocol> <port>`,
+//!   `identity-frontend <protocol> <port> <backend protocol> <backend>` and
+//!   `concealed-client <protocol> <url> <algorithm> <key ID>`: client
+//!   certificates behind a reverse proxy and `Concealed` authentication
+//!   ([`identity`]);
 //! - `cookie-client <protocol> <base>` and
 //!   `cookie-server <protocol> <port>`: cookies ([`cookies`]);
 //! - `compression-client <protocol> <base> <codings>` and
@@ -97,6 +102,7 @@ mod fields;
 mod forms;
 mod groupware;
 mod hints;
+mod identity;
 mod proxy;
 mod schedule;
 mod semantics;
@@ -172,6 +178,9 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      semantics-server <protocol> <port> | \
                      auth-client <protocol> <scheme> <url> <secret> | \
                      auth-server <protocol> <port> <host> | \
+                     identity-server <protocol> <port> | \
+                     identity-frontend <protocol> <port> <backend protocol> <backend> | \
+                     concealed-client <protocol> <url> <algorithm> <key ID> | \
                      cookie-client <protocol> <base> | \
                      cookie-server <protocol> <port> | \
                      compression-client <protocol> <base> <codings> | \
@@ -321,22 +330,45 @@ fn main() -> ExitCode {
                 eprintln!("unknown scheme `{scheme}`\n{USAGE}");
                 return ExitCode::from(2);
             };
-            runtime(async {
-                match auth::client(protocol, scheme, url, secret).await {
-                    Ok(output) => {
-                        print!("{output}");
-                        ExitCode::SUCCESS
-                    }
-                    Err(failure) => {
-                        eprintln!("{failure}");
-                        ExitCode::FAILURE
-                    }
-                }
-            })
+            runtime(show(auth::client(protocol, scheme, url, secret)))
         }
         ["auth-server", protocol, port, host] => {
             match check_protocol(protocol).and_then(|()| parse_port(port)) {
                 Ok(port) => runtime(report(auth::server(protocol, port, host))),
+                Err(code) => code,
+            }
+        }
+        ["identity-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(identity::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        [
+            "identity-frontend",
+            protocol,
+            port,
+            backend_protocol,
+            backend,
+        ] => {
+            match check_proxy_protocol(protocol)
+                .and_then(|()| check_proxy_protocol(backend_protocol))
+                .and_then(|()| parse_port(port))
+            {
+                Ok(port) => runtime(report(identity::frontend(
+                    protocol,
+                    port,
+                    backend_protocol,
+                    backend,
+                ))),
+                Err(code) => code,
+            }
+        }
+        ["concealed-client", protocol, url, algorithm, key_id] => {
+            match check_proxy_protocol(protocol) {
+                Ok(()) => runtime(show(identity::concealed_client(
+                    protocol, url, algorithm, key_id,
+                ))),
                 Err(code) => code,
             }
         }
@@ -419,6 +451,20 @@ async fn report(task: impl Future<Output = Result<(), String>>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             eprintln!("FAIL {failure}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The exit code of a client command, printing its output or its failure.
+async fn show(task: impl Future<Output = Result<String, String>>) -> ExitCode {
+    match task.await {
+        Ok(output) => {
+            print!("{output}");
+            ExitCode::SUCCESS
+        }
+        Err(failure) => {
+            eprintln!("{failure}");
             ExitCode::FAILURE
         }
     }
