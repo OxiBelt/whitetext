@@ -1,5 +1,5 @@
-//! What the `json` and `cbor` modules share: why message content could not
-//! be read as one of these formats.
+//! What the `json` and `cbor` modules and those of the JSON patch formats
+//! share: why message content could not be read as one of these formats.
 
 use std::fmt;
 
@@ -16,8 +16,8 @@ pub(crate) struct Format {
     pub(crate) suffix: &'static str,
 }
 
-/// Why the content of a message could not be read as JSON or CBOR; `E` is
-/// the error of the format's parser.
+/// Why the content of a message could not be read as JSON or CBOR or as a
+/// patch document in JSON; `E` is the error of the format's parser.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ReadError<E> {
@@ -25,6 +25,12 @@ pub enum ReadError<E> {
     /// the body was read.
     MediaType {
         /// The media type that the reader takes, for `Accept`.
+        accept: &'static str,
+    },
+    /// `Content-Type` is absent, invalid or not that of a patch format which
+    /// the reader takes. Nothing of the body was read.
+    PatchFormat {
+        /// The media types that the reader takes, for `Accept-Patch`.
         accept: &'static str,
     },
     /// `Content-Encoding` names a coding, so the content must be decoded
@@ -44,7 +50,9 @@ impl<E> ReadError<E> {
     /// Request).
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::MediaType { .. } | Self::ContentEncoding => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Self::MediaType { .. } | Self::PatchFormat { .. } | Self::ContentEncoding => {
+                StatusCode::UNSUPPORTED_MEDIA_TYPE
+            }
             Self::Body(e) if matches!(e.kind(), ErrorKind::BodyTooLarge) => {
                 StatusCode::CONTENT_TOO_LARGE
             }
@@ -54,13 +62,17 @@ impl<E> ReadError<E> {
 
     /// An empty response with [`status`](Self::status). A 415 tells what
     /// the server takes in `Accept` or `Accept-Encoding` (RFC 9110
-    /// §15.5.16).
+    /// §15.5.16), or for patches in `Accept-Patch` (RFC 5789 §2.2).
     pub fn response(&self) -> Response<Body> {
         let mut head = ResponseHead::new(self.status());
         match self {
             Self::MediaType { accept } => {
                 let accept = HeaderValue::from_static(accept);
                 head.headers.append(HeaderName::ACCEPT, accept);
+            }
+            Self::PatchFormat { accept } => {
+                let accept = HeaderValue::from_static(accept);
+                head.headers.append(HeaderName::ACCEPT_PATCH, accept);
             }
             Self::ContentEncoding => {
                 let identity = HeaderValue::from_static("identity");
@@ -75,7 +87,9 @@ impl<E> ReadError<E> {
 impl<E: fmt::Display> fmt::Display for ReadError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MediaType { accept } => write!(f, "the content is not {accept}"),
+            Self::MediaType { accept } | Self::PatchFormat { accept } => {
+                write!(f, "the content is not {accept}")
+            }
             Self::ContentEncoding => f.write_str("the content has a content coding"),
             Self::Body(e) => e.fmt(f),
             Self::Syntax(e) => e.fmt(f),
@@ -86,7 +100,7 @@ impl<E: fmt::Display> fmt::Display for ReadError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for ReadError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::MediaType { .. } | Self::ContentEncoding => None,
+            Self::MediaType { .. } | Self::PatchFormat { .. } | Self::ContentEncoding => None,
             Self::Body(e) => Some(e),
             Self::Syntax(e) => Some(e),
         }
@@ -97,11 +111,7 @@ impl Format {
     /// Whether `Content-Type` is the format's media type or one with its
     /// suffix, with any parameters.
     pub(crate) fn matches(&self, headers: &HeaderMap) -> bool {
-        let mut fields = headers.get_all(HeaderName::CONTENT_TYPE);
-        let (Some(field), None) = (fields.next(), fields.next()) else {
-            return false;
-        };
-        MediaType::try_from(field).is_ok_and(|media| {
+        media_type(headers).is_some_and(|media| {
             media.is(self.media_type)
                 || media
                     .subtype()
@@ -122,13 +132,7 @@ impl Format {
                 accept: self.media_type,
             });
         }
-        if is_encoded(headers) {
-            return Err(ReadError::ContentEncoding);
-        }
-        if body.length().is_some_and(|len| len > limit as u64) {
-            return Err(ReadError::Body(Error::new(ErrorKind::BodyTooLarge)));
-        }
-        body.collect_limited(limit).await.map_err(ReadError::Body)
+        collect(headers, body, limit).await
     }
 
     /// Sets `Content-Type` to the format's media type unless `headers` have
@@ -139,6 +143,47 @@ impl Format {
             headers.append(HeaderName::CONTENT_TYPE, media_type);
         }
     }
+}
+
+/// Reads a patch document of at most `limit` bytes whose `Content-Type` is
+/// exactly `accept`: any other type gives the content another meaning.
+#[cfg(any(feature = "json-patch", feature = "json-merge-patch"))]
+pub(crate) async fn read_patch<E>(
+    headers: &HeaderMap,
+    body: Body,
+    limit: usize,
+    accept: &'static str,
+) -> Result<Vec<u8>, ReadError<E>> {
+    if !media_type(headers).is_some_and(|media| media.is(accept)) {
+        return Err(ReadError::PatchFormat { accept });
+    }
+    collect(headers, body, limit).await
+}
+
+/// The media type of `Content-Type`, if there is one such field and it is
+/// valid.
+pub(crate) fn media_type(headers: &HeaderMap) -> Option<MediaType> {
+    let mut fields = headers.get_all(HeaderName::CONTENT_TYPE);
+    let (Some(field), None) = (fields.next(), fields.next()) else {
+        return None;
+    };
+    MediaType::try_from(field).ok()
+}
+
+/// Reads content without a content coding that is at most `limit` bytes
+/// long.
+pub(crate) async fn collect<E>(
+    headers: &HeaderMap,
+    body: Body,
+    limit: usize,
+) -> Result<Vec<u8>, ReadError<E>> {
+    if is_encoded(headers) {
+        return Err(ReadError::ContentEncoding);
+    }
+    if body.length().is_some_and(|len| len > limit as u64) {
+        return Err(ReadError::Body(Error::new(ErrorKind::BodyTooLarge)));
+    }
+    body.collect_limited(limit).await.map_err(ReadError::Body)
 }
 
 /// Whether `Content-Encoding` has anything but `identity`, which means no

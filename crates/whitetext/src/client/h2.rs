@@ -536,7 +536,7 @@ impl Driver {
                 continue;
             }
             let Command {
-                head,
+                mut head,
                 mut body,
                 reply,
                 on_informational,
@@ -545,7 +545,13 @@ impl Driver {
                 continue;
             }
             let end_stream = body.is_empty();
-            let id = match self.conn.send_request(&head, end_stream) {
+            let authorized = self.transport.get_mut().authorize(&mut head);
+            let sent = self.conn.send_request(&head, end_stream);
+            if authorized {
+                // It may still go out on another connection.
+                head.headers.remove(HeaderName::AUTHORIZATION);
+            }
+            let id = match sent {
                 Ok(id) => id,
                 Err(SendError::ConcurrencyLimit) => {
                     self.waiting.push_front(Command {

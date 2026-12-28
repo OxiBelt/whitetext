@@ -64,6 +64,9 @@
 //! | `deprecation` (default) | `whitetext::deprecation` | The `Deprecation` field (RFC 9745) |
 //! | `sunset` (default) | `whitetext::sunset` | The `Sunset` field (RFC 8594) |
 //! | `json` (default) | `whitetext::json` | JSON (RFC 8259), and reading and writing it as message content |
+//! | `json-pointer` | `whitetext::json_pointer` | JSON Pointer (RFC 6901) |
+//! | `json-patch` | `whitetext::json_patch` | JSON Patch (RFC 6902), and `PATCH` requests that carry it; enables `patch` |
+//! | `json-merge-patch` | `whitetext::json_merge_patch` | JSON Merge Patch (RFC 7396), and `PATCH` requests that carry it; with `json-patch`, `whitetext::patch::read_json` takes either |
 //! | `cbor` | `whitetext::cbor` | CBOR (RFC 8949, obsoleting RFC 7049), and reading and writing it as message content |
 //! | `problem-details` (default) | `whitetext::problem_details` | Problem Details for HTTP APIs (RFC 9457) |
 //! | `linkset` (default) | `whitetext::linkset` | Link sets (RFC 9264) |
@@ -71,6 +74,8 @@
 //! | `incremental` (default) | `whitetext::incremental` | Incremental forwarding of messages (RFC 10036) |
 //! | `cache-status` | `whitetext::cache_status` | The `Cache-Status` field (RFC 9211); with `cache`, `client::MemoryCache::cache_status` |
 //! | `api-catalog` (default) | `whitetext::api_catalog` | API catalogs (RFC 9727) |
+//! | `hsts` | `whitetext::hsts` | HTTP Strict Transport Security (RFC 6797); enables `tls`; with `h1`, `client::Hsts` and `server::StrictTransport` |
+//! | `credential-protection` | `whitetext::credential_protection` | Credentials that a server received over an insecure channel (RFC 10095); enables `cookie`; with `h1`, `server::ProtectCredentials` |
 //! | `cookie` | `whitetext::cookie` | Cookies and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109); with `h1`, `client::CookieJar` |
 //!
 //! HTTP extensions are features too, off by default; each enables the
@@ -121,7 +126,11 @@
 //! 9532), which with `h1` maps client errors to proxy error types for
 //! gateways (`proxy_status::error_response`); `cdn-loop` adds
 //! `whitetext::cdn_loop`, the `CDN-Loop` field (RFC 8586), and with `h1`
-//! `server::DetectCdnLoop`, which refuses looping requests; `well-known`
+//! `server::DetectCdnLoop`, which refuses looping requests; `client-cert`
+//! adds `whitetext::client_cert`, the `Client-Cert` fields (RFC 9440), and
+//! with `h1` `server::ForwardClientCert`, with which a reverse proxy (with
+//! `tls`) passes the certificates of its clients on, and
+//! `server::AcceptClientCert`, which reads them behind it; `well-known`
 //! adds `whitetext::well_known`, well-known URIs (RFC 8615), and with
 //! `h1` `server::WellKnownRoutes` and `client::Client::well_known`;
 //! `capsule` adds `whitetext::capsule`, the Capsule Protocol and HTTP
@@ -208,8 +217,8 @@
 //! `whitetext-security` as `whitetext::security`, with the cryptography
 //! provider of the `rustcrypto` feature (on by default). Each mechanism is
 //! a feature of the same name that turns `security` on: `basic`, `bearer`,
-//! `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`, `precis`,
-//! `scram` and `signatures`, and `unencoded-digest`
+//! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
+//! `precis`, `scram` and `signatures`, and `unencoded-digest`
 //! (draft-ietf-httpbis-unencoded-digest-05), which enables
 //! `digest-fields` and adds `whitetext::integrity`, which adds the
 //! integrity fields to bodies as they are sent and checks them as they
@@ -223,10 +232,12 @@
 //! | `digest-auth` | `client::DigestAuthenticator` | `server::RequireDigest` |
 //! | `scram` | `client::ScramAuthenticator` | `server::RequireScram` |
 //! | `mutual` | `client::MutualAuthenticator` | `server::RequireMutual` |
+//! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
 //!
 //! The authenticators send credentials only to their
 //! `client::ProtectionSpace` (an origin and, optionally, a realm), and
-//! over `http` only by explicit opt-in.
+//! over `http` only by explicit opt-in. `concealed` works over TLS only,
+//! which it turns on, and never waits for a challenge.
 //!
 //! ```no_run
 //! # #[cfg(feature = "h1")]
@@ -273,8 +284,14 @@ mod http2;
 pub mod integrity;
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "json-merge-patch")]
+pub mod json_merge_patch;
+#[cfg(feature = "json-patch")]
+pub mod json_patch;
 #[cfg(feature = "multipart")]
 pub mod multipart;
+#[cfg(all(feature = "json-patch", feature = "json-merge-patch"))]
+pub mod patch;
 #[cfg(feature = "proxy-status")]
 pub mod proxy_status;
 #[cfg(all(feature = "forwarded", feature = "h1"))]

@@ -368,6 +368,10 @@ fn target(request: &RequestHead) -> Option<Target> {
 }
 
 impl Authenticator for MutualAuthenticator {
+    fn allows_insecure_http(&self) -> bool {
+        self.allow_insecure_http
+    }
+
     /// Answers nothing: Mutual takes several round trips, which only the
     /// session of [`Authenticator::session`] can follow.
     fn respond(&self, _unauthorized: &Unauthorized<'_>) -> Option<Credentials> {

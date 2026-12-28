@@ -22,8 +22,8 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
-  # The Python packages of the groupware peer image, pinned with their
-  # hashes (tests/e2e/peer/groupware-requirements.txt, from pip-compile).
+  # The Python packages of the groupware and identity peer images, pinned
+  # with their hashes (tests/e2e/peer/*-requirements.txt, from pip-compile).
   - package-ecosystem: pip
     directory: /tests/e2e/peer
     schedule:

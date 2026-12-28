@@ -38,8 +38,8 @@ use crate::error::{Error, ErrorKind};
 /// the challenge (RFC 9110 §11.5). The client asks the authenticator for
 /// every server that answers `401`, so an authenticator must check the
 /// scheme and authority of [`Unauthorized::request`] and the realm before
-/// it hands out credentials, and should refuse to send a password in clear
-/// over `http` to a server it does not trust.
+/// it hands out credentials. The client sends none in cleartext unless
+/// [`allows_insecure_http`](Self::allows_insecure_http) says so.
 ///
 /// The answers are synchronous: a scheme that needs I/O to get credentials
 /// (such as refreshing a token) gets them beforehand.
@@ -62,6 +62,16 @@ pub trait Authenticator: Send + Sync {
     fn session(&self, request: &RequestHead) -> Option<Box<dyn AuthSession + '_>> {
         let _ = request;
         None
+    }
+
+    /// Whether the client may send the credentials in cleartext, to an
+    /// `http` origin that is not a loopback one: anyone on the way can read
+    /// them (RFC 10095 §3.3). `false` by default: such a `401` goes to the
+    /// caller, and the client asks for no credentials, unless
+    /// [`Builder::allow_insecure_credentials`](super::Builder::allow_insecure_credentials)
+    /// allows them for every request.
+    fn allows_insecure_http(&self) -> bool {
+        false
     }
 }
 
@@ -201,14 +211,16 @@ pub(super) async fn exchange(
             answered: false,
         }),
     };
-    if !head.headers.contains(HeaderName::AUTHORIZATION)
+    let allowed = client.takes_credentials(&head) || authenticator.allows_insecure_http();
+    if allowed
+        && !head.headers.contains(HeaderName::AUTHORIZATION)
         && let Some(credentials) = session.initial(&head)
     {
         authorize(&mut head, &credentials);
     }
     let mut rounds = 0;
     loop {
-        let replay = if rounds < MAX_ROUNDS {
+        let replay = if allowed && rounds < MAX_ROUNDS {
             body.try_clone()
         } else {
             None

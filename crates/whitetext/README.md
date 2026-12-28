@@ -35,15 +35,17 @@ The `security` feature adds the HTTP security mechanisms of
 `whitetext-security` as `whitetext::security`, with the cryptography provider
 of the `rustcrypto` feature (on by default). Each mechanism is a feature
 of the same name that turns `security` on: `basic`, `bearer`,
-`digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`, `precis`, `scram`
-and `signatures`. With `h1`, `basic`, `bearer`, `digest-auth`, `scram`
-and `mutual` add authenticators to the client
+`concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
+`precis`, `scram` and `signatures`. With `h1`, `basic`, `bearer`,
+`digest-auth`, `scram` and `mutual` add authenticators to the client
 (`client::BasicAuthenticator`, `client::BearerAuthenticator`,
 `client::DigestAuthenticator`, `client::ScramAuthenticator`,
 `client::MutualAuthenticator`) and wrappers that require the scheme to the
 server (`server::RequireBasic`, `server::RequireBearer`,
 `server::RequireDigest`, `server::RequireScram`,
-`server::RequireMutual`).
+`server::RequireMutual`); `concealed` adds `client::ConcealedKeys`,
+`server::AcceptConcealed` and `server::ForwardConcealed`, and
+`client-cert` `server::ForwardClientCert` and `server::AcceptClientCert`.
 
 The features `gzip`, `deflate`, `brotli` and `zstd` add the content codings
 of `whitetext-compression` as `whitetext::compression`: decoders, encoders

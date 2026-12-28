@@ -66,6 +66,8 @@ fn der_signature(r: &[u8], s: &[u8]) -> Vec<u8> {
 #[test]
 fn provider_lists_every_algorithm() {
     for alg in [
+        SignatureAlgorithm::RsaPssSha256,
+        SignatureAlgorithm::RsaPssSha384,
         SignatureAlgorithm::RsaPssSha512,
         SignatureAlgorithm::RsaPkcs1v15Sha256,
         SignatureAlgorithm::RsaPkcs1v15Sha1,
@@ -547,4 +549,83 @@ fn ecdsa_negative(public: &dyn VerifyingKey, signature: &[u8], n: &[u8]) {
         public.verify(b"sample", &tampered),
         Err(CryptoError::BadSignature)
     );
+}
+
+#[test]
+fn rsa_pss_uses_the_hash_of_the_algorithm() {
+    let pkcs1 = rsa_pss_key_pkcs1();
+    let algorithms = [
+        SignatureAlgorithm::RsaPssSha256,
+        SignatureAlgorithm::RsaPssSha384,
+        SignatureAlgorithm::RsaPssSha512,
+    ];
+    for signer in algorithms {
+        let key = signing(signer, PrivateKeyFormat::Pkcs1Der, &pkcs1);
+        let signature = key.sign(b"message").unwrap();
+        for verifier in algorithms {
+            let public = key
+                .verifying_key()
+                .to_bytes(PublicKeyFormat::Pkcs1Der)
+                .unwrap();
+            let public = verifying(verifier, PublicKeyFormat::Pkcs1Der, &public);
+            let expected = if signer == verifier {
+                Ok(())
+            } else {
+                Err(CryptoError::BadSignature)
+            };
+            assert_eq!(public.verify(b"message", &signature), expected);
+        }
+    }
+}
+
+#[test]
+fn public_keys_are_written_as_they_were_read() {
+    let cases = [
+        (
+            SignatureAlgorithm::RsaPssSha256,
+            TEST_KEY_RSA_PSS_PUBLIC,
+            PublicKeyFormat::Pkcs1Der,
+            24,
+        ),
+        (
+            SignatureAlgorithm::EcdsaP256Sha256,
+            TEST_KEY_ECC_P256_PUBLIC,
+            PublicKeyFormat::Raw,
+            26,
+        ),
+        (
+            SignatureAlgorithm::Ed25519,
+            TEST_KEY_ED25519_PUBLIC,
+            PublicKeyFormat::Raw,
+            12,
+        ),
+    ];
+    for (alg, spki, short, prefix) in cases {
+        let spki = b64(spki);
+        let key = verifying(alg, PublicKeyFormat::SpkiDer, &spki);
+        assert_eq!(key.to_bytes(PublicKeyFormat::SpkiDer).unwrap(), spki);
+        // The other format is the content of the SPKI's BIT STRING.
+        assert_eq!(key.to_bytes(short).unwrap(), spki[prefix..]);
+        verifying(alg, short, &spki[prefix..]);
+    }
+    let ed25519 = verifying(
+        SignatureAlgorithm::Ed25519,
+        PublicKeyFormat::SpkiDer,
+        &b64(TEST_KEY_ED25519_PUBLIC),
+    );
+    assert_eq!(
+        ed25519.to_bytes(PublicKeyFormat::Pkcs1Der),
+        Err(CryptoError::Unsupported)
+    );
+}
+
+#[test]
+fn compressed_points_are_written_uncompressed() {
+    let alg = SignatureAlgorithm::EcdsaP256Sha256;
+    let point = &b64(TEST_KEY_ECC_P256_PUBLIC)[26..];
+    // y is odd: its last byte is 0x5d.
+    let mut compressed = vec![3];
+    compressed.extend_from_slice(&point[1..33]);
+    let key = verifying(alg, PublicKeyFormat::Raw, &compressed);
+    assert_eq!(key.to_bytes(PublicKeyFormat::Raw).unwrap(), point);
 }
