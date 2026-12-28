@@ -97,8 +97,7 @@ impl Client {
             }
             _ => {}
         }
-        #[cfg(feature = "hsts")]
-        self.upgrade(&mut head);
+        self.protect(&mut head)?;
         let protocols = options.protocols.iter().map(String::as_str);
         #[cfg(feature = "h2")]
         if self.tunnels_over_http2(head.scheme.as_ref()) {

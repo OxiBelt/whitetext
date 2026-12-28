@@ -69,8 +69,7 @@ impl Client {
         protocol: &str,
     ) -> Result<(Transport, ResponseHead), Error> {
         let token = Protocol::from_bytes(protocol.as_bytes()).map_err(|_| ErrorKind::InvalidUri)?;
-        #[cfg(feature = "hsts")]
-        self.upgrade(&mut head);
+        self.protect(&mut head)?;
         head.headers.remove(HeaderName::CAPSULE_PROTOCOL);
         head.headers
             .append(HeaderName::CAPSULE_PROTOCOL, header_value());

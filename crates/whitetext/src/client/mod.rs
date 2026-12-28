@@ -108,6 +108,7 @@ mod connect_tcp;
 mod connect_udp;
 #[cfg(feature = "cookie")]
 mod cookie;
+mod credentials;
 #[cfg(feature = "compression-dictionary")]
 mod dictionary;
 #[cfg(feature = "digest-auth")]
@@ -119,7 +120,6 @@ mod h2;
 mod hsts;
 #[cfg(feature = "live-ranges")]
 mod live;
-#[cfg(any(feature = "cookie", feature = "compression-dictionary"))]
 mod loopback;
 #[cfg(feature = "memento")]
 mod memento;
@@ -221,6 +221,8 @@ struct Config {
     idle_timeout: Duration,
     max_idle_per_host: usize,
     user_agent: Option<HeaderValue>,
+    /// Whether credentials may go out in cleartext.
+    insecure_credentials: bool,
     /// The HTTP/2 settings, when requests use `h2c` with prior knowledge.
     #[cfg(feature = "h2")]
     http2: Option<whitetext_h2::Config>,
@@ -273,6 +275,7 @@ impl Default for Config {
                 "whitetext/",
                 env!("CARGO_PKG_VERSION")
             ))),
+            insecure_credentials: false,
             #[cfg(feature = "h2")]
             http2: None,
             #[cfg(feature = "tls")]
@@ -407,7 +410,8 @@ impl Builder {
     /// ([`follow_redirects`](Self::follow_redirects)): it can refuse it or
     /// change the next request. Without one, every redirect to a
     /// scheme the client supports is followed, up to the limit, even from
-    /// `https` to `http`.
+    /// `https` to `http` (without credentials in cleartext,
+    /// [`allow_insecure_credentials`](Self::allow_insecure_credentials)).
     #[cfg(feature = "redirect")]
     pub fn redirect_policy(mut self, policy: impl RedirectPolicy + 'static) -> Self {
         self.config.redirect_policy = Some(redirect::Shared(Arc::new(policy)));
@@ -573,8 +577,9 @@ impl Client {
     /// Sends `request` and returns the response once its head arrives; its
     /// body streams in as it is read.
     ///
-    /// The request needs an authority and the scheme `http`, or `https` with
-    /// `Builder::tls` (feature `tls`). `Host`,
+    /// The request needs an authority and the scheme `http`, without
+    /// credentials ([`Builder::allow_insecure_credentials`]), or `https`
+    /// with `Builder::tls` (feature `tls`). `Host`,
     /// `User-Agent` and the body framing (`Content-Length` for a body of
     /// known length, chunked otherwise) are added when absent. The chunked
     /// coding assumes an HTTP/1.1 server (RFC 9112 §6.1); for a server
@@ -638,11 +643,10 @@ impl Client {
     /// Sends `request` through every layer that the client has.
     async fn route(
         &self,
-        #[cfg_attr(not(feature = "hsts"), allow(unused_mut))] mut request: Request<Body>,
+        mut request: Request<Body>,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
-        #[cfg(feature = "hsts")]
-        self.upgrade(&mut request.head);
+        self.protect(&mut request.head)?;
         #[cfg(feature = "compression")]
         return self.decompressed(request, on_informational).await;
         #[cfg(not(feature = "compression"))]

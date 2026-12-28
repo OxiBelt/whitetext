@@ -16,6 +16,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 - `whitetext` (`hsts`): `server::StrictTransport` wraps a service so that
   clients use it over TLS only: responses over TLS carry the policy, and
   cleartext requests are redirected to `https` with 308.
+- `whitetext`: the client sends no credentials in cleartext (RFC 10095 §3).
+  **Changed:** an `http` or `ws` request with `Authorization`,
+  `Proxy-Authorization` or a value marked sensitive fails with the new
+  `ErrorKind::InsecureCredentials`, a redirect to one is not followed, and
+  an `Authenticator` answers challenges of an `http` origin only if its new
+  `allows_insecure_http` says so. Loopback hosts are exempt, and
+  `client::Builder::allow_insecure_credentials` allows it for all.
 - `whitetext` (`memento`): `Client::get_memento` follows the way to a
   Memento to `https` URIs too when the client has a TLS configuration.
 - `whitetext-core`: new `hsts` feature, HTTP Strict Transport Security (RFC

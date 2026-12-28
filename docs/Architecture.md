@@ -917,6 +917,22 @@ What keeps clients from talking to a host in cleartext, on top of
 Host names must be ASCII (A-labels): U-labels are not mapped, since that
 needs the IDNA tables, and `Uri` cannot hold them.
 
+The client keeps credentials off cleartext channels by itself, without a
+feature (RFC 10095 §3): it does not send an `http` or `ws` request with
+`Authorization`, `Proxy-Authorization` or a value marked sensitive
+(`ErrorKind::InsecureCredentials`, before it connects), follows no redirect
+to one, and gives challenges of an `http` origin no credentials, unless
+`client::Builder::allow_insecure_credentials` or, for challenges, the
+authenticator (`allow_insecure_http`) says so. Loopback hosts are exempt. The
+check comes after the HSTS upgrade. It is about request fields only: secrets
+in the URI or the content are the caller's to keep off `http`, and cookies
+follow their `Secure` attribute.
+
+Not done of RFC 10095 §3.1: HTTPS records (RFC 9460), which a client SHOULD
+query for, need a DNS client; the client resolves names through the operating
+system. Nor does the client read the `secret-token` URIs of RFC 8959 (§2.3
+of RFC 10095, a MAY).
+
 ## Data formats
 
 Formats of message content that carry structured data. Each is a sans-I/O
@@ -1448,7 +1464,8 @@ With `h1`, `mutual` adds `client::MutualAuthenticator` and
   lasts.
 
 On `http`, the opt-in above stands in for rules such as sending `Bearer`
-tokens over TLS only.
+tokens over TLS only. Other authenticators, closures included, need one too
+([Transport security](#transport-security)).
 
 ## Open design questions
 
