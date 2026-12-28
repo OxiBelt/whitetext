@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core` (`client-cert`): the `Client-Cert` and
+  `Client-Cert-Chain` fields (RFC 9440), which tell a server the client
+  certificate that a TLS terminating reverse proxy verified:
+  `client_cert::ClientCert` reads and writes them, `replace` and `remove`
+  sanitize requests in the proxy, and `vary` and `hide_vary` keep
+  responses that depend on the certificate out of other clients' caches.
+  `header::remove_reserved` does the sanitizing for any field that only a
+  proxy may write.
 - `whitetext`: new `hsts` feature (enables `tls`), HTTP Strict Transport
   Security in the client (RFC 6797): `client::Hsts` with
   `client::Builder::hsts` notes the hosts whose responses over TLS carry

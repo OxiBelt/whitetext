@@ -159,6 +159,10 @@ proxy-status = ["sf"]
 # Loop detection in CDNs, the `CDN-Loop` field (RFC 8586):
 # `whitetext_core::cdn_loop`.
 cdn-loop = []
+# The client certificate that a TLS terminating reverse proxy passes on, the
+# `Client-Cert` and `Client-Cert-Chain` fields (RFC 9440):
+# `whitetext_core::client_cert`.
+client-cert = ["sf"]
 # Well-known URIs (RFC 8615): `whitetext_core::well_known`.
 well-known = []
 # The Capsule Protocol and HTTP Datagrams (RFC 9297):
