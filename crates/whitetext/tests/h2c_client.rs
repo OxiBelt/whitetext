@@ -375,10 +375,12 @@ async fn complete_responses_survive_the_connection_end() {
 
 #[tokio::test]
 async fn failed_request_bodies_let_the_connection_go_idle() {
+    let (arrived_tx, arrived_rx) = tokio::sync::oneshot::channel();
     let (closed_tx, closed_rx) = tokio::sync::oneshot::channel();
     let (base, _) = scripted(move |io| async move {
         let mut raw = Raw::new(io, whitetext::h2::Config::default());
         raw.request().await.unwrap();
+        arrived_tx.send(()).unwrap();
         // The client resets the stream, then closes when idle.
         while raw.request().await.is_some() {}
         let _ = closed_tx.send(());
@@ -392,7 +394,11 @@ async fn failed_request_bodies_let_the_connection_go_idle() {
     tx.send_data("start").await.unwrap();
     let request = request(Method::POST, &format!("{base}/"), body);
     let pending = tokio::spawn(async move { client.request(request).await });
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Before its request is on the way, a body that fails opens no stream.
+    tokio::time::timeout(Duration::from_secs(20), arrived_rx)
+        .await
+        .expect("the request did not arrive")
+        .unwrap();
     drop(tx);
     let result = pending.await.unwrap();
     assert!(matches!(

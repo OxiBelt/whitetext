@@ -1,0 +1,10 @@
+# The Python packages of the identity peer image (identity.Dockerfile):
+# pyOpenSSL, whose TLS connections export keying material with a context,
+# and cryptography, which it is made of and which signs and verifies.
+# Update identity-requirements.txt from this file with pip-tools on Linux
+# with the Python of the image:
+#
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras \
+#     --output-file identity-requirements.txt identity-requirements.in
+cryptography==51.0.1
+pyopenssl==26.5.1
