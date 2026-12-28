@@ -122,7 +122,11 @@
 //! 9532), which with `h1` maps client errors to proxy error types for
 //! gateways (`proxy_status::error_response`); `cdn-loop` adds
 //! `whitetext::cdn_loop`, the `CDN-Loop` field (RFC 8586), and with `h1`
-//! `server::DetectCdnLoop`, which refuses looping requests; `well-known`
+//! `server::DetectCdnLoop`, which refuses looping requests; `client-cert`
+//! adds `whitetext::client_cert`, the `Client-Cert` fields (RFC 9440), and
+//! with `h1` `server::ForwardClientCert`, with which a reverse proxy (with
+//! `tls`) passes the certificates of its clients on, and
+//! `server::AcceptClientCert`, which reads them behind it; `well-known`
 //! adds `whitetext::well_known`, well-known URIs (RFC 8615), and with
 //! `h1` `server::WellKnownRoutes` and `client::Client::well_known`;
 //! `capsule` adds `whitetext::capsule`, the Capsule Protocol and HTTP

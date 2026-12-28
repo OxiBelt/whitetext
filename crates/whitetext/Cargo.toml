@@ -190,6 +190,12 @@ proxy-status = ["sf", "whitetext-core/proxy-status"]
 # `server::DetectCdnLoop`, which answers loops with `Proxy-Status`, so it
 # enables `proxy-status`.
 cdn-loop = ["proxy-status", "whitetext-core/cdn-loop"]
+# The client certificate that a reverse proxy passes on in `Client-Cert`
+# (RFC 9440): `whitetext::client_cert`, and with `h1`
+# `server::AcceptClientCert` for the server behind the proxy and
+# `server::ForwardClientCert` for the proxy, which needs `tls` to have a
+# certificate to pass on; enables `sf`.
+client-cert = ["sf", "whitetext-core/client-cert"]
 # Well-known URIs (RFC 8615): `whitetext::well_known`.
 well-known = ["whitetext-core/well-known"]
 # The Capsule Protocol and HTTP Datagrams (RFC 9297): `whitetext::capsule`,
