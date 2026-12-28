@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -223,6 +224,21 @@ class RunTest(unittest.TestCase):
             "the websockets server of ws did not start",
             logs,
         )
+
+    def test_a_server_whose_container_fails_fails_its_scenarios(self) -> None:
+        class Failing(FakeRun):
+            def start_server(self, image: str, alias: str, *args: str,
+                             options: tuple = ()) -> str:
+                raise subprocess.CalledProcessError(125, ["docker", "run"])
+
+        failures, logs, _ = self.run_suite(Failing(), {"ws", "wss"})
+        failed = [line for line in logs if line.startswith("FAIL ")]
+        self.assertEqual(len(failed), 4)
+        self.assertEqual(failures, 4)
+        self.assertTrue(failed[0].startswith(
+            "FAIL python -> websockets (ws): python exited with -1: "
+            "the websockets server did not start"
+        ))
 
 
 if __name__ == "__main__":

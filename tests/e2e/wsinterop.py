@@ -23,13 +23,16 @@ HTTP/2):
 - `whitetext -> websockets`: the client of `whitetext-e2e client` against
   the Python server, which closes the connection with 1008 when a
   message of 1 KiB or more comes uncompressed. The Python server limits
-  its own window to 4 KiB without being asked (RFC 7692 §7.1.2.1).
+  its own window to 4 KiB without being asked (RFC 7692 §7.1.2.1); the
+  whitetext client offers no `client_max_window_bits` (its compressor has
+  no smaller window), so no scenario has it compress within one.
 
 `e2e.py run` calls `run()` after the groupware scenarios.
 """
 
 from __future__ import annotations
 
+import subprocess
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -144,9 +147,12 @@ class Servers:
             self.hosts[protocol] = None
             host = f"websockets-{protocol}"
             tls = ("tls",) if protocol == "wss" else ()
-            self.current.start_server(
-                IMAGE, host, "python", SCRIPT, "server", str(PORT), *tls,
-            )
+            try:
+                self.current.start_server(
+                    IMAGE, host, "python", SCRIPT, "server", str(PORT), *tls,
+                )
+            except subprocess.CalledProcessError as error:
+                raise RuntimeError(f"the websockets server did not start: {error}") from error
             probe = PROTOCOLS[protocol]
             wait(self.current, probe, f"{self.protocols[probe].scheme}://{host}:{PORT}/")
             self.hosts[protocol] = host

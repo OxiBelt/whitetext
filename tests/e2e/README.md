@@ -364,13 +364,14 @@ and `client_no_context_takeover`, and only the 1000-byte one must, since
 the whitetext compressor has a 32 KiB window and compresses only what fits
 the agreed window on its own; `window-takeover` offers the same window
 with context takeover, and neither may. It prints the greeting and the
-agreed extension. The whitetext server is the `whitetext-e2e` server of the
-protocol on `/.well-known/whitetext-e2e`. The Python server
+agreed extension. The whitetext server is the `whitetext-e2e` server of
+the protocol on `/.well-known/whitetext-e2e`. The Python server
 (`websockets-<protocol>` on port 8094) greets, echoes, limits its own
-window to 4 KiB unasked (RFC 7692 §7.1.2.1) and closes with 1008 when a
-message of 1 KiB or more comes uncompressed or the client offered no
-`permessage-deflate`; the whitetext client against it is the one of the
-WebSocket scenarios above. The client script runs as `python
+window to 4 KiB unasked (RFC 7692 §7.1.2.1; the whitetext client offers no
+`client_max_window_bits`, so its own window stays 32 KiB) and closes with
+1008 when a message of 1 KiB or more comes uncompressed or the client
+offered no `permessage-deflate`; the whitetext client against it is the
+one of the WebSocket scenarios above. The client script runs as `python
 /opt/whitetext-e2e/websockets_peer.py client <offer> <url>`, the server as
 `python /opt/whitetext-e2e/websockets_peer.py server <port> [tls]`.
 

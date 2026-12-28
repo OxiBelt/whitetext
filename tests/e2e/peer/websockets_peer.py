@@ -13,11 +13,14 @@ the window it agreed to, closes normally and prints the greeting and the
 agreed extension.
 
 The server speaks plain WebSockets, or TLS with the run's certificate
-(/pki). It greets each connection with `BODY` and echoes its messages
-until the client closes. It accepts permessage-deflate with the
-websockets defaults (a 4 KiB window of its own) and closes with 1008
-(Policy Violation) if a message of `COMPRESSED_FROM` bytes or more comes
-uncompressed, or if the client offered no permessage-deflate.
+(/pki), and refuses handshakes without the subprotocol (400). It greets
+each connection with `BODY` and echoes its messages until the client
+closes. It accepts permessage-deflate with the websockets defaults: a
+4 KiB window of its own, and 4 KiB for the client's only if the client
+offers `client_max_window_bits`, which the whitetext client does not. It
+closes with 1008 (Policy Violation) if a message of `COMPRESSED_FROM`
+bytes or more comes uncompressed, or if the client offered no
+permessage-deflate.
 
 Either exits with a message on standard error and status 1 on failure.
 """
@@ -144,9 +147,12 @@ def echo(socket: ServerConnection) -> None:
         socket.close(CloseCode.POLICY_VIOLATION, "permessage-deflate not offered")
         return
     socket.send(BODY)
+    # The flags of the messages in order: the library decodes frames ahead
+    # of the handler, so the last one may be of a later message.
+    flags = iter(extensions[0].compressed)
     try:
         for message in socket:
-            compressed = extensions[0].compressed[-1]
+            compressed = next(flags)
             if len(message) >= COMPRESSED_FROM and not compressed:
                 socket.close(
                     CloseCode.POLICY_VIOLATION,
