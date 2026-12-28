@@ -6,6 +6,8 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the targets `json_pointer`, `json_patch` and `json_merge_patch`
+  compare the modules with models of RFC 6901, RFC 6902 and RFC 7396.
 - `whitetext`: `json_patch::request` and `json_merge_patch::request` make
   `PATCH` requests, and `read` in both modules and `patch::read_json`, which
   takes either format, read them with checks of the media type, content

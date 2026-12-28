@@ -246,6 +246,7 @@ sources = [
 ]
 
 [targets.json_formats]
+harness = ["fuzz/src/json_formats.rs", "fuzz/src/seeds_data.rs"]
 topic = "fields"
 sources = [
   "crates/whitetext-core/src/json/**",
@@ -604,3 +605,18 @@ sources = ["crates/whitetext-core/src/cbor/**", "crates/whitetext-core/src/json/
 harness = ["fuzz/src/cbor.rs", "fuzz/src/seeds_data.rs"]
 topic = "data"
 sources = ["crates/whitetext-core/src/cbor/**"]
+
+[targets.json_pointer]
+harness = ["fuzz/src/json_patch.rs", "fuzz/src/seeds_data.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/json_pointer.rs", "crates/whitetext-core/src/json/**", "crates/whitetext-core/src/uri/percent.rs"]
+
+[targets.json_patch]
+harness = ["fuzz/src/json_patch.rs", "fuzz/src/seeds_data.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/json_patch/**", "crates/whitetext-core/src/json_pointer.rs", "crates/whitetext-core/src/json/**"]
+
+[targets.json_merge_patch]
+harness = ["fuzz/src/json_patch.rs", "fuzz/src/seeds_data.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/json_merge_patch.rs", "crates/whitetext-core/src/json/**"]

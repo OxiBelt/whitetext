@@ -49,6 +49,8 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "immutable",
   "incremental",
   "iri",
+  "json-merge-patch",
+  "json-patch",
   "link-template",
   "live-ranges",
   "memento",
@@ -688,6 +690,27 @@ bench = false
 [[bin]]
 name = "cbor_encoder"
 path = "fuzz_targets/cbor_encoder.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_pointer"
+path = "fuzz_targets/json_pointer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_patch"
+path = "fuzz_targets/json_patch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_merge_patch"
+path = "fuzz_targets/json_merge_patch.rs"
 test = false
 doc = false
 bench = false

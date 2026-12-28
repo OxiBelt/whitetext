@@ -10,9 +10,9 @@ the authentication schemes, signatures, digests and encrypted content coding
 of `whitetext-security` (every mechanism feature on, with its RustCrypto
 provider), the content codings and compression dictionaries of
 `whitetext-compression`, and the WebDAV synchronization, iCalendar, vCard,
-CalDAV, CardDAV, CalDAV scheduling and CBOR modules of `whitetext-core`. The
-high-level `whitetext` crate is not fuzzed yet; it adds I/O around these
-layers.
+CalDAV, CardDAV, CalDAV scheduling, CBOR and JSON patch modules of
+`whitetext-core`. The high-level `whitetext` crate is not fuzzed yet; it adds
+I/O around these layers.
 
 The project is not a member of the workspace (the root `Cargo.toml`
 excludes it). It has its own `Cargo.toml` and `Cargo.lock`, depends on the
@@ -104,6 +104,9 @@ returns without panicking.
 | `credential_protection` | transport-security | a mode, then configuration flags, up to four fields and a query, or a limit and a program of clock steps | `whitetext_core::credential_protection` (RFC 10095): exactly the watched fields are found, whole and in order, cookies and query parameters only of watched names; schemes stand at the start of authentication fields only; `RateLimit` lets no more through in any span than a burst and what the span earned |
 | `cbor` | data | CBOR data | `whitetext_core::cbor` (RFC 8949): `Decoder::skip` agrees with the pseudocode of Appendix C on well-formedness, the end of the item and missing data; what decodes encodes to an equal value within a size bound, and its tokens replayed through `Encoder` likewise; text that is not UTF-8 is refused, and only that; duplicate keys agree with a pairwise comparison (§5.6.1) and the content of tags 1 to 5 with a check of its own; deterministic encodings decode as such, sorted, to an equivalent value, and other data does not; diagnostic notation has no control characters; what converts to JSON converts back and forth unchanged |
 | `cbor_encoder` | data | a program of `Encoder` calls | What `Encoder::finish` returns is one well-formed item |
+| `json_pointer` | data | a pointer or URI fragment, then a JSON document after the last line feed | `whitetext_core::json_pointer` (RFC 6901): a pointer parses exactly when a model of its grammar does, with the same tokens; its tokens, parent and fragment give it back; it names what the model finds in the document |
+| `json_patch` | data | a JSON document, then a JSON Patch after a line feed | `whitetext_core::json_patch` (RFC 6902): a patch reads back as written; with low limits, neither passed nor reached too early by the estimates of a model, it gives the document that the model rebuilds operation by operation (with numbers compared written out in full), or stops at the operation that fails there; the result parses, and only an operation that would nest it too deeply is refused for that |
+| `json_merge_patch` | data | a JSON document, then a merge patch after a line feed | `whitetext_core::json_merge_patch` (RFC 7396): the result is that of the pseudocode of §2, nests no deeper than its parts, finds the members of its objects by name and does not change when the patch is applied again |
 | `compression_decode` | compression | a coding list, options, a limit and piece sizes, then content (`dcb` and `dcz` content without its header) | `whitetext_compression::Decoder` for `gzip`, `deflate`, `br`, `zstd`, `dcb`, `dcz` and lists of them: content decoded whole and in pieces of any size, into buffers of any size, gives the same data and result (with several codings, valid or not), never over the limit, which holds exactly; a call takes or gives something, or a bounded number of calls does not; a failed decoder keeps its error; content without a coding passes through |
 | `compression_encode` | compression | a coding, a level and piece sizes, then data to encode, once or repeated, and flushes | `whitetext_compression::Encoder`: after each flush a decoder has all the data so far; the finished content decodes whole and in pieces to the data within a limit of its exact length, and is incomplete without its last byte |
 | `compression_dictionary_encode` | compression | a coding, a level, a dictionary and piece sizes, then data to encode, once or repeated, parts of the dictionary, and flushes | `whitetext_compression::Encoder` for `dcb` and `dcz` (RFC 9842): what `compression_encode` checks; the content starts with the header of the dictionary, and a decoder with a dictionary that differs in one byte refuses it before any output |
