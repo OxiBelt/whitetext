@@ -168,10 +168,11 @@ fn plain(number: &Number) -> Option<String> {
         return Some("0".into());
     }
     let exponent: i64 = exponent.parse().ok()?;
-    let mut point = integer.len() as i64 + exponent;
+    // First, or an exponent close to the limits of `i64` would overflow.
     if !(-2000..2000).contains(&exponent) {
         return None;
     }
+    let mut point = integer.len() as i64 + exponent;
     while point < 0 {
         digits.insert(0, '0');
         point += 1;
