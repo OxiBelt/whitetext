@@ -20,18 +20,22 @@ The scenarios of HTTP semantics and caching (conditional requests, ranges,
 redirects, negotiation, HTTP/1.0 and the client cache) run after them;
 `semantics.py` defines their checks, and the cookie scenarios
 (`cookies.py`), those of content codings and compression dictionaries
-(`codings.py`), those of forms and `multipart` bodies (`forms.py`) and those
-of JSON and CBOR content (`data.py`) follow them. The authentication
-scenarios (`security.py`) run next, and the groupware scenarios
-(`groupware.py`: CalDAV, CardDAV, collection synchronization and scheduling
-against Radicale and a Python client) run last, in the jobs of one suite.
+(`codings.py`), those of forms and `multipart` bodies (`forms.py`), those
+of JSON and CBOR content (`data.py`) and those of JSON Patch and JSON Merge
+Patch (`patches.py`) follow them. The authentication
+scenarios (`security.py`) run next, then those of client certificates
+behind a reverse proxy and of Concealed authentication (`identity.py`, in
+the jobs of one suite), and the groupware scenarios (`groupware.py`: CalDAV,
+CardDAV, collection synchronization and scheduling against Radicale and a
+Python client) run last, in the jobs of the same suite.
 Scenarios of HTTP extensions (WebDAV and Early Hints) run the same way as
 the plain ones, for the HTTP protocols whitetext has; `extensions.py`
 defines their requests and checks. The proxy and tunnel scenarios
 (Forwarded, Proxy-Status, CDN-Loop, well-known URIs, UDP and TCP proxying,
 binary HTTP) are `proxy.py`'s. The scenarios of Internet-Drafts (resumable
 uploads, 419, `Unencoded-Digest`, `No-Vary-Search`) are `drafts.py`'s and
-run after the authentication ones.
+run after the authentication ones, and then those of transport security
+(HSTS, credentials in cleartext), `strict.py`'s.
 
 The WebSocket protocols have no server among the peers: the suite's server
 is a proxy to a `whitetext-e2e` server, so their curl scenario through the
@@ -71,9 +75,12 @@ import drafts
 import extensions
 import forms
 import groupware
+import identity
+import patches
 import proxy
 import security
 import semantics
+import strict
 
 ROOT = Path(__file__).resolve().parents[2]
 E2E_DIR = ROOT / "tests" / "e2e"
@@ -185,13 +192,14 @@ PROTOCOLS: dict[str, Protocol] = {
 # speak. The certificate of the run names the TLS ones.
 ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
-    "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}",
+    "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}", "strict-{}",
+    "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}",
 )
 
 
 def certificate_names() -> list[str]:
     """The names of the run's server certificate."""
-    return ["server"] + [
+    return ["server", *identity.NAMES] + [
         alias.format(name) for name, spec in PROTOCOLS.items()
         if spec.scheme in ("https", "wss") for alias in ALIASES
     ]
@@ -463,11 +471,13 @@ def build(arch_name: str) -> None:
 
 def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
-    its server, the reference client and, for `groupware.SUITE`, the
-    groupware image."""
+    its server, the reference client and the images of the groupware and
+    client identity scenarios for the suites that run them."""
     images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE)]
     if suite == groupware.SUITE:
         images.append((groupware.IMAGE, groupware.DOCKERFILE))
+    if suite == identity.SUITE:
+        images.append((identity.IMAGE, identity.DOCKERFILE))
     return images
 
 
@@ -1039,11 +1049,23 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
+            failures += patches.run(
+                current, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
             failures += security.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), log,
             )
+            failures += identity.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
             failures += drafts.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += strict.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
