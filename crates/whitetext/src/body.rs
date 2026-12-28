@@ -42,6 +42,11 @@ pub struct Body {
     #[cfg(feature = "tls")]
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
     tls: Option<Arc<crate::tls::TlsInfo>>,
+    /// On a request body the server made: the keying material for the
+    /// `Concealed` credentials of the request (RFC 9729).
+    #[cfg(feature = "concealed")]
+    #[cfg_attr(not(feature = "h1"), allow(dead_code))]
+    concealed: Option<Arc<whitetext_security::concealed::Export>>,
 }
 
 /// Takes over a server connection after the 101 response that a
@@ -93,6 +98,8 @@ impl Body {
             upgrade: None,
             #[cfg(feature = "tls")]
             tls: None,
+            #[cfg(feature = "concealed")]
+            concealed: None,
         }
     }
 
@@ -154,6 +161,8 @@ impl Body {
             upgrade: None,
             #[cfg(feature = "tls")]
             tls: None,
+            #[cfg(feature = "concealed")]
+            concealed: None,
         };
         (sender, body)
     }
@@ -166,6 +175,8 @@ impl Body {
             informational: coded.source().informational.clone(),
             #[cfg(feature = "tls")]
             tls: coded.source().tls.clone(),
+            #[cfg(feature = "concealed")]
+            concealed: coded.source().concealed.clone(),
             inner: Inner::Coded(Box::new(coded)),
             length: None,
             trailers: None,
@@ -212,6 +223,8 @@ impl Body {
         self.informational.clone_from(&from.informational);
         #[cfg(feature = "tls")]
         self.tls.clone_from(&from.tls);
+        #[cfg(feature = "concealed")]
+        self.concealed.clone_from(&from.concealed);
     }
 
     /// Notes the TLS connection that this message came on.
@@ -227,6 +240,19 @@ impl Body {
         self.tls.as_deref()
     }
 
+    /// Notes the keying material for the credentials of this request.
+    #[cfg(all(feature = "h1", feature = "concealed"))]
+    pub(crate) fn set_concealed(&mut self, export: Arc<whitetext_security::concealed::Export>) {
+        self.concealed = Some(export);
+    }
+
+    /// The keying material for the `Concealed` credentials of this request,
+    /// on a body that the server made.
+    #[cfg(all(feature = "h1", feature = "concealed"))]
+    pub(crate) fn concealed(&self) -> Option<&Arc<whitetext_security::concealed::Export>> {
+        self.concealed.as_ref()
+    }
+
     /// A copy of a body held in memory, for retrying a request. The data
     /// is shared, not copied.
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
@@ -240,6 +266,8 @@ impl Body {
                 upgrade: None,
                 #[cfg(feature = "tls")]
                 tls: None,
+                #[cfg(feature = "concealed")]
+                concealed: None,
             }),
             _ => None,
         }
@@ -279,6 +307,8 @@ impl Body {
             upgrade: None,
             #[cfg(feature = "tls")]
             tls: None,
+            #[cfg(feature = "concealed")]
+            concealed: None,
         }
     }
 

@@ -78,7 +78,7 @@ pub(super) async fn serve_http1<'a, T, S>(
     io: T,
     service: &'a S,
     config: &'a Config,
-    security: Security,
+    security: Security<T>,
     (prefix, head_deadline): (Vec<u8>, Option<Instant>),
 ) -> Result<Option<Upgraded<T>>, Error>
 where
@@ -165,7 +165,7 @@ struct Driver<'a, T> {
     io: T,
     conn: ServerConnection,
     config: &'a Config,
-    security: Security,
+    security: Security<T>,
     read_buf: Vec<u8>,
     handler: Option<Handler<'a>>,
     /// Feeds the body of the request being handled.
@@ -328,7 +328,7 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
             self.upgrade_request = Some(head.clone());
         }
         let (sender, mut body) = Body::channel_with_length(BODY_CHANNEL, length);
-        self.security.mark(&mut body);
+        self.security.mark(&self.io, &head, &mut body);
         self.request_body = Some(sender);
         self.informational = Some(super::informational::channel(&mut body));
         self.handler = Some(Box::pin(service.call(Request::new(head, body))));

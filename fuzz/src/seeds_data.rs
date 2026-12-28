@@ -1,6 +1,6 @@
-//! Seeds of the CBOR targets (`cbor`, `cbor_encoder`) and of those for
-//! changes to JSON documents (`json_pointer`, `json_patch`,
-//! `json_merge_patch`).
+//! Seeds of the CBOR targets (`cbor`, `cbor_encoder`), of those for JSON
+//! and its formats (`json_formats`) and of those for changes to JSON
+//! documents (`json_pointer`, `json_patch`, `json_merge_patch`).
 
 pub(crate) fn cbor() -> Vec<Vec<u8>> {
     let mut seeds: Vec<Vec<u8>> = [
@@ -80,6 +80,22 @@ pub(crate) fn cbor_encoder() -> Vec<Vec<u8>> {
         vec![10, 0],
         vec![15, 4, 17],
     ]
+}
+
+pub(crate) fn json_formats() -> Vec<Vec<u8>> {
+    [
+        &br#"{"type":"https://example.com/probs/out-of-credit","status":403,"title":"x","balance":30,"accounts":["/a","/b"]}"#[..],
+        br#"[1, -0.5e3, true, null, "\u00e9\ud83d\ude00", {"a": {}}]"#,
+        br#"{"linkset":[{"anchor":"https://example.net/bar","next":[{"href":"https://example.com/foo","type":"text/html","hreflang":["en","de"],"title*":[{"value":"n\u00e4chstes","language":"de"}],"foo":["a","b"]}]}]}"#,
+        br#"{"linkset":[{"anchor":"https://www.example.com/.well-known/api-catalog","item":[{"href":"https://developer.example.com/apis/foo_api"}],"api-catalog":"https://www.example.net/.well-known/api-catalog"}]}"#,
+        b"<https://example.org/a>\n; rel=\"author\"\n; anchor=\"https://example.org/r\",\n<https://example.org/b>; rel=memento",
+        br#"{"linkset":[{"next":[{"href":"/a","type":"a","type*":[{"value":"b"},{"value":"c"}],"media*":[{"value":"m"},{"value":"n","language":"en"}]}]}]}"#,
+        br#"{"linkset":[{"next":[{"href":"/a","title":"a","TITLE":"b","Media*":[{"value":"m"},{"value":"n"}]}]}]}"#,
+        br#"{"a":"\ud800","b":"\udc00\ud83d\ude00","\ud801":1,"\udc01":2,"a":"\uffff"}"#,
+    ]
+    .iter()
+    .map(|s| s.to_vec())
+    .collect()
 }
 
 /// The document of RFC 6901 §5, with an array in an array.

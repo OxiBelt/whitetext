@@ -199,6 +199,12 @@ proxy-status = ["sf", "whitetext-core/proxy-status"]
 # `server::DetectCdnLoop`, which answers loops with `Proxy-Status`, so it
 # enables `proxy-status`.
 cdn-loop = ["proxy-status", "whitetext-core/cdn-loop"]
+# The client certificate that a reverse proxy passes on in `Client-Cert`
+# (RFC 9440): `whitetext::client_cert`, and with `h1`
+# `server::AcceptClientCert` for the server behind the proxy and
+# `server::ForwardClientCert` for the proxy, which needs `tls` to have a
+# certificate to pass on; enables `sf`.
+client-cert = ["sf", "whitetext-core/client-cert"]
 # Well-known URIs (RFC 8615): `whitetext::well_known`.
 well-known = ["whitetext-core/well-known"]
 # The Capsule Protocol and HTTP Datagrams (RFC 9297): `whitetext::capsule`,
@@ -255,6 +261,14 @@ cookie = ["whitetext-core/cookie"]
 # configuration must then enable.
 tls = ["dep:browntls", "whitetext-core/tls", "whitetext-h2?/tls"]
 tls12 = ["tls", "browntls/tls12"]
+# HTTP Strict Transport Security (RFC 6797): `whitetext::hsts`, and with
+# `h1` `client::Hsts` for `client::Builder::hsts`, the hosts that the client
+# reaches over TLS only, and `server::StrictTransport`; enables `tls`.
+hsts = ["tls", "whitetext-core/hsts"]
+# Credentials that a server received over an insecure channel (RFC 10095):
+# `whitetext::credential_protection`, and with `h1`
+# `server::ProtectCredentials`; enables `cookie`.
+credential-protection = ["cookie", "whitetext-core/credential-protection"]
 
 # The content codings (RFC 9110 §8.4.1): `whitetext::compression`
 # (`whitetext-compression`), which decodes and encodes bodies, and with
@@ -300,6 +314,10 @@ rustcrypto = ["whitetext-security?/rustcrypto"]
 # `zeroize` for the passwords and secrets they hold.
 basic = ["security", "auth", "dep:zeroize", "whitetext-security/basic"]
 bearer = ["security", "auth", "whitetext-security/bearer"]
+# The `Concealed` scheme (RFC 9729), which signs keying material of the TLS
+# connection. With `h1`, `client::Builder::concealed`,
+# `server::AcceptConcealed` and `server::ForwardConcealed`; enables `tls`.
+concealed = ["security", "auth", "sf", "tls", "whitetext-security/concealed"]
 digest-auth = ["security", "auth", "dep:zeroize", "whitetext-security/digest-auth"]
 digest-fields = ["security", "whitetext-security/digest-fields"]
 # `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05) in

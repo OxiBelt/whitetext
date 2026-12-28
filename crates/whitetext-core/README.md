@@ -21,20 +21,24 @@ Structured Field Values (RFC 9651), `ext-value`, extended parameter values (RFC
 `alt-svc`, the `Alt-Svc` field and a cache of alternative services (RFC 7838);
 `forwarded`, the `Forwarded` field of proxies (RFC 7239);
 `proxy-status`, the `Proxy-Status` field (RFC 9209, RFC 9532); `cdn-loop`, the
-`CDN-Loop` field (RFC 8586); `well-known`, well-known URIs (RFC 8615);
-`capsule`, the Capsule Protocol and HTTP Datagrams (RFC 9297); `connect-udp`,
-proxying UDP in HTTP (RFC 9298); `connect-ip`, proxying IP in HTTP (RFC 9484);
-`connect-tcp`, template-driven TCP proxying (draft-ietf-httpbis-connect-tcp-18);
-`bhttp`, binary HTTP messages (RFC 9292); `resumable-upload`, resumable uploads
-(draft-ietf-httpbis-resumable-upload-16); `no-vary-search`, the `No-Vary-Search`
-field (draft-ietf-httpbis-no-vary-search-11); `pre-denied`, the 419 (Purpose
-Declined) status code and the `Sec-Purpose` field
-(draft-ietf-httpbis-pre-denied-01); `cookie`, HTTP cookies and a cookie store
-(RFC 6265bis, which obsoletes RFC 6265, RFC 2965 and RFC 2109); `tls`, the ALPN
-identifiers of HTTP and the server identity of `https` URIs (RFC 9110 §4.3.4);
-`mime`, MIME entities and their content transfer encodings (RFC 2045);
-`multipart`, `multipart` bodies (RFC 2046); `form-data`, forms in
-`multipart/form-data` (RFC 7578).
+`CDN-Loop` field (RFC 8586); `client-cert`, the `Client-Cert` and
+`Client-Cert-Chain` fields of reverse proxies (RFC 9440); `well-known`,
+well-known URIs (RFC 8615); `capsule`, the Capsule Protocol and HTTP Datagrams
+(RFC 9297); `connect-udp`, proxying UDP in HTTP (RFC 9298); `connect-ip`,
+proxying IP in HTTP (RFC 9484); `connect-tcp`, template-driven TCP proxying
+(draft-ietf-httpbis-connect-tcp-18); `bhttp`, binary HTTP messages (RFC 9292);
+`resumable-upload`, resumable uploads (draft-ietf-httpbis-resumable-upload-16);
+`no-vary-search`, the `No-Vary-Search` field
+(draft-ietf-httpbis-no-vary-search-11); `pre-denied`, the 419 (Purpose Declined)
+status code and the `Sec-Purpose` field (draft-ietf-httpbis-pre-denied-01);
+`cookie`, HTTP cookies and a cookie store (RFC 6265bis, which obsoletes RFC
+6265, RFC 2965 and RFC 2109); `hsts`, HTTP Strict Transport Security and the
+Known HSTS Hosts of a user agent (RFC 6797); `credential-protection`,
+credentials that a server received over an insecure channel (RFC 10095);
+`tls`, the ALPN identifiers of HTTP and the server identity of `https` URIs (RFC
+9110 §4.3.4); `mime`, MIME entities and their
+content transfer encodings (RFC 2045); `multipart`, `multipart` bodies (RFC
+2046); `form-data`, forms in `multipart/form-data` (RFC 7578).
 Extensions of the `cache` module (RFC 9111) come by feature as well:
 `immutable` (RFC 8246), `stale-content` (RFC 5861), `targeted-cache-control`
 (RFC 9213), `cache-groups` (RFC 9875), and so does the `Cache-Status` field,

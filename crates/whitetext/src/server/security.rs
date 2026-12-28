@@ -1,25 +1,34 @@
 //! What the server knows of the security of a connection's transport.
 
+use std::marker::PhantomData;
+
 use whitetext_core::RequestHead;
 
 use crate::body::Body;
 
-/// The TLS connection under an HTTP connection, or none.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Security {
+/// Exports the keying material of the TLS connection under a transport for
+/// a context of the `Concealed` scheme (RFC 9729 §3).
+#[cfg(feature = "concealed")]
+type Exporter<T> = fn(&T, &[u8]) -> Option<whitetext_security::concealed::Export>;
+
+/// The TLS connection under an HTTP connection over the transport `T`, or
+/// none.
+pub(crate) struct Security<T> {
     #[cfg(feature = "tls")]
     tls: Option<std::sync::Arc<crate::tls::TlsInfo>>,
+    #[cfg(feature = "concealed")]
+    exporter: Option<Exporter<T>>,
+    transport: PhantomData<fn(&T)>,
 }
 
-impl Security {
+impl<T> Security<T> {
     pub(crate) fn cleartext() -> Self {
-        Self::default()
-    }
-
-    #[cfg(feature = "tls")]
-    pub(crate) fn tls(info: crate::tls::TlsInfo) -> Self {
         Self {
-            tls: Some(std::sync::Arc::new(info)),
+            #[cfg(feature = "tls")]
+            tls: None,
+            #[cfg(feature = "concealed")]
+            exporter: None,
+            transport: PhantomData,
         }
     }
 
@@ -43,13 +52,45 @@ impl Security {
         let _ = head;
     }
 
-    /// Lets the service of a request ask about the connection.
-    pub(crate) fn mark(&self, body: &mut Body) {
+    /// Lets the service of the request with `head` and `body`, which came
+    /// on `transport`, ask about the connection.
+    pub(crate) fn mark(&self, transport: &T, head: &RequestHead, body: &mut Body) {
         #[cfg(feature = "tls")]
         if let Some(tls) = &self.tls {
             body.set_tls(std::sync::Arc::clone(tls));
         }
+        #[cfg(feature = "concealed")]
+        if let Some(exporter) = self.exporter
+            && let Some(export) =
+                super::concealed::export(head, |context| exporter(transport, context))
+        {
+            body.set_concealed(export);
+        }
+        #[cfg(not(feature = "concealed"))]
+        let _ = (transport, head);
         #[cfg(not(feature = "tls"))]
         let _ = body;
+    }
+}
+
+#[cfg(feature = "tls")]
+impl<T> Security<browntls::tokio::server::TlsStream<T>> {
+    pub(crate) fn tls(info: crate::tls::TlsInfo) -> Self {
+        Self {
+            tls: Some(std::sync::Arc::new(info)),
+            #[cfg(feature = "concealed")]
+            exporter: Some(|stream, context| {
+                use whitetext_security::concealed::{EXPORT_LEN, EXPORTER_LABEL, Export};
+                let label = EXPORTER_LABEL.as_bytes();
+                // Fails for TLS 1.2 without the extended master secret, on
+                // which the scheme must not be used (§7).
+                let connection = stream.get_ref().1;
+                connection
+                    .export_keying_material([0; EXPORT_LEN], label, Some(context))
+                    .ok()
+                    .map(Export::new)
+            }),
+            transport: PhantomData,
+        }
     }
 }
