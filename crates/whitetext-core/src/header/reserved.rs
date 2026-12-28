@@ -34,7 +34,11 @@ pub fn remove_reserved(headers: &mut HeaderMap, names: &[HeaderName]) -> bool {
     headers.retain(|name, _| !is_reserved(name.as_str().as_bytes(), names));
     let removed = headers.len() != before;
 
-    let nominated = |option: &[u8]| is_reserved(trim(option), names);
+    let nominated = |option: &[u8]| {
+        option
+            .split(|&b| !field::is_tchar(b))
+            .any(|token| is_reserved(token, names))
+    };
     if !options(headers).any(nominated) {
         return removed;
     }
@@ -50,21 +54,14 @@ pub fn remove_reserved(headers: &mut HeaderMap, names: &[HeaderName]) -> bool {
 
 /// The options of `Connection`, which are tokens: a recipient may split the
 /// value at every comma, also at those in what looks like a quoted string.
+/// Some split at more than that, such as Apache httpd 2.4 at `;` and
+/// spaces, so an option can have several names for them.
 fn options(headers: &HeaderMap) -> impl Iterator<Item = &[u8]> {
     headers
         .get_all(HeaderName::CONNECTION)
         .flat_map(|value| value.as_bytes().split(|&b| b == b','))
         .map(field::trim_ows)
         .filter(|option| !option.is_empty())
-}
-
-/// `option` without what cannot be in a token at its ends, where a
-/// recipient may drop more than spaces and tabs, such as a form feed.
-fn trim(option: &[u8]) -> &[u8] {
-    let is_token = |&b: &u8| field::is_tchar(b);
-    let start = option.iter().position(is_token).unwrap_or(option.len());
-    let end = option.iter().rposition(is_token).map_or(start, |i| i + 1);
-    &option[start..end]
 }
 
 /// Whether `name` is one of `names` when `_` counts as `-`.
