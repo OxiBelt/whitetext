@@ -1,0 +1,8 @@
+# The Python package of the WebSocket interoperability peer image
+# (websockets.Dockerfile): websockets, a WebSocket library with
+# permessage-deflate (RFC 7692) on zlib. Update websockets-requirements.txt
+# from this file with pip-tools on Linux with the Python of the image:
+#
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras \
+#     --output-file websockets-requirements.txt websockets-requirements.in
+websockets==17.4

@@ -7,22 +7,26 @@
 //! client closes. Other requests get the answer of the HTTP server.
 //!
 //! The server chooses [`SUBPROTOCOL`] when the client offers it, and no
-//! subprotocol otherwise, and declines every extension, such as
-//! `permessage-deflate` (RFC 7692 §5), by naming none.
+//! subprotocol otherwise. Off [`GREETING_PATH`] it accepts
+//! `permessage-deflate` (RFC 7692) with the default settings when the
+//! client offers it acceptably, and compresses its messages; on
+//! [`GREETING_PATH`] it declines every extension by naming none (§5),
+//! since its client, curl, cannot decompress.
 //!
 //! The client parses its `ws://` or `wss://` URL as a WebSocket URI (RFC
 //! 6455 §3; the harness gives it a well-known URI, RFC 8307), offers
-//! [`UNKNOWN_SUBPROTOCOL`] and then [`SUBPROTOCOL`], and fails unless the
-//! server chose the latter. It sends [`MESSAGE`], expects the greeting and
-//! then the echo, closes normally, waits for the server's close frame and
-//! prints the greeting. It sends first because Apache httpd's RFC 8441
-//! proxy (`H2WebSockets`, 2.4.72) may hold the server's first message until
-//! the client sends one.
+//! [`UNKNOWN_SUBPROTOCOL`] and then [`SUBPROTOCOL`], and
+//! `permessage-deflate`, and fails unless the server chose the latter
+//! subprotocol and accepted the extension. It sends [`MESSAGE`] and
+//! [`long_message`], expects the greeting and then the echoes, closes
+//! normally, waits for the server's close frame and prints the greeting.
+//! It sends first because Apache httpd's RFC 8441 proxy (`H2WebSockets`,
+//! 2.4.72) may hold the server's first message until the client sends one.
 
 use std::process::ExitCode;
 
 use whitetext::client::Client;
-use whitetext::websocket::{Accept, CloseCode, Event, Message, Options, WebSocket};
+use whitetext::websocket::{Accept, CloseCode, DeflateConfig, Event, Message, Options, WebSocket};
 use whitetext::ws::uri::WebSocketUri;
 use whitetext::{Body, Request, Response, ResponseHead, StatusCode};
 
@@ -31,6 +35,15 @@ use crate::{BODY, CLIENT_TIMEOUT, transport};
 /// The message the client sends, unlike the greeting so that the echo
 /// shows which way each went.
 const MESSAGE: &str = "whitetext-e2e client\n";
+
+/// A message long enough to be compressed, in more than one block and
+/// past the 32 KiB window: numbered lines, about 45 KiB.
+fn long_message() -> String {
+    (0..2000).fold(String::new(), |mut text, line| {
+        text.push_str(&format!("whitetext-e2e line {line}\n"));
+        text
+    })
+}
 
 /// The path on which the server closes right after its greeting.
 pub(crate) const GREETING_PATH: &str = "/greeting";
@@ -73,7 +86,9 @@ pub(crate) async fn client(protocol: &str, url: &str) -> ExitCode {
 async fn exchange(client: &Client, url: &str) -> Result<(String, String), String> {
     let uri = WebSocketUri::parse(url.as_bytes())
         .map_err(|error| format!("invalid WebSocket URL `{url}`: {error}"))?;
-    let options = Options::default().protocols([UNKNOWN_SUBPROTOCOL, SUBPROTOCOL]);
+    let options = Options::default()
+        .protocols([UNKNOWN_SUBPROTOCOL, SUBPROTOCOL])
+        .deflate(DeflateConfig::default());
     let (mut socket, response) = client
         .websocket_with(uri.request_head(), options)
         .await
@@ -85,14 +100,27 @@ async fn exchange(client: &Client, url: &str) -> Result<(String, String), String
             socket.protocol()
         ));
     }
-    socket
-        .send_text(MESSAGE)
-        .await
-        .map_err(|error| format!("send: {error}"))?;
+    if socket.deflate().is_none() {
+        return Err("permessage-deflate declined".to_owned());
+    }
+    let long = long_message();
+    for message in [MESSAGE, &long] {
+        socket
+            .send_text(message)
+            .await
+            .map_err(|error| format!("send: {error}"))?;
+    }
     let greeting = text(&mut socket).await?;
-    let echo = text(&mut socket).await?;
-    if echo != MESSAGE {
-        return Err(format!("echo {echo:?}, expected {MESSAGE:?}"));
+    for message in [MESSAGE, &long] {
+        let echo = text(&mut socket).await?;
+        if echo != message {
+            return Err(format!(
+                "echo of {} bytes, expected {} bytes: {:?}",
+                echo.len(),
+                message.len(),
+                echo.get(..64).unwrap_or(&echo),
+            ));
+        }
     }
     socket
         .close(Some((CloseCode::NORMAL, "")))
@@ -146,18 +174,22 @@ pub(crate) async fn answer(request: Request<Body>) -> Response<Body> {
         path.as_deref().unwrap_or(""),
         request.head.version,
     );
+    let greeting_only = path.as_deref() == Some(GREETING_PATH);
     let offered = request
         .head
         .headers
         .get("sec-websocket-extensions")
         .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
     if let Some(offered) = offered {
-        eprintln!("declining WebSocket extensions: {offered}");
+        eprintln!("WebSocket extensions offered: {offered}");
     }
-    let accept = match Accept::read(request) {
+    let mut accept = match Accept::read(request) {
         Ok(accept) => accept,
         Err(refusal) => return refusal,
     };
+    if !greeting_only {
+        accept = accept.deflate(DeflateConfig::default());
+    }
     let protocol = accept.protocols().any(|p| p == SUBPROTOCOL);
     let (response, upgrade) = match accept.accept(protocol.then_some(SUBPROTOCOL)) {
         Ok(accepted) => accepted,
@@ -167,10 +199,13 @@ pub(crate) async fn answer(request: Request<Body>) -> Response<Body> {
             return Response::new(head, Body::empty());
         }
     };
-    let greeting_only = path.as_deref() == Some(GREETING_PATH);
     tokio::spawn(async move {
         match upgrade.await {
             Ok(socket) => {
+                match socket.deflate() {
+                    Some(params) => eprintln!("compressing: {}", params.to_extension()),
+                    None => eprintln!("not compressing"),
+                }
                 if let Err(error) = serve(socket, greeting_only).await {
                     eprintln!("WebSocket failed: {error}");
                 }

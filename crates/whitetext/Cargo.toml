@@ -44,6 +44,10 @@ origin-frame = ["h2", "whitetext-h2/origin-frame"]
 # `extended-connect` (RFC 8441). Clients draw keys and masks from
 # `getrandom`.
 ws = ["dep:whitetext-ws", "dep:getrandom"]
+# The WebSocket compression extension `permessage-deflate` (RFC 7692):
+# `whitetext::ws::deflate`, and `Options::deflate` and `Accept::deflate`
+# in `whitetext::websocket`, with DEFLATE from `titanium-press`.
+permessage-deflate = ["ws", "whitetext-ws/permessage-deflate"]
 
 # Optional HTTP semantics: the sans-I/O module of `whitetext-core` with the
 # same name, plus what the client and server do with it.

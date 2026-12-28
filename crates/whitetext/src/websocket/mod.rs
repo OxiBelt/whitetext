@@ -31,6 +31,14 @@
 //! within that time is disconnected. There is no idle timeout: send pings
 //! to keep a connection alive or to notice a silent peer.
 //!
+//! With the `permessage-deflate` feature, messages can be compressed
+//! (RFC 7692): a client offers it with `Options::deflate`, a server
+//! accepts it with `Accept::deflate`, and `WebSocket::deflate` tells
+//! whether the handshake agreed to it. Neither end does by default, since
+//! the compressor that keeps its window between messages takes about
+//! 640 KiB per connection at the default level (`DeflateConfig::level`),
+//! and receiving keeps another 64 KiB or so of windows.
+//!
 //! ```no_run
 //! use whitetext::server::Server;
 //! use whitetext::websocket::{Accept, Event};
@@ -88,6 +96,8 @@ pub(crate) use crate::tunnel::{Io, Transport};
 pub use accept::{Accept, Upgrade};
 pub(crate) use random::{client_connection, key_nonce};
 pub use whitetext_ws::conn::{Config, Event, Message};
+#[cfg(feature = "permessage-deflate")]
+pub use whitetext_ws::deflate::{Config as DeflateConfig, Params as DeflateParams};
 pub use whitetext_ws::frame::CloseCode;
 
 /// How long a closing connection waits for the peer: for its close frame
@@ -109,9 +119,21 @@ pub struct Options {
     pub protocols: Vec<String>,
     /// The limits of the connection.
     pub config: Config,
+    /// Whether to offer `permessage-deflate` (RFC 7692), and how to
+    /// compress if the server accepts it. Default `None`.
+    #[cfg(feature = "permessage-deflate")]
+    pub deflate: Option<DeflateConfig>,
 }
 
 impl Options {
+    /// Offers `permessage-deflate` (RFC 7692) with `config`, to compress
+    /// messages if the server accepts it.
+    #[cfg(feature = "permessage-deflate")]
+    pub fn deflate(mut self, config: DeflateConfig) -> Self {
+        self.deflate = Some(config);
+        self
+    }
+
     /// Offers `protocols`, in order of preference.
     pub fn protocols<'a>(mut self, protocols: impl IntoIterator<Item = &'a str>) -> Self {
         self.protocols = protocols.into_iter().map(String::from).collect();
@@ -138,6 +160,8 @@ pub struct WebSocket {
     sender: Sender,
     receiver: Receiver,
     protocol: Option<String>,
+    #[cfg(feature = "permessage-deflate")]
+    deflate: Option<DeflateParams>,
 }
 
 impl WebSocket {
@@ -167,12 +191,28 @@ impl WebSocket {
             },
             receiver: Receiver { events: events_rx },
             protocol,
+            #[cfg(feature = "permessage-deflate")]
+            deflate: None,
         }
+    }
+
+    /// Notes the parameters of `permessage-deflate` that `conn` runs with.
+    #[cfg(feature = "permessage-deflate")]
+    pub(crate) fn with_deflate(mut self, params: Option<DeflateParams>) -> Self {
+        self.deflate = params;
+        self
     }
 
     /// The subprotocol agreed in the handshake, if any.
     pub fn protocol(&self) -> Option<&str> {
         self.protocol.as_deref()
+    }
+
+    /// The parameters of `permessage-deflate` (RFC 7692) if the handshake
+    /// agreed to it: messages are then compressed.
+    #[cfg(feature = "permessage-deflate")]
+    pub fn deflate(&self) -> Option<&DeflateParams> {
+        self.deflate.as_ref()
     }
 
     /// The next event, or `None` once the connection is closed: after

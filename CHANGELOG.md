@@ -20,6 +20,21 @@ published crate of the workspace (docs/Maintenance.md#releases).
   and a smallest message to compress (`deflate::Config`), the message
   limit on decompressed sizes, and a new stream on the same window after
   a final block. The new `ws_deflate` fuzz target runs it.
+- `whitetext` (`permessage-deflate`, which enables `ws`): WebSocket
+  compression (RFC 7692) in `whitetext::websocket`. A client offers it
+  with `Options::deflate`, a server accepts it with `Accept::deflate`,
+  each with a `DeflateConfig`, and `WebSocket::deflate` reports the
+  agreed `DeflateParams`; over HTTP/1.1, `ws` and `wss`, and HTTP/2
+  extended `CONNECT`. Off unless asked for. `Accept::extensions` lists
+  the extensions a client offered.
+- Docker end-to-end tests: the WebSocket client and server of
+  `whitetext-e2e` agree on `permessage-deflate` (RFC 7692) through the
+  nginx and httpd proxies, over every WebSocket protocol, and send a
+  message of about 45 KiB too; the server still declines it to curl. New
+  WebSocket compression scenarios (`tests/e2e/wsinterop.py`, in the jobs
+  of the nginx suite) run them against the websockets library (zlib)
+  over `ws` and `wss`, with offers of a smaller server window with and
+  without context takeover.
 - Docker end-to-end tests: JSON Patch and JSON Merge Patch scenarios
   (`tests/e2e/patches.py`) over HTTP/1.1, h2c, HTTPS and h2. curl and
   `whitetext-e2e patch-client` change the document of `whitetext-e2e
