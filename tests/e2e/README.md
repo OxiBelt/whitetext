@@ -132,6 +132,22 @@ Dependabot.
   refuse: another media type (415 with `Accept`), a content coding (415
   with `Accept-Encoding: identity`), malformed content (400) and content
   over the limit (413).
+- **JSON Patch and JSON Merge Patch** (`patches.py`, RFC 6902 and RFC
+  7396): for the HTTP protocols whitetext has. The whitetext patch server
+  (`patch-server`, reachable as `patch-<protocol>` on port 8096) has one
+  JSON document with an `ETag`, on `/document` for both formats and on
+  `/document/json-patch` and `/document/merge-patch` for one of them.
+  curl changes it with a patch of each format, on every path that takes the
+  format, and checks the returned and the stored document; then it asks for
+  `Accept-Patch` with `OPTIONS` and sends the requests that must be refused
+  and leave the document as it was: another media type (415 with
+  `Accept-Patch`), a content coding (415), malformed patches (400), a
+  failed `test` and a missing target (409), an `If-Match` for another state
+  (412), content over the limit (413), and removing the whole document and
+  copies that double it (422). `whitetext-e2e patch-client` makes the same
+  changes with the library's client. nginx and httpd do not apply patches
+  to JSON, so no server other than whitetext's takes part; the library's
+  tests run the JSON Patch test suite of other implementations.
 - **WebSocket**: neither nginx nor httpd is a WebSocket server, so the
   suite's server is a proxy on port 8082 (8444 over TLS) to the
   `whitetext-e2e` server of `ws`, reachable as `whitetext-ws`: nginx and

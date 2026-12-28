@@ -20,8 +20,9 @@ The scenarios of HTTP semantics and caching (conditional requests, ranges,
 redirects, negotiation, HTTP/1.0 and the client cache) run after them;
 `semantics.py` defines their checks, and the cookie scenarios
 (`cookies.py`), those of content codings and compression dictionaries
-(`codings.py`), those of forms and `multipart` bodies (`forms.py`) and those
-of JSON and CBOR content (`data.py`) follow them. The authentication
+(`codings.py`), those of forms and `multipart` bodies (`forms.py`), those
+of JSON and CBOR content (`data.py`) and those of JSON Patch and JSON Merge
+Patch (`patches.py`) follow them. The authentication
 scenarios (`security.py`) run next, then those of client certificates
 behind a reverse proxy and of Concealed authentication (`identity.py`, in
 the jobs of one suite), and the groupware scenarios (`groupware.py`: CalDAV,
@@ -75,6 +76,7 @@ import extensions
 import forms
 import groupware
 import identity
+import patches
 import proxy
 import security
 import semantics
@@ -191,7 +193,7 @@ PROTOCOLS: dict[str, Protocol] = {
 ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
     "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}", "strict-{}",
-    "identity-{}", "frontend-{}", "frontend-nginx-{}",
+    "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}",
 )
 
 
@@ -1045,6 +1047,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
             )
             failures += data.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += patches.run(
+                current, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
             failures += security.run(

@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: JSON Patch and JSON Merge Patch scenarios
+  (`tests/e2e/patches.py`) over HTTP/1.1, h2c, HTTPS and h2. curl and
+  `whitetext-e2e patch-client` change the document of `whitetext-e2e
+  patch-server` with both formats and send patches that it must refuse.
 - Fuzzing: the targets `json_pointer`, `json_patch` and `json_merge_patch`
   compare the modules with models of RFC 6901, RFC 6902 and RFC 7396.
 - `whitetext`: `json_patch::request` and `json_merge_patch::request` make
