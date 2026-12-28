@@ -346,6 +346,10 @@ impl VerifyingKey for MacKey {
             Err(CryptoError::BadSignature)
         }
     }
+
+    fn to_bytes(&self, _: PublicKeyFormat) -> Result<Vec<u8>, CryptoError> {
+        Err(CryptoError::Unsupported)
+    }
 }
 
 /// A copy of `challenge`, as a server with a store rebuilds it.

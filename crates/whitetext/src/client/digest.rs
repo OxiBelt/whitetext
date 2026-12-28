@@ -521,6 +521,10 @@ fn strength(algorithm: Algorithm) -> u8 {
 }
 
 impl Authenticator for DigestAuthenticator {
+    fn allows_insecure_http(&self) -> bool {
+        self.allow_insecure_http
+    }
+
     /// Answers one challenge, without the checks of the session that the
     /// client uses (`Authenticator::session`).
     fn respond(&self, unauthorized: &Unauthorized<'_>) -> Option<Credentials> {

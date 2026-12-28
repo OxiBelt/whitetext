@@ -69,6 +69,7 @@ impl Client {
         protocol: &str,
     ) -> Result<(Transport, ResponseHead), Error> {
         let token = Protocol::from_bytes(protocol.as_bytes()).map_err(|_| ErrorKind::InvalidUri)?;
+        self.protect(&mut head)?;
         head.headers.remove(HeaderName::CAPSULE_PROTOCOL);
         head.headers
             .append(HeaderName::CAPSULE_PROTOCOL, header_value());
@@ -100,6 +101,7 @@ impl Client {
             .append(HeaderName::CONNECTION, HeaderValue::from_static("upgrade"));
         let key = self.prepare(&mut head, &Body::empty())?;
         let mut pooled = self.connect(&key).await?;
+        pooled.io.authorize(&mut head);
         pooled.conn.send_request(head)?;
         pooled.conn.finish(&HeaderMap::new())?;
         let mut buf = vec![0; READ_BUF];
@@ -123,6 +125,8 @@ impl Client {
                 },
             }
         };
+        #[cfg(feature = "hsts")]
+        self.note_policy(&key, &response);
         if response.status != StatusCode::SWITCHING_PROTOCOLS {
             return Err(ErrorKind::TunnelRefused(Box::new(response)).into());
         }

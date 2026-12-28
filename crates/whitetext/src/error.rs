@@ -42,6 +42,12 @@ pub enum ErrorKind {
     /// feature and `client::Builder::tls`, and for WebSocket `ws` and `wss`
     /// alike.
     UnsupportedScheme,
+    /// The client did not send the request, since it would have carried
+    /// credentials in cleartext (RFC 10095 §3): an `http` or `ws` request
+    /// with `Authorization`, `Proxy-Authorization` or a value marked
+    /// sensitive. Use `https`, or say with
+    /// `client::Builder::allow_insecure_credentials` that this is meant.
+    InsecureCredentials,
     /// A configured time limit passed.
     Timeout,
     /// A body ended before it was complete: its sender was dropped without
@@ -60,7 +66,8 @@ pub enum ErrorKind {
     /// An authenticator's session refused the response to an authenticated
     /// request ([`AuthSession::finish`]): the server's proof in
     /// `Authentication-Info` is wrong or missing, say. The response was
-    /// dropped.
+    /// dropped. With the feature `concealed` also: `ConcealedKeys` cannot
+    /// make credentials with a key.
     ///
     /// [`AuthSession::finish`]: crate::client::AuthSession::finish
     #[cfg(all(feature = "auth", feature = "h1"))]
@@ -268,6 +275,9 @@ impl fmt::Display for Error {
             ErrorKind::Tls(error) => write!(f, "TLS error: {error}"),
             ErrorKind::InvalidUri => f.write_str("invalid target URI"),
             ErrorKind::UnsupportedScheme => f.write_str("unsupported URI scheme"),
+            ErrorKind::InsecureCredentials => {
+                f.write_str("credentials not sent in cleartext: use https")
+            }
             ErrorKind::Timeout => f.write_str("timed out"),
             ErrorKind::BodyIncomplete => f.write_str("body ended before it was complete"),
             ErrorKind::BodyTooLarge => f.write_str("body larger than the limit"),

@@ -97,6 +97,10 @@ impl BasicAuthenticator {
 }
 
 impl Authenticator for BasicAuthenticator {
+    fn allows_insecure_http(&self) -> bool {
+        self.allow_insecure_http
+    }
+
     fn respond(&self, unauthorized: &Unauthorized<'_>) -> Option<Credentials> {
         let challenge = unauthorized
             .challenges
