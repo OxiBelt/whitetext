@@ -65,8 +65,8 @@
 //! | `sunset` (default) | `whitetext::sunset` | The `Sunset` field (RFC 8594) |
 //! | `json` (default) | `whitetext::json` | JSON (RFC 8259), and reading and writing it as message content |
 //! | `json-pointer` | `whitetext::json_pointer` | JSON Pointer (RFC 6901) |
-//! | `json-patch` | `whitetext::json_patch` | JSON Patch (RFC 6902); enables `patch` |
-//! | `json-merge-patch` | `whitetext::json_merge_patch` | JSON Merge Patch (RFC 7396); enables `patch` |
+//! | `json-patch` | `whitetext::json_patch` | JSON Patch (RFC 6902), and `PATCH` requests that carry it; enables `patch` |
+//! | `json-merge-patch` | `whitetext::json_merge_patch` | JSON Merge Patch (RFC 7396), and `PATCH` requests that carry it; with `json-patch`, `whitetext::patch::read_json` takes either |
 //! | `cbor` | `whitetext::cbor` | CBOR (RFC 8949, obsoleting RFC 7049), and reading and writing it as message content |
 //! | `problem-details` (default) | `whitetext::problem_details` | Problem Details for HTTP APIs (RFC 9457) |
 //! | `linkset` (default) | `whitetext::linkset` | Link sets (RFC 9264) |
@@ -283,8 +283,14 @@ mod http2;
 pub mod integrity;
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "json-merge-patch")]
+pub mod json_merge_patch;
+#[cfg(feature = "json-patch")]
+pub mod json_patch;
 #[cfg(feature = "multipart")]
 pub mod multipart;
+#[cfg(all(feature = "json-patch", feature = "json-merge-patch"))]
+pub mod patch;
 #[cfg(feature = "proxy-status")]
 pub mod proxy_status;
 #[cfg(all(feature = "forwarded", feature = "h1"))]

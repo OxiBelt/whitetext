@@ -277,6 +277,7 @@ Structured data as message content
 | JSON Pointer | RFC 6901 (`json-pointer`), names a value within a JSON document | Done |
 | JSON Patch | RFC 6902 (`json-patch`): patch documents, applied whole or not at all within limits | Done |
 | JSON Merge Patch | RFC 7396 (`json-merge-patch`); with `json-patch`, patch documents in either format | Done |
+| JSON patches in requests | `whitetext::json_patch`, `whitetext::json_merge_patch` and `whitetext::patch::read_json`: `PATCH` requests with patch documents, for the client and the server | Done |
 
 ## MIME and multipart
 

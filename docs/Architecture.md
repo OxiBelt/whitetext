@@ -970,6 +970,14 @@ these failures apart and gives the 415, 413 or 400 response of a server.
 They need no protocol feature, so they work the same over HTTP/1.1 and
 HTTP/2.
 
+`json_patch` and `json_merge_patch` have `request` and `read` too, for
+`PATCH` requests. They take the media type of the format only, because
+plain JSON does not say which patch it is, and with both features
+`patch::read_json` takes either; the 415 response then has `Accept-Patch`
+(RFC 5789 §2.2). The server applies the patch to its document, stores the
+result if nobody else changed the document since, and answers a patch that
+does not apply with `ApplyError::status`.
+
 ## MIME and multipart
 
 Media type names, MIME entities and multipart bodies: RFC 2045 and RFC
