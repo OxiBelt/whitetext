@@ -42,7 +42,7 @@ pub(super) async fn serve<'a, T, S>(
     io: T,
     service: &'a S,
     config: &'a Config,
-    security: Security,
+    security: Security<T>,
     conn: Connection,
     input: &[u8],
 ) -> Result<(), Error>
@@ -74,7 +74,7 @@ struct Driver<'a, T> {
     transport: Transport<T>,
     conn: Connection,
     config: &'a Config,
-    security: Security,
+    security: Security<T>,
     streams: BTreeMap<StreamId, Exchange<'a>>,
     /// Ends the connection when no request comes for a while.
     idle: Option<Pin<Box<Sleep>>>,
@@ -238,7 +238,8 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                 .and_then(|v| std::str::from_utf8(v.as_bytes()).ok()?.parse().ok())
         };
         let (sender, mut body) = Body::channel_with_length(BODY_CHANNEL, length);
-        self.security.mark(&mut body);
+        self.security
+            .mark(self.transport.get_ref(), &head, &mut body);
         let informational = super::informational::channel(&mut body);
         let mut request = Inbox::new(sender);
         if end_stream {

@@ -43,6 +43,9 @@ precis = []
 basic = ["whitetext-core/auth", "precis"]
 # `Bearer` tokens (RFC 6750 as updated by RFC 9700): `bearer`.
 bearer = ["whitetext-core/auth"]
+# The `Concealed` authentication scheme (RFC 9729): `concealed`, with the
+# `Concealed-Auth-Export` Structured Field.
+concealed = ["whitetext-core/auth", "whitetext-core/sf"]
 # Digest access authentication (RFC 7616): `digest_auth`, with RFC 8187
 # `username*` and the PRECIS profiles for `charset=UTF-8`.
 digest-auth = ["whitetext-core/auth", "whitetext-core/ext-value", "precis"]
@@ -81,11 +84,11 @@ getrandom = { version = "0.4", default-features = false, optional = true }
 # PKCS#1, PKCS#8 and SPKI key formats.
 rsa = { version = "0.10.0", default-features = false, features = ["encoding", "pkcs1v15"], optional = true }
 # ECDSA (RFC 6979 deterministic nonces) and the PKCS#8, SEC1 and SPKI key
-# formats.
-p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"], optional = true }
-p384 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"], optional = true }
+# formats; `alloc` writes the latter.
+p256 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "pkcs8"], optional = true }
+p384 = { version = "0.14", default-features = false, features = ["alloc", "ecdsa", "pkcs8"], optional = true }
 # Ed25519 (RFC 8032), with keys cleared on drop.
-ed25519-dalek = { version = "3", default-features = false, features = ["pkcs8", "zeroize"], optional = true }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "pkcs8", "zeroize"], optional = true }
 # The groups of the KAM3 key exchange (RFC 8121): constant-time modular
 # arithmetic for the 2048- and 4096-bit MODP groups (already in the graph
 # through `rsa`) and the P-521 curve (P-256 comes from `p256`).
