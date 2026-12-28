@@ -930,9 +930,10 @@ check comes after the HSTS upgrade. It is about request fields only: secrets
 in the URI or the content are the caller's to keep off `http`, and cookies
 follow their `Secure` attribute.
 
-This also holds for reverse proxies: `Client-Cert` (RFC 9440) is marked
-sensitive, so a proxy that sends it in cleartext to a server on another host
-has to allow that, for a network that is protected otherwise (RFC 9440 §4).
+This also holds for reverse proxies: `Client-Cert` (RFC 9440) and
+`Concealed-Auth-Export` (RFC 9729) are marked sensitive, so a proxy that sends
+them in cleartext to a server on another host has to allow that, for a network
+that is protected otherwise (RFC 9440 §4, RFC 9729 §6.2).
 
 Left to the deployment: not to listen for cleartext at all (RFC 10095 §2.2),
 which is safer than to answer it, and HTTPS records for the server's name
