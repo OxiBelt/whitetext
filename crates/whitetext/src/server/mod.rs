@@ -29,6 +29,13 @@
 //! looped back through a CDN (RFC 8586) and adds the CDN's `CDN-Loop`
 //! entry to the others.
 //!
+//! With the `hsts` feature, [`StrictTransport`] redirects cleartext requests
+//! to `https` and tells clients to stay there (RFC 6797).
+//!
+//! With the `credential-protection` feature, [`ProtectCredentials`] refuses
+//! requests that bring credentials in cleartext, and reports these so that
+//! they can be revoked (RFC 10095).
+//!
 //! With the `well-known` feature, [`WellKnownRoutes`] serves well-known
 //! URIs (RFC 8615) with documents or handlers of their own.
 //!
@@ -103,6 +110,8 @@ mod basic;
 mod bearer;
 #[cfg(feature = "cdn-loop")]
 mod cdn_loop;
+#[cfg(any(feature = "credential-protection", feature = "hsts"))]
+mod channel;
 #[cfg(feature = "compression")]
 mod compression;
 #[cfg(feature = "conditional")]
@@ -112,6 +121,8 @@ mod conn;
 mod connect_tcp;
 #[cfg(feature = "connect-udp")]
 mod connect_udp;
+#[cfg(feature = "credential-protection")]
+mod credentials;
 #[cfg(feature = "compression-dictionary")]
 mod dictionary;
 #[cfg(feature = "digest-auth")]
@@ -124,6 +135,8 @@ pub mod form_data;
 mod forwarded;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(feature = "hsts")]
+mod hsts;
 mod informational;
 #[cfg(feature = "live-ranges")]
 mod live;
@@ -184,6 +197,8 @@ pub use conn::serve_connection;
 pub use connect_tcp::TcpProxy;
 #[cfg(feature = "connect-udp")]
 pub use connect_udp::UdpProxy;
+#[cfg(feature = "credential-protection")]
+pub use credentials::{DEFAULT_EXPOSED_PERIOD, DEFAULT_MAX_EXPOSED, ProtectCredentials};
 #[cfg(feature = "compression-dictionary")]
 pub use dictionary::Dictionaries;
 #[cfg(feature = "digest-auth")]
@@ -192,6 +207,8 @@ pub use digest::{DEFAULT_MAX_NONCES, NONCE_COUNT_WINDOW, RequireDigest};
 pub use early_data::RejectEarlyData;
 #[cfg(feature = "forwarded")]
 pub use forwarded::{Disclose, Forwarding, Incoming};
+#[cfg(feature = "hsts")]
+pub use hsts::StrictTransport;
 pub use informational::Informational;
 #[cfg(feature = "live-ranges")]
 pub use live::LiveContent;
