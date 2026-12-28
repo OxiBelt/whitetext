@@ -81,6 +81,8 @@ json = []
 json-pointer = ["json"]
 # JSON Patch (RFC 6902): `whitetext_core::json_patch`.
 json-patch = ["json-pointer", "patch"]
+# JSON Merge Patch (RFC 7396): `whitetext_core::json_merge_patch`.
+json-merge-patch = ["json", "patch"]
 # CBOR (RFC 8949): `whitetext_core::cbor`.
 cbor = []
 # Problem Details for HTTP APIs (RFC 9457):

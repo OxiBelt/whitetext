@@ -66,6 +66,7 @@
 //! | `json` (default) | `whitetext::json` | JSON (RFC 8259), and reading and writing it as message content |
 //! | `json-pointer` | `whitetext::json_pointer` | JSON Pointer (RFC 6901) |
 //! | `json-patch` | `whitetext::json_patch` | JSON Patch (RFC 6902); enables `patch` |
+//! | `json-merge-patch` | `whitetext::json_merge_patch` | JSON Merge Patch (RFC 7396); enables `patch` |
 //! | `cbor` | `whitetext::cbor` | CBOR (RFC 8949, obsoleting RFC 7049), and reading and writing it as message content |
 //! | `problem-details` (default) | `whitetext::problem_details` | Problem Details for HTTP APIs (RFC 9457) |
 //! | `linkset` (default) | `whitetext::linkset` | Link sets (RFC 9264) |

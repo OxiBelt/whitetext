@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: JSON Merge Patch (RFC 7396) in the `json_merge_patch`
+  module, behind the `json-merge-patch` feature (passed on by `whitetext`).
+  With `json-patch` too, `patch::JsonPatchFormat` picks the format from a
+  `Content-Type` and `patch::JsonPatchDocument` applies a patch in either.
 - `whitetext-core`: JSON Patch (RFC 6902) in the `json_patch` module, behind
   the `json-patch` feature (passed on by `whitetext`): `Patch` reads and
   writes `application/json-patch+json` and applies its operations to a

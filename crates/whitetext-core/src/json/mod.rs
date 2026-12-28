@@ -45,6 +45,8 @@ mod tests;
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+#[cfg(feature = "json-merge-patch")]
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -364,11 +366,15 @@ impl Object {
         self.position(name).is_some()
     }
 
+    fn build_index(&mut self) {
+        let index = self.members.iter().enumerate();
+        self.index = Some(Box::new(index.map(|(i, (k, _))| (k.clone(), i)).collect()));
+    }
+
     /// Appends a member whose name is known to be new.
     fn push_new(&mut self, name: String, value: Value) {
         if self.index.is_none() && self.members.len() >= INDEX_FROM {
-            let index = self.members.iter().enumerate();
-            self.index = Some(Box::new(index.map(|(i, (k, _))| (k.clone(), i)).collect()));
+            self.build_index();
         }
         if let Some(index) = &mut self.index {
             index.insert(name.clone(), self.members.len());
@@ -411,6 +417,25 @@ impl Object {
             }
         }
         Some(value)
+    }
+
+    /// Removes the members with these names. This takes O(n log n), however
+    /// many there are.
+    #[cfg(feature = "json-merge-patch")]
+    pub(crate) fn remove_all(&mut self, names: &BTreeSet<String>) {
+        if names.is_empty() {
+            return;
+        }
+        self.members.retain(|(name, _)| !names.contains(name));
+        if self.index.is_some() {
+            self.build_index();
+        }
+    }
+
+    /// The members themselves, in order.
+    #[cfg(feature = "json-merge-patch")]
+    pub(crate) fn into_members(self) -> Vec<(String, Value)> {
+        self.members
     }
 
     /// The members, in order.

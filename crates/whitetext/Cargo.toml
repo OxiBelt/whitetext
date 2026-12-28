@@ -121,6 +121,8 @@ json = ["whitetext-core/json"]
 json-pointer = ["json", "whitetext-core/json-pointer"]
 # JSON Patch (RFC 6902): `whitetext::json_patch`.
 json-patch = ["json-pointer", "patch", "whitetext-core/json-patch"]
+# JSON Merge Patch (RFC 7396): `whitetext::json_merge_patch`.
+json-merge-patch = ["json", "patch", "whitetext-core/json-merge-patch"]
 # CBOR (RFC 8949): `whitetext::cbor`, with requests and responses whose
 # content is CBOR.
 cbor = ["whitetext-core/cbor"]

@@ -14,8 +14,9 @@ Structured Field Values (RFC 9651), `ext-value`, extended parameter values (RFC
 8187), `content-disposition` (RFC 6266), `link` (RFC 8288), `uri-template` (RFC
 6570), `link-template` (RFC 9652), `client-hints` (RFC 8942), `deprecation` (RFC
 9745), `sunset` (RFC 8594), `json` (RFC 8259), `json-pointer` (RFC 6901),
-`json-patch` (RFC 6902), `cbor` (RFC 8949), `problem-details` (RFC 9457),
-`linkset` (RFC 9264), `api-catalog` (RFC 9727), `query` (RFC 10008),
+`json-patch` (RFC 6902), `json-merge-patch` (RFC 7396), `cbor` (RFC 8949),
+`problem-details` (RFC 9457), `linkset` (RFC 9264), `api-catalog` (RFC 9727),
+`query` (RFC 10008),
 `incremental` (RFC 10036); `priority`, the `Priority` field (RFC 9218); and
 `alt-svc`, the `Alt-Svc` field and a cache of alternative services (RFC 7838);
 `forwarded`, the `Forwarded` field of proxies (RFC 7239);
