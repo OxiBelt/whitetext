@@ -148,36 +148,39 @@ Dependabot.
   changes with the library's client. nginx and httpd do not apply patches
   to JSON, so no server other than whitetext's takes part; the library's
   tests run the JSON Patch test suite of other implementations.
-- **WebSocket**: neither nginx nor httpd is a WebSocket server, so the
-  suite's server is a proxy on port 8082 (8444 over TLS) to the
-  `whitetext-e2e` server of `ws`, reachable as `whitetext-ws`: nginx and
-  httpd over HTTP/1.1, and httpd also takes RFC 8441 from the client
-  (`H2WebSockets`) and turns it into an HTTP/1.1 `Upgrade`. The scenarios of
-  `ws` are curl and the `whitetext-e2e` client through the proxy (`whitetext
-  -> httpd -> whitetext`), and curl against the `whitetext-e2e` server. curl
-  cannot speak `ws-h2c`, so its scenarios are the `whitetext-e2e` client
-  through httpd, and that client against a `whitetext-e2e` server of
-  `ws-h2c` (`whitetext-ws-h2c`). `wss` and `wss-h2` have the same scenarios
-  with TLS between the client and the proxy, which httpd ends for `wss-h2`
-  too, and with whitetext servers over TLS for the direct ones. The
-  whitetext server sends the body as a text message first. On `/greeting` it
-  then closes with no status code, for curl, which cannot send and writes
-  the payload of every frame it receives, close frames included, to its
-  output. On any other path it echoes messages; the whitetext client uses
-  the well-known URI `/.well-known/whitetext-e2e` (RFC 8307), which it
-  parses as a WebSocket URI (RFC 6455 §3), sends a message of its own,
-  expects the greeting and the echo, closes normally and prints the
-  greeting. The client sends first because httpd 2.4.72 may hold the
-  server's first message of an RFC 8441 tunnel until the client sends (seen
-  with a plain Python backend too). The version checked is the one of the
-  handshake's response: `1.1` for the 101 of `ws` and `wss`, `2` for the 200
-  of the others. Subprotocols: the whitetext client offers
-  `whitetext-e2e-unknown`, then `whitetext-e2e`, and fails unless the
-  server, through the proxies too, chose `whitetext-e2e`. Extensions: curl
-  offers `permessage-deflate` (RFC 7692), which whitetext leaves out with
-  all compression for now; curl writes the response head (`--dump-header
-  -`), and the scenario fails if it names any extension (RFC 7692 §5: a
-  server declines by naming none).
+- **WebSocket**: neither nginx nor httpd is a WebSocket server, so the suite's
+  server is a proxy on port 8082 (8444 over TLS) to the `whitetext-e2e` server
+  of `ws`, reachable as `whitetext-ws`: nginx and httpd over HTTP/1.1, and httpd
+  also takes RFC 8441 from the client (`H2WebSockets`) and turns it into an
+  HTTP/1.1 `Upgrade`. The scenarios of `ws` are curl and the `whitetext-e2e`
+  client through the proxy (`whitetext -> httpd -> whitetext`), and curl against
+  the `whitetext-e2e` server. curl cannot speak `ws-h2c`, so its scenarios are
+  the `whitetext-e2e` client through httpd, and that client against a
+  `whitetext-e2e` server of `ws-h2c` (`whitetext-ws-h2c`). `wss` and `wss-h2`
+  have the same scenarios with TLS between the client and the proxy, which httpd
+  ends for `wss-h2` too, and with whitetext servers over TLS for the direct
+  ones. The whitetext server sends the body as a text message first. On
+  `/greeting` it then closes with no status code, for curl, which cannot send
+  and writes the payload of every frame it receives, close frames included, to
+  its output. On any other path it echoes messages; the whitetext client uses
+  the well-known URI `/.well-known/whitetext-e2e` (RFC 8307), which it parses as
+  a WebSocket URI (RFC 6455 §3), sends a short message of its own and one of
+  about 45 KiB, expects the greeting and the echoes, closes normally and prints
+  the greeting. The client sends first because httpd 2.4.72 may hold the
+  server's first message of an RFC 8441 tunnel until the client sends (seen with
+  a plain Python backend too). The version checked is the one of the handshake's
+  response: `1.1` for the 101 of `ws` and `wss`, `2` for the 200 of the others.
+  Subprotocols: the whitetext client offers `whitetext-e2e-unknown`, then
+  `whitetext-e2e`, and fails unless the server, through the proxies too, chose
+  `whitetext-e2e`. Extensions: the whitetext client offers `permessage-deflate`
+  (RFC 7692) and fails unless the server accepted it, which the whitetext server
+  does off `/greeting` with the default settings, so the whitetext pairs
+  compress their messages through the proxies too. curl offers it as well, but
+  cannot decompress, so the whitetext server declines it on `/greeting`; curl
+  writes the response head (`--dump-header -`), and the scenario fails if it
+  names any extension (RFC 7692 §5: a server declines by naming none). The
+  [WebSocket compression scenarios](#websocket-compression-scenarios) check what
+  whitetext compresses against another implementation.
 
 - **QUERY** (RFC 10008): for each protocol whitetext runs, curl and the
   `whitetext-e2e` client send `QUERY` with `BODY` as `text/plain` content
@@ -393,6 +396,50 @@ two the server's credentials. The client script runs as `python
 /opt/whitetext-e2e/groupware_client.py <caldav | carddav | scheduling>
 <base> [<user> <password>]`.
 
+## WebSocket compression scenarios
+
+[`wsinterop.py`](wsinterop.py) defines the scenarios of
+`permessage-deflate` (RFC 7692) between whitetext and the websockets
+library, whose compression is zlib's: without them only whitetext would
+read what whitetext compresses. They are the same on every suite, so they
+run in the jobs of the `nginx` suite only, once per architecture, over
+`ws` and `wss` (websockets has no HTTP/2). The websockets image
+([websockets.Dockerfile](peer/websockets.Dockerfile), the official
+`python` image pinned by digest) holds
+[websockets_peer.py](peer/websockets_peer.py), a client and an echo server
+on websockets 17.4, pinned with its hashes in
+[websockets-requirements.txt](peer/websockets-requirements.txt), compiled
+from [websockets-requirements.in](peer/websockets-requirements.in) with
+pip-tools, and installed from wheels only.
+
+| Client | Server | Protocols | Offers |
+|---|---|---|---|
+| Python | websockets | `ws`, `wss` | `default` |
+| Python | whitetext | `ws` | `default`, `window`, `window-takeover` |
+| Python | whitetext | `wss` | `default` |
+| whitetext | websockets | `ws`, `wss` | |
+
+The Python client asks for the subprotocol `whitetext-e2e`, offers
+`permessage-deflate` with the parameters of its offer, sends a short
+message, one of 1000 bytes and one of about 45 KiB, and expects the
+greeting and the echoes. It checks which of the two longer echoes came
+compressed (RSV1): `default` offers the library's defaults and both must;
+`window` offers `server_max_window_bits=10`, `server_no_context_takeover`
+and `client_no_context_takeover`, and only the 1000-byte one must, since
+the whitetext compressor has a 32 KiB window and compresses only what fits
+the agreed window on its own; `window-takeover` offers the same window
+with context takeover, and neither may. It prints the greeting and the
+agreed extension. The whitetext server is the `whitetext-e2e` server of
+the protocol on `/.well-known/whitetext-e2e`. The Python server
+(`websockets-<protocol>` on port 8094) greets, echoes, limits its own
+window to 4 KiB unasked (RFC 7692 §7.1.2.1; the whitetext client offers no
+`client_max_window_bits`, so its own window stays 32 KiB) and closes with
+1008 when a message of 1 KiB or more comes uncompressed or the client
+offered no `permessage-deflate`; the whitetext client against it is the
+one of the WebSocket scenarios above. The client script runs as `python
+/opt/whitetext-e2e/websockets_peer.py client <offer> <url>`, the server as
+`python /opt/whitetext-e2e/websockets_peer.py server <port> [tls]`.
+
 ## Extension scenarios
 
 [`extensions.py`](extensions.py) defines scenarios of HTTP extensions. As
@@ -582,10 +629,10 @@ rustup target add x86_64-unknown-linux-musl
 python3 -B tests/e2e/e2e.py run --arch amd64 --suite nginx
 ```
 
-The groupware and identity images install their Python packages from PyPI
-while they are built; behind a proxy that intercepts TLS, give pip the
-proxy's CA (`PIP_CERT`) in a local copy of the Dockerfiles and build the
-images yourself before `run --skip-build`.
+The groupware, identity and websockets images install their Python
+packages from PyPI while they are built; behind a proxy that intercepts
+TLS, give pip the proxy's CA (`PIP_CERT`) in a local copy of the
+Dockerfiles and build the images yourself before `run --skip-build`.
 
 `run` builds the images first unless `--skip-build` is given (then build them
 with `build --arch` and `build-peer --suite`). `--arch` must match the host;
