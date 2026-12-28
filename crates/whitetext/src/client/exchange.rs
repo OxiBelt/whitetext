@@ -152,8 +152,9 @@ async fn drive(
     head_tx: HeadSender,
     on_informational: Option<OnInformational>,
 ) {
-    let (head, body) = request.into_parts();
+    let (mut head, body) = request.into_parts();
     let method = head.method.clone();
+    pooled.io.authorize(&mut head);
     if let Err(error) = pooled.conn.send_request(head) {
         let _ = head_tx.send(Err(error.into()));
         return;

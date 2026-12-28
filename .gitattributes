@@ -6,3 +6,5 @@
 *.yaml text eol=lf
 # The dictionary of the compression scenarios is known by its hash.
 tests/e2e/peer/compression/* text eol=lf
+# Test cases of other projects, unchanged.
+crates/whitetext-core/tests/data/json-patch-tests/*.json -whitespace

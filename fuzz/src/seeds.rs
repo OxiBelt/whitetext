@@ -126,7 +126,11 @@ pub const TARGETS: &[Target] = &[
     ),
     ("header_fields", crate::header_fields, header_fields),
     ("uri_templates", crate::uri_templates, uri_templates),
-    ("json_formats", crate::json_formats, json_formats),
+    (
+        "json_formats",
+        crate::json_formats,
+        crate::seeds_data::json_formats,
+    ),
     ("sec_precis", crate::sec_precis, crate::sec_precis::seeds),
     ("sec_ece", crate::sec_ece, crate::sec_ece::seeds),
     (
@@ -152,6 +156,11 @@ pub const TARGETS: &[Target] = &[
     ("sec_scram", crate::sec_scram, crate::sec_scram::seeds),
     ("sec_hoba", crate::sec_hoba, crate::sec_hoba::seeds),
     (
+        "sec_concealed",
+        crate::sec_concealed,
+        crate::sec_concealed::seeds,
+    ),
+    (
         "sec_mutual",
         crate::sec_mutual,
         crate::sec_mutual::sec_mutual_seeds,
@@ -166,6 +175,7 @@ pub const TARGETS: &[Target] = &[
         crate::proxy_fields,
         crate::seeds_proxy::proxy_fields,
     ),
+    ("client_cert", crate::client_cert, crate::client_cert::seeds),
     (
         "capsule_stream",
         crate::capsule_stream,
@@ -211,11 +221,41 @@ pub const TARGETS: &[Target] = &[
         crate::cookie_jar,
         crate::seeds_cookie::cookie_jar,
     ),
+    (
+        "hsts_fields",
+        crate::hsts_fields,
+        crate::seeds_transport::hsts_fields,
+    ),
+    (
+        "hsts_hosts",
+        crate::hsts_hosts,
+        crate::seeds_transport::hsts_hosts,
+    ),
+    (
+        "credential_protection",
+        crate::credential_protection,
+        crate::seeds_transport::credential_protection,
+    ),
     ("cbor", crate::cbor, crate::seeds_data::cbor),
     (
         "cbor_encoder",
         crate::cbor_encoder,
         crate::seeds_data::cbor_encoder,
+    ),
+    (
+        "json_pointer",
+        crate::json_pointer,
+        crate::seeds_data::json_pointer,
+    ),
+    (
+        "json_patch",
+        crate::json_patch,
+        crate::seeds_data::json_patch,
+    ),
+    (
+        "json_merge_patch",
+        crate::json_merge_patch,
+        crate::seeds_data::json_merge_patch,
     ),
     (
         "compression_decode",
@@ -647,22 +687,6 @@ fn uri_templates() -> Vec<Vec<u8>> {
         b"X{.list}{/keys*}{;keys,empty}{&var:3}",
         b"{long}{long}{long}{long}{long}",
         b"\"/{username}\"; rel=\"item\", \"/books/{book_id}/author\"; anchor=\"#{book_id}\"; title=%\"%c3%a9\"",
-    ]
-    .iter()
-    .map(|s| s.to_vec())
-    .collect()
-}
-
-fn json_formats() -> Vec<Vec<u8>> {
-    [
-        &br#"{"type":"https://example.com/probs/out-of-credit","status":403,"title":"x","balance":30,"accounts":["/a","/b"]}"#[..],
-        br#"[1, -0.5e3, true, null, "\u00e9\ud83d\ude00", {"a": {}}]"#,
-        br#"{"linkset":[{"anchor":"https://example.net/bar","next":[{"href":"https://example.com/foo","type":"text/html","hreflang":["en","de"],"title*":[{"value":"n\u00e4chstes","language":"de"}],"foo":["a","b"]}]}]}"#,
-        br#"{"linkset":[{"anchor":"https://www.example.com/.well-known/api-catalog","item":[{"href":"https://developer.example.com/apis/foo_api"}],"api-catalog":"https://www.example.net/.well-known/api-catalog"}]}"#,
-        b"<https://example.org/a>\n; rel=\"author\"\n; anchor=\"https://example.org/r\",\n<https://example.org/b>; rel=memento",
-        br#"{"linkset":[{"next":[{"href":"/a","type":"a","type*":[{"value":"b"},{"value":"c"}],"media*":[{"value":"m"},{"value":"n","language":"en"}]}]}]}"#,
-        br#"{"linkset":[{"next":[{"href":"/a","title":"a","TITLE":"b","Media*":[{"value":"m"},{"value":"n"}]}]}]}"#,
-        br#"{"a":"\ud800","b":"\udc00\ud83d\ude00","\ud801":1,"\udc01":2,"a":"\uffff"}"#,
     ]
     .iter()
     .map(|s| s.to_vec())

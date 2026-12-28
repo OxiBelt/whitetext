@@ -870,6 +870,7 @@ the `whitetext` crate passes through and extends with the Tokio side.
 | `forwarded` | `forwarded` | The `Forwarded` field (RFC 7239): elements with `for`, `by`, `host`, `proto` and extension parameters, node identifiers (IPv4, bracketed IPv6, `unknown`, obfuscated names and ports), lists over several field lines, appending an element as a new line; a malformed value or a repeated parameter invalidates the field. Tokio: `server::Builder::forwarded` with a `server::Forwarding` that sets what `for` and `by` disclose of the connection's addresses (nothing, `unknown`, a new obfuscated identifier per request, the IP address, or the address and port), `host`, `proto` and whether the incoming field is kept (a kept field that does not parse is removed) | Done |
 | `proxy-status` | `proxy_status` | The `Proxy-Status` field (RFC 9209): members with String or Token names, `error` with every registered proxy error type (and `incremental_refused` of RFC 10036), their recommended status and whether only intermediaries generate them, `next-hop`, `next-protocol` (Token or Byte Sequence), `received-status`, `details`, extra parameters, trailer promotion; `next-hop-aliases` (RFC 9532) with its percent-encoding and DNS escapes; parameters of the wrong type are ignored; needs `sf`. Tokio: `whitetext::proxy_status::error_type` maps client errors (refused, reset and timed-out connections, unreachable addresses, failed name lookups, HTTP/1.1 and HTTP/2 errors, too large heads and bodies, incomplete responses) to error types, and `error_response` answers with the recommended status and the member, without the error message (§4) | Done |
 | `cdn-loop` | `cdn_loop` | The `CDN-Loop` field (RFC 8586): entries with host or pseudonym identifiers and parameters, strict parsing, a lenient `count` of an identifier that garbage elsewhere in the field cannot hide (§3), appending an entry as a new line. Tokio: `server::DetectCdnLoop` answers a request that carries the CDN's identifier `max_hops` times (once by default) with 502 and `Proxy-Status: <id>; error=proxy_loop_detected` (RFC 9209), and adds the CDN's entry to the others before its service forwards them | Done |
+| `client-cert` | `client_cert` | The `Client-Cert` and `Client-Cert-Chain` fields (RFC 9440), which carry the certificate of a TLS client from the reverse proxy that terminates the connection to the server behind it: one Byte Sequence and a List of them, each checked to be a DER SEQUENCE but not parsed as a certificate; `replace` and `remove` for the proxy, which also take names with `_` for `-` out (CGI-style gateways merge them) and the names in `Connection`, with which a client could have the next hop drop the fields; `vary` and `hide_vary` for the `Vary` rules of §2.4; `Client-Cert` is sent as a never-indexed literal (§3.1); needs `sf`. Tokio: `server::ForwardClientCert` wraps the service of a reverse proxy: every request loses the fields it came with (or is refused with 400) and gets the certificate of its TLS connection, if it has one, and optionally the chain that the client sent, and a response that varies on them reaches the client with `Vary: *`; `server::AcceptClientCert` wraps the service behind the proxy, which gets the certificate as an `Option` with each request, answers 400 to malformed fields and adds `Vary: Client-Cert` to responses | Done |
 | `well-known` | `well_known` | Well-known URIs (RFC 8615): registered names as `segment-nz`, the `/.well-known/` prefix only at the top of the path, splitting a path into the name and what follows, well-known URIs for `http`, `https`, `ws` and `wss` (RFC 8307). Tokio: `server::WellKnownRoutes` routes well-known names to fixed documents (at their own URI only; `GET` and `HEAD`, 405 otherwise) or handlers (which also take the paths below the name) and everything else to the wrapped service; `Client::well_known` fetches a name of an origin | Done |
 | `capsule` | `capsule` | The Capsule Protocol (RFC 9297): variable-length integers (RFC 9000 §16), capsules, a streaming `Decoder` that buffers one capsule up to a maximum value length and skips longer ones without buffering them (§3.5), truncation at the end of the data stream (§3.3), the `DATAGRAM` capsule, `Capsule-Protocol` (§3.4) and the content fields and statuses that a message using the protocol must not have (§3.2); HTTP/3 datagrams wait for HTTP/3; needs `sf`. Tokio (with `h1`): `capsule::Tunnel` carries capsules over an HTTP/1.1 connection after 101 or the bodies of an `h2c` extended `CONNECT` stream (`extended-connect`), with `send`, `send_datagram`, `finish` (TCP write shutdown or `END_STREAM`), cancel-safe `recv` and `split`; `capsule::Accept` reads the carrier of a request for an upgrade token (`GET` with `Connection: upgrade` and the token in `Upgrade`, or `:protocol`), refuses others with 400 and answers with 101 or 200 and `Capsule-Protocol: ?1`; `Client::open_tunnel` sends such a request and sends no capsule before the response (RFC 9298 as updated by RFC 9484 and RFC 9931); refusals fail with `ErrorKind::TunnelRefused`, malformed streams and responses with `ErrorKind::Capsule`. The WebSocket and capsule tunnels share the crate-private `tunnel` transport and the server's `Upgraded::deliver` | Done |
 | `connect-udp` | `connect_udp` | Proxying UDP in HTTP (RFC 9298): the `connect-udp` upgrade token (`Protocol::CONNECT_UDP`), URI templates of UDP proxies checked against every rule of §2 (level 3 or lower, absolute, variables only in the path and query, no `+`, `#`, `.`, `/` or `;` operators, ASCII 0x21-0x7E), the default `/.well-known/masque/udp/{target_host}/{target_port}/` template, expansion for a target (IPv6 colons percent-encoded) and matching of a request's path and query that finds the target (names, IPv4 and IPv6 addresses without zone identifiers, ports 1-65535), the HTTP/1.1 and HTTP/2 request rules (§3.2, §3.4) and responses (§3.3, §3.5), UDP payloads in HTTP Datagrams with Context ID 0 and their 65,527-byte bound (§5); needs `capsule` and `uri-template`. Tokio (with `h1`; the facade feature enables `proxy-status`): `connect_udp::UdpTunnel` sends and receives UDP payloads, drops other capsule types and contexts, and fails on payloads over the bound, which aborts the stream; `Client::connect_udp` expands the template and opens the tunnel over HTTP/1.1 or `h2c` with no datagram before the response; `server::UdpProxy` serves matching requests (400 for malformed ones, 404 outside the template), resolves names before answering (10-second limit), filters destinations as IPv4 when IPv4-mapped (unspecified, broadcast and multicast always refused; `allow` for the rest, by default refusing loopback and link-local), relays each direction on its own over a connected UDP socket, closes the stream when the socket fails or after an optional idle timeout of at least two minutes, closes HTTP/1.1 connections after refusals, and reports `dns_error`, `dns_timeout`, `destination_ip_prohibited` and `destination_ip_unroutable` in `Proxy-Status`; the don't-fragment bit is left to the operating system | Done |
@@ -976,6 +977,44 @@ attributes are unknown ones. The feature is a sans-I/O module of
 |---|---|---|---|
 | `cookie` | `cookie` | Servers: `SetCookie` checks the grammar and rules of §4.1 when it writes a field (token names, `cookie-octet` values, positive `Max-Age`, host-name `Domain`, `SameSite=None` and the `__Secure-` and `__Host-` prefixes only with `Secure`, no second cookie of one name in a response), `request_cookies` and `find_cookie` read the `Cookie` field lines leniently (§4.2). User agents: `SetCookie::parse` is the lenient algorithm of §5.6 (control characters other than a tab and name-value pairs over 4096 bytes ignore the line, attribute values over 1024 bytes are skipped, the last of repeated attributes counts), `parse_cookie_date` the `cookie-date` algorithm (§5.1.1), and `Jar` the storage model (§5.7: host canonicalization of ASCII hosts, domain and path matching, public suffixes through `PublicSuffixes` with single-label domains as the fallback, the 400-day lifetime limit, `Secure` cookies only from secure origins and never overlaid from insecure ones, `HttpOnly` against non-HTTP APIs, `SameSite` with `Context`'s same-site status and top-level navigations, the prefixes, replacement keeping the creation time, eviction of expired, then insecure, then least recently used cookies over 50 per domain and 3000 in all) and retrieval (§5.8.3: longest paths first, then oldest; optional Lax-allowing-unsafe enforcement). Tokio (with `h1`): `client::CookieJar`, a shared `Jar` on the system clock, and `client::Builder::cookie_jar`: every response but interim ones other than 101 stores its cookies (redirect hops and attempts after a challenge included, cache answers excluded), and requests without a `Cookie` field get the jar's cookies, over HTTP/1.1, `h2c` and WebSocket handshakes, tunnels (`CONNECT`) excepted; requests are same-site, and `https`, `wss` and (by default) `localhost` and loopback addresses count as secure | Done |
 
+## Transport security
+
+What keeps clients from talking to a host in cleartext, on top of
+[TLS](#tls):
+
+| Feature | Module | Contents | Status |
+|---|---|---|---|
+| `hsts` | `hsts` | HTTP Strict Transport Security (RFC 6797). `Policy` is the `Strict-Transport-Security` field: a strict parser (§6.1: any syntax error, repeated directive, missing `max-age` or valued `includeSubDomains` refuses the field, unknown directives are skipped), of the first field of a response only (§8.1). `KnownHosts` is the user agent's store (§8): congruent and superdomain matches label by label, without regard to case or a final dot, never for IP addresses; policies that end, are renewed or are ended by `max-age=0`; hosts the application declares (§12.2, §12.3), which no response changes; `upgrade` rewrites a request's scheme and port (§8.3); at most 10,000 hosts from responses, the domain with the most hosts giving way first, so that made-up subdomains do not push out other sites (a domain is the last two labels: there is no public suffix list, so hosts below `co.uk` count as one domain); and a text form to save them. `https_location` is where a server redirects a cleartext request (§7.2, §9). Tokio (with `h1`, enables `tls`): `client::Hsts`, a shared `KnownHosts` on the system clock that `load`s from and `save`s to a file (replaced as a whole, readable by its owner only), and `client::Builder::hsts`: each request, redirect hop, WebSocket handshake and tunnel is upgraded before cookies, cache and authentication see it, fails without a TLS configuration rather than go out in cleartext, and only responses over TLS set policies; `server::StrictTransport`, a service that sends one policy over TLS (`TlsInfo`, or what the application says of a proxy in front) and answers cleartext requests with 308 to `https`, never with the service (§7) | Done |
+| `credential-protection` | `credential_protection` | Servers that receive credentials in cleartext (RFC 10095, BCP 249, §2.4, §4). `Detector` finds them, valid or not, well-formed or not: by default `Authorization`, `Proxy-Authorization`, `Cookie` and the query parameter `access_token`, more fields and parameters or fewer cookies by configuration; content is not looked at. `Credential` tells derived ones (Digest, SCRAM, Mutual, HOBA, Concealed, HTTP signatures) from secrets, `forbidden` is the 403 that every such request gets, `RateLimit` a token bucket on the caller's clock. Tokio (with `h1`): `server::ProtectCredentials`, a service that gives these requests one answer without calling the inner service, closes HTTP/1.1 connections, and passes the credentials to a hook in tasks of their own, 10 per minute by default for all clients, since a service does not know the client's address; it goes around `StrictTransport`, not inside | Done |
+
+Host names must be ASCII (A-labels): U-labels are not mapped, since that
+needs the IDNA tables, and `Uri` cannot hold them.
+
+The client keeps credentials off cleartext channels by itself, without a
+feature (RFC 10095 §3): it does not send an `http` or `ws` request with
+`Authorization`, `Proxy-Authorization` or a value marked sensitive
+(`ErrorKind::InsecureCredentials`, before it connects), follows no redirect
+to one, and gives challenges of an `http` origin no credentials, unless
+`client::Builder::allow_insecure_credentials` or, for challenges, the
+authenticator (`allow_insecure_http`) says so. Loopback hosts are exempt. The
+check comes after the HSTS upgrade. It is about request fields only: secrets
+in the URI or the content are the caller's to keep off `http`, and cookies
+follow their `Secure` attribute.
+
+This also holds for reverse proxies: `Client-Cert` (RFC 9440) and
+`Concealed-Auth-Export` (RFC 9729) are marked sensitive, so a proxy that sends
+them in cleartext to a server on another host has to allow that, for a network
+that is protected otherwise (RFC 9440 §4, RFC 9729 §6.2).
+
+Left to the deployment: not to listen for cleartext at all (RFC 10095 §2.2),
+which is safer than to answer it, and HTTPS records for the server's name
+(§2.1). Over `h2c` a refused request does not end the connection.
+
+Not done of RFC 10095 §3.1: HTTPS records (RFC 9460), which a client SHOULD
+query for, need a DNS client; the client resolves names through the operating
+system. Nor does the client read the `secret-token` URIs of RFC 8959 (§2.3
+of RFC 10095, a MAY).
+
 ## Data formats
 
 Formats of message content that carry structured data. Each is a sans-I/O
@@ -986,6 +1025,9 @@ requests and responses that carry the format as their content.
 | Feature | Module | Contents | Status |
 |---|---|---|---|
 | `json` | `json` | JSON (RFC 8259), also the base of problem details and link sets: `Value` with objects in member order, numbers kept as text; `Value::parse` applies the I-JSON rules (RFC 7493 §2.1, §2.3: no surrogates, noncharacters or repeated names), and `ParseOptions` accepts every text of the RFC 8259 grammar where one must be read (a repeated name keeps its first or last member, unpaired surrogates become U+FFFD); nesting is limited to 128 levels; compact serialization | Done |
+| `json-pointer` | `json_pointer` | JSON Pointer (RFC 6901): `JsonPointer` from text, from tokens and from a URI fragment, with the `~0` and `~1` escapes, resolved against a `Value` (also to change it); `-` and indices past the end name nothing; enables `json` | Done |
+| `json-patch` | `json_patch` | JSON Patch (RFC 6902): `Patch`, a list of `Operation`s read from and written to `application/json-patch+json`; `Patch::apply` returns the changed document and leaves the original as it is, so a patch applies whole or not at all (§5). `test` compares as §4.6 says (`json::Value::is_equivalent`: numbers by value, exactly, and members in any order). Removing the whole document, which the RFC leaves open (erratum 4787), is refused. `ApplyLimits` bounds what a small patch can cost: the steps (elements and members moved, values and texts read) and the memory of `copy`; the result nests at most 128 levels deep. `ApplyError` has the failed operation, the reason and the status (RFC 5789 §2.2): 409 if the patch does not fit the document, 422 for one the server does not process; enables `json-pointer` and `patch` | Done |
+| `json-merge-patch` | `json_merge_patch` | JSON Merge Patch (RFC 7396): `apply` sets, merges and removes (`null`) members of a document in time proportional to the document and the patch; any other patch replaces the document. With `json-patch` too, `patch::JsonPatchFormat` and `patch::JsonPatchDocument` take a patch document in the format of its `Content-Type`; enables `json` and `patch` | Done |
 | `cbor` | `cbor` | CBOR (RFC 8949, which obsoletes RFC 7049): `Decoder` reads a slice token by token without allocating (definite and indefinite lengths, integers from -2^64 to 2^64-1, binary16, binary32 and binary64 numbers with the bits of a NaN, unknown simple values and tags) and `Decoder::skip` checks that an item is well-formed (Appendix C) within 128 levels of nesting; data that ends early is told from malformed data, so a caller can read more and decode again; `Encoder` writes tokens in preferred serialization (§4.1) and refuses calls that do not make up one item. `Value` holds a whole item; `Value::decode` accepts only valid data (§5.3: UTF-8, no equivalent keys in a map, with bignums as integers, and the content that RFC 8949 asks of its tags; unknown tags and simple values pass), and `DecodeOptions` turns the key and tag checks off, lowers the nesting limit or asks for deterministic encoding; `Value::to_cbor` writes preferred serialization and `Value::to_deterministic` the deterministic encodings (§4.2.1, and §4.2.3 as in RFC 7049); `Display` is the diagnostic notation (§8), and with `json`, `Value::to_json` and `Value::from_json` convert as §6 advises | Done |
 
 In `whitetext`, `json` and `cbor` each add the same functions:
@@ -998,6 +1040,14 @@ limit that the caller must give, and parse it. `content::ReadError` tells
 these failures apart and gives the 415, 413 or 400 response of a server.
 They need no protocol feature, so they work the same over HTTP/1.1 and
 HTTP/2.
+
+`json_patch` and `json_merge_patch` have `request` and `read` too, for
+`PATCH` requests. They take the media type of the format only, because
+plain JSON does not say which patch it is, and with both features
+`patch::read_json` takes either; the 415 response then has `Accept-Patch`
+(RFC 5789 §2.2). The server applies the patch to its document, stores the
+result if nobody else changed the document since, and answers a patch that
+does not apply with `ApplyError::status`.
 
 ## MIME and multipart
 
@@ -1252,15 +1302,15 @@ mechanisms need (hashes, AEADs, signature algorithms, random numbers), and
 builds HMAC, HKDF, PBKDF2 and constant-time comparison over its hashes.
 The signature table lists `SignatureScheme`s (RSASSA-PSS, RSASSA-PKCS1-v1_5,
 ECDSA P-256 and P-384, Ed25519), which load private keys from PKCS #8 and
-other encodings and public keys from SPKI and others, and sign and verify
-with them; ECDSA signatures are the fixed-length `r || s` that RFC 9421
-uses. The KAM3 group table lists `KamGroup`s (the MODP groups of RFC 3526
-and P-256 and P-521) with the operations of the key exchange of Mutual
-authentication (RFC 8121), which check every received element. The
-`rustcrypto` feature (on by default) provides
-`crypto::rustcrypto::provider()`, built on the RustCrypto crates. A
-provider built on browntls's own primitives can follow once browntls is
-released ([dependencies](Maintenance.md#dependencies)).
+other encodings and public keys from SPKI and others, write public keys,
+and sign and verify with them; ECDSA signatures are the fixed-length
+`r || s` that RFC 9421 uses. The KAM3 group table lists `KamGroup`s (the
+MODP groups of RFC 3526 and P-256 and P-521) with the operations of the key
+exchange of Mutual authentication (RFC 8121), which check every received
+element. The `rustcrypto` feature (on by default) provides
+`crypto::rustcrypto::provider()`, built on the RustCrypto crates. A provider
+built on browntls's own primitives can follow once browntls is released
+([dependencies](Maintenance.md#dependencies)).
 
 Each mechanism is a feature that adds its module. The protocol rules come
 from the newest RFC where two disagree:
@@ -1271,6 +1321,7 @@ from the newest RFC where two disagree:
 | `precis` | PRECIS username and password profiles (RFC 8265, obsoleting RFC 7613; RFC 8264) | Done |
 | `basic` | `Basic` authentication (RFC 7617), with the PRECIS profiles of RFC 8265 for `charset="UTF-8"` and a bound on decoded credentials | Done |
 | `bearer` | `Bearer` tokens (RFC 6750 as updated by RFC 9700): `Authorization`, the form body (only with methods whose content has defined semantics, ASCII only), the URI query by server opt-in only (RFC 9700 §4.3.2 forbids clients to send it), and `WWW-Authenticate` challenges with error codes | Done |
+| `concealed` | `Concealed` authentication (RFC 9729): the exporter context and signed content, credentials and their verification with ECDSA P-256 and P-384, RSASSA-PSS and Ed25519 keys, `Concealed-Auth-Export` between frontend and backend; the caller exports the keying material from its TLS connection | Done |
 | `digest_auth` | `Digest` access authentication (RFC 7616) with `Authentication-Info` (RFC 9110 §11.6.3, obsoleting RFC 7615): `MD5`, `SHA-256`, `SHA-512-256` and `-sess`, `auth` and `auth-int`, `userhash`, `username*`, client sessions with `rspauth` checks, server verification against a password or `H(A1)`, and stateless HMAC nonces | Done |
 | `scram` | SCRAM authentication (RFC 7804): SCRAM-SHA-256 and the legacy SCRAM-SHA-1, client and server, without channel binding | Done |
 | `hoba` | HTTP Origin-Bound Authentication (RFC 7486): challenges, the to-be-signed blob, client results signed and verified with RSA-SHA256 or RSA-SHA1, `Hobareg`; not the registration and JavaScript flows | Done |
@@ -1506,8 +1557,38 @@ With `h1`, `mutual` adds `client::MutualAuthenticator` and
   holds pushes out the key exchanges of others, so that new logins fail while it
   lasts.
 
+With `h1`, `concealed` adds `client::ConcealedKeys`,
+`server::AcceptConcealed` and `server::ForwardConcealed` (RFC 9729). The
+scheme works over TLS only, which the feature turns on, and without
+challenges, so none of them is like the authenticators and wrappers above:
+
+- Credentials are a signature of keying material of the TLS connection, so
+  the client makes them when a request goes out on one, below the cache,
+  redirects and authenticators, which see the request without them, and
+  leaves out those of a request that is sent again on another connection.
+  A connection signs once for each key and target and repeats the value. A
+  request that has an `Authorization` field keeps it. A shared
+  `MemoryCache`, which could not tell from the request that the answer is
+  for one user (RFC 9111 §3.5), is passed by.
+- The server exports the keying material when it gets a request with
+  well-formed `Concealed` credentials, whatever its service is, and keeps it
+  with the request's body as it does `TlsInfo`: the connection is not there
+  any more when the service asks. The export costs a few hashes, the
+  signature is only checked by `AcceptConcealed`.
+- `AcceptConcealed` never answers by itself. What is wrong with credentials,
+  if anything, shows in nothing but the time it takes: the service gets the
+  request without them (§6.3), and gives the answer it gives to everyone.
+- `ForwardConcealed` puts the keying material into `Concealed-Auth-Export`
+  for a server whose `AcceptConcealed` is told that it is behind a
+  frontend, and removes what the client wrote there. Without being told so,
+  `AcceptConcealed` ignores the field.
+- browntls refuses to export from a TLS 1.2 connection without the extended
+  master secret, on which the scheme must not be used (§7): the client then
+  sends no credentials, and the server ignores them.
+
 On `http`, the opt-in above stands in for rules such as sending `Bearer`
-tokens over TLS only.
+tokens over TLS only. Other authenticators, closures included, need one too
+([Transport security](#transport-security)).
 
 ## Open design questions
 
