@@ -23,9 +23,9 @@ the first milestone ([Roadmap](Roadmap.md)).
 |---|---|---|
 | §3.1, §4.1 | Generic semantics, version independence | Follows |
 | §4.2 | Server behaviour: media types, fields, link relations | Follows |
-| §4.3 | Client behaviour: redirects, cookies, certificates, negotiation | Partial |
+| §4.3 | Client behaviour: redirects, cookies, certificates, negotiation | Follows |
 | §4.4.1 | Discovering URLs: well-known URIs, URI Templates | Follows |
-| §4.4.2, §4.4.3 | URI schemes and ports | Partial |
+| §4.4.2, §4.4.3 | URI schemes and ports | Follows |
 | §4.5 | Methods: `GET` safety, `OPTIONS` | Follows |
 | §4.6, §4.6.1 | Status codes, redirection | Follows |
 | §4.7 | Header fields: Structured Fields, registration | Follows |
@@ -67,11 +67,13 @@ relations. whitetext has the building blocks: `media_type`, `link` and
   per redirect, and credentials, cookies and `Host` are not carried to
   another origin (§4.6.1 asks applications to say what happens; whitetext
   leaves the choice to them). **Follows.**
-- **Cookies** (RFC 6265): whitetext has no cookie store; applications that
-  need cookies handle the fields themselves. **Gap**, recorded here so
-  that applications do not assume one.
-- **Certificates**: HTTPS waits for the TLS integration (browntls); the
-  certificate checks of RFC 9110 §4.3.4 come with it. **Gap (TLS).**
+- **Cookies** (RFC 6265bis): none unless `Builder::cookie_jar` (feature
+  `cookie`) gives the client a store. **Follows.**
+- **Certificates**: `https` needs `Builder::tls` (feature `tls`), whose
+  browntls configuration decides about the certificate checks of
+  RFC 9110 §4.3.4. **Follows.**
+- **HSTS** (RFC 6797): `Builder::hsts` (feature `hsts`) sends requests to
+  the hosts that ask for it over TLS only. **Follows.**
 - **Negotiated features**: the client asks for content codings only with
   `Builder::decompress` (features `gzip`, `deflate`, `brotli` and `zstd`),
   and then only for those it decodes; `negotiation` (RFC 9110 §12) lets
@@ -96,10 +98,10 @@ Templates.
 
 §4.4.2 recommends `https`; §4.4.3 recommends the default ports.
 
-- `http` with port 80 by default is all the client speaks today; `https`
-  waits for TLS. **Partial (TLS).** The extensions accept `https` in
-  templates and well-known URIs (and `ws`/`wss`, RFC 8307), so no API
-  change is needed when TLS lands.
+- The client speaks `http` (port 80 by default) and, with
+  `Builder::tls`, `https` (port 443 by default). The extensions accept
+  both in templates and well-known URIs (and `ws`/`wss`, RFC 8307).
+  **Follows.**
 
 ## Methods (§4.5)
 
@@ -224,12 +226,12 @@ dropped (RFC 9298 §4), as their RFCs require. **Follows.**
 - The capsule decoder bounds what it buffers and skips longer capsules;
   binary messages are decoded strictly and bounded by the caller's limit
   (`Client::send_binary`, `bhttp::read_request`).
-- HTTPS-only protections (certificate checks, `Secure` cookies, HSTS) wait
-  for TLS. **Partial (TLS).**
+- HTTPS-only protections: certificate checks are part of the `tls`
+  feature, the cookie store honours `Secure`, and `Builder::hsts` keeps
+  a client on `https` (RFC 6797).
 
 ## Follow-up
 
-- Cookies (RFC 6265bis) if an application needs a client cookie store.
-- TLS (browntls): `https`, certificate checks, IP proxying (RFC 9484
-  requires TLS or QUIC), HTTP/2 coalescing.
+- TLS (browntls): IP proxying (RFC 9484 requires TLS or QUIC) and HTTP/2
+  coalescing.
 - Optional helpers for browser-facing deployments (§4.13).
