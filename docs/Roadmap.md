@@ -72,6 +72,7 @@ then in the high-level API
 | Basic, Bearer | RFC 7617, RFC 6750 (with RFC 9700), sans-I/O | Done |
 | Digest | RFC 7616, `Authentication-Info`, sans-I/O | Done |
 | SCRAM, HOBA, Mutual | RFC 7804, RFC 7486, RFC 8120 | Done |
+| Concealed | RFC 9729, sans-I/O | Done |
 | Encrypted content coding | RFC 8188 | Done |
 | Digest Fields | RFC 9530 | Done |
 | Message Signatures | RFC 9421 | Done |

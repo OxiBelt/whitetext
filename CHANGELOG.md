@@ -6,6 +6,15 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-security` (`concealed`): the `Concealed` authentication
+  scheme (RFC 9729), in which the client signs keying material of the TLS
+  connection and the server never has to say that it wants
+  authentication: `ClientKey` makes credentials, `Proof` reads and
+  verifies them, and `Export` is the `Concealed-Auth-Export` field between
+  a frontend and its backend.
+- `whitetext-security`: `crypto::SignatureAlgorithm` has RSASSA-PSS with
+  SHA-256 and SHA-384, and `crypto::VerifyingKey::to_bytes` writes public
+  keys. Providers of their own have to implement it.
 - `whitetext` (`client-cert`): `server::ForwardClientCert` wraps the
   service of a TLS terminating reverse proxy, so that each request it
   forwards carries the certificate of its connection in `Client-Cert` (RFC

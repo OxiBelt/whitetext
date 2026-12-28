@@ -1219,15 +1219,15 @@ mechanisms need (hashes, AEADs, signature algorithms, random numbers), and
 builds HMAC, HKDF, PBKDF2 and constant-time comparison over its hashes.
 The signature table lists `SignatureScheme`s (RSASSA-PSS, RSASSA-PKCS1-v1_5,
 ECDSA P-256 and P-384, Ed25519), which load private keys from PKCS #8 and
-other encodings and public keys from SPKI and others, and sign and verify
-with them; ECDSA signatures are the fixed-length `r || s` that RFC 9421
-uses. The KAM3 group table lists `KamGroup`s (the MODP groups of RFC 3526
-and P-256 and P-521) with the operations of the key exchange of Mutual
-authentication (RFC 8121), which check every received element. The
-`rustcrypto` feature (on by default) provides
-`crypto::rustcrypto::provider()`, built on the RustCrypto crates. A
-provider built on browntls's own primitives can follow once browntls is
-released ([dependencies](Maintenance.md#dependencies)).
+other encodings and public keys from SPKI and others, write public keys,
+and sign and verify with them; ECDSA signatures are the fixed-length
+`r || s` that RFC 9421 uses. The KAM3 group table lists `KamGroup`s (the
+MODP groups of RFC 3526 and P-256 and P-521) with the operations of the key
+exchange of Mutual authentication (RFC 8121), which check every received
+element. The `rustcrypto` feature (on by default) provides
+`crypto::rustcrypto::provider()`, built on the RustCrypto crates. A provider
+built on browntls's own primitives can follow once browntls is released
+([dependencies](Maintenance.md#dependencies)).
 
 Each mechanism is a feature that adds its module. The protocol rules come
 from the newest RFC where two disagree:
@@ -1238,6 +1238,7 @@ from the newest RFC where two disagree:
 | `precis` | PRECIS username and password profiles (RFC 8265, obsoleting RFC 7613; RFC 8264) | Done |
 | `basic` | `Basic` authentication (RFC 7617), with the PRECIS profiles of RFC 8265 for `charset="UTF-8"` and a bound on decoded credentials | Done |
 | `bearer` | `Bearer` tokens (RFC 6750 as updated by RFC 9700): `Authorization`, the form body (only with methods whose content has defined semantics, ASCII only), the URI query by server opt-in only (RFC 9700 §4.3.2 forbids clients to send it), and `WWW-Authenticate` challenges with error codes | Done |
+| `concealed` | `Concealed` authentication (RFC 9729): the exporter context and signed content, credentials and their verification with ECDSA P-256 and P-384, RSASSA-PSS and Ed25519 keys, `Concealed-Auth-Export` between frontend and backend; the caller exports the keying material from its TLS connection | Done |
 | `digest_auth` | `Digest` access authentication (RFC 7616) with `Authentication-Info` (RFC 9110 §11.6.3, obsoleting RFC 7615): `MD5`, `SHA-256`, `SHA-512-256` and `-sess`, `auth` and `auth-int`, `userhash`, `username*`, client sessions with `rspauth` checks, server verification against a password or `H(A1)`, and stateless HMAC nonces | Done |
 | `scram` | SCRAM authentication (RFC 7804): SCRAM-SHA-256 and the legacy SCRAM-SHA-1, client and server, without channel binding | Done |
 | `hoba` | HTTP Origin-Bound Authentication (RFC 7486): challenges, the to-be-signed blob, client results signed and verified with RSA-SHA256 or RSA-SHA1, `Hobareg`; not the registration and JavaScript flows | Done |

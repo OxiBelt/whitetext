@@ -26,6 +26,10 @@ use crate::crypto::{
     SignatureScheme, SigningKey, VerifyingKey,
 };
 
+/// RSASSA-PSS with SHA-256 and a 32-byte salt.
+pub(super) static RSA_PSS_SHA256: Rsa = Rsa(SignatureAlgorithm::RsaPssSha256);
+/// RSASSA-PSS with SHA-384 and a 48-byte salt.
+pub(super) static RSA_PSS_SHA384: Rsa = Rsa(SignatureAlgorithm::RsaPssSha384);
 /// RSASSA-PSS with SHA-512 and a 64-byte salt.
 pub(super) static RSA_PSS_SHA512: Rsa = Rsa(SignatureAlgorithm::RsaPssSha512);
 /// RSASSA-PKCS1-v1_5 with SHA-256.
@@ -130,6 +134,12 @@ impl SigningKey for RsaSigningKey {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let mut rng = Rng(&OsRandom);
         let result = match self.algorithm {
+            SignatureAlgorithm::RsaPssSha256 => self
+                .key
+                .pss_sign_with_rng::<sha2::Sha256, _>(&mut rng, message),
+            SignatureAlgorithm::RsaPssSha384 => self
+                .key
+                .pss_sign_with_rng::<sha2::Sha384, _>(&mut rng, message),
             SignatureAlgorithm::RsaPssSha512 => self
                 .key
                 .pss_sign_with_rng::<sha2::Sha512, _>(&mut rng, message),
@@ -176,8 +186,14 @@ impl VerifyingKey for RsaVerifyingKey {
     }
 
     fn verify(&self, message: &[u8], signature: &[u8]) -> Result<(), CryptoError> {
-        // `pss_verify` requires a salt as long as the digest: 64 bytes.
+        // `pss_verify` requires a salt as long as the digest.
         let result = match self.algorithm {
+            SignatureAlgorithm::RsaPssSha256 => {
+                self.key.pss_verify::<sha2::Sha256>(message, signature)
+            }
+            SignatureAlgorithm::RsaPssSha384 => {
+                self.key.pss_verify::<sha2::Sha384>(message, signature)
+            }
             SignatureAlgorithm::RsaPssSha512 => {
                 self.key.pss_verify::<sha2::Sha512>(message, signature)
             }
@@ -190,6 +206,18 @@ impl VerifyingKey for RsaVerifyingKey {
             _ => return Err(CryptoError::Unsupported),
         };
         result.map_err(|_| CryptoError::BadSignature)
+    }
+
+    fn to_bytes(&self, format: PublicKeyFormat) -> Result<Vec<u8>, CryptoError> {
+        use rsa::pkcs1::EncodeRsaPublicKey;
+        use rsa::pkcs8::EncodePublicKey;
+        match format {
+            PublicKeyFormat::SpkiDer => self.key.to_public_key_der().ok(),
+            PublicKeyFormat::Pkcs1Der => self.key.to_pkcs1_der().ok(),
+            _ => return Err(CryptoError::Unsupported),
+        }
+        .map(|der| der.as_bytes().to_vec())
+        .ok_or(CryptoError::InvalidKey)
     }
 }
 
@@ -294,6 +322,19 @@ macro_rules! ecdsa {
                 self.0
                     .verify(message, &signature)
                     .map_err(|_| CryptoError::BadSignature)
+            }
+
+            fn to_bytes(&self, format: PublicKeyFormat) -> Result<Vec<u8>, CryptoError> {
+                use $krate::pkcs8::EncodePublicKey;
+                match format {
+                    PublicKeyFormat::SpkiDer => self
+                        .0
+                        .to_public_key_der()
+                        .map(|der| der.as_bytes().to_vec())
+                        .map_err(|_| CryptoError::InvalidKey),
+                    PublicKeyFormat::Raw => Ok(self.0.to_sec1_point(false).as_bytes().to_vec()),
+                    _ => Err(CryptoError::Unsupported),
+                }
             }
         }
     };
@@ -400,5 +441,18 @@ impl VerifyingKey for Ed25519VerifyingKey {
         self.0
             .verify_strict(message, &signature)
             .map_err(|_| CryptoError::BadSignature)
+    }
+
+    fn to_bytes(&self, format: PublicKeyFormat) -> Result<Vec<u8>, CryptoError> {
+        use ed25519_dalek::pkcs8::EncodePublicKey;
+        match format {
+            PublicKeyFormat::SpkiDer => self
+                .0
+                .to_public_key_der()
+                .map(|der| der.as_bytes().to_vec())
+                .map_err(|_| CryptoError::InvalidKey),
+            PublicKeyFormat::Raw => Ok(self.0.as_bytes().to_vec()),
+            _ => Err(CryptoError::Unsupported),
+        }
     }
 }

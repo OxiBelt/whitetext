@@ -13,6 +13,12 @@ use super::CryptoError;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SignatureAlgorithm {
+    /// RSASSA-PSS (RFC 8017 §8.1) with SHA-256, MGF1 with SHA-256 and a
+    /// 32-byte salt, as TLS 1.3 uses it (RFC 8446 §4.2.3).
+    RsaPssSha256,
+    /// RSASSA-PSS (RFC 8017 §8.1) with SHA-384, MGF1 with SHA-384 and a
+    /// 48-byte salt, as TLS 1.3 uses it (RFC 8446 §4.2.3).
+    RsaPssSha384,
     /// RSASSA-PSS (RFC 8017 §8.1) with SHA-512, MGF1 with SHA-512 and a
     /// 64-byte salt, as RFC 9421 §3.3.1 requires.
     RsaPssSha512,
@@ -36,7 +42,11 @@ impl SignatureAlgorithm {
         match self {
             Self::EcdsaP256Sha256 | Self::Ed25519 => Some(64),
             Self::EcdsaP384Sha384 => Some(96),
-            Self::RsaPssSha512 | Self::RsaPkcs1v15Sha256 | Self::RsaPkcs1v15Sha1 => None,
+            Self::RsaPssSha256
+            | Self::RsaPssSha384
+            | Self::RsaPssSha512
+            | Self::RsaPkcs1v15Sha256
+            | Self::RsaPkcs1v15Sha1 => None,
         }
     }
 }
@@ -58,7 +68,8 @@ pub enum PrivateKeyFormat {
 }
 
 /// The encoding of a public key given to
-/// [`SignatureScheme::verifying_key`].
+/// [`SignatureScheme::verifying_key`] or returned by
+/// [`VerifyingKey::to_bytes`].
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PublicKeyFormat {
@@ -68,7 +79,8 @@ pub enum PublicKeyFormat {
     /// A DER `RSAPublicKey` (PKCS #1, RFC 8017 Appendix A.1.1), for RSA.
     Pkcs1Der,
     /// The public key alone: the 32 bytes of RFC 8032 §5.1.5 for Ed25519,
-    /// an uncompressed or compressed SEC 1 point for ECDSA.
+    /// an uncompressed or compressed SEC 1 point for ECDSA, which
+    /// [`VerifyingKey::to_bytes`] always returns uncompressed.
     Raw,
 }
 
@@ -123,4 +135,9 @@ pub trait VerifyingKey: Send + Sync + fmt::Debug {
     /// [`CryptoError::BadSignature`] otherwise, including for a signature
     /// of the wrong length or encoding.
     fn verify(&self, message: &[u8], signature: &[u8]) -> Result<(), CryptoError>;
+
+    /// The key in `format`, in the one encoding that DER or the format
+    /// allows; fails with [`CryptoError::Unsupported`] for a format that
+    /// the algorithm does not use.
+    fn to_bytes(&self, format: PublicKeyFormat) -> Result<Vec<u8>, CryptoError>;
 }
