@@ -906,6 +906,44 @@ attributes are unknown ones. The feature is a sans-I/O module of
 |---|---|---|---|
 | `cookie` | `cookie` | Servers: `SetCookie` checks the grammar and rules of §4.1 when it writes a field (token names, `cookie-octet` values, positive `Max-Age`, host-name `Domain`, `SameSite=None` and the `__Secure-` and `__Host-` prefixes only with `Secure`, no second cookie of one name in a response), `request_cookies` and `find_cookie` read the `Cookie` field lines leniently (§4.2). User agents: `SetCookie::parse` is the lenient algorithm of §5.6 (control characters other than a tab and name-value pairs over 4096 bytes ignore the line, attribute values over 1024 bytes are skipped, the last of repeated attributes counts), `parse_cookie_date` the `cookie-date` algorithm (§5.1.1), and `Jar` the storage model (§5.7: host canonicalization of ASCII hosts, domain and path matching, public suffixes through `PublicSuffixes` with single-label domains as the fallback, the 400-day lifetime limit, `Secure` cookies only from secure origins and never overlaid from insecure ones, `HttpOnly` against non-HTTP APIs, `SameSite` with `Context`'s same-site status and top-level navigations, the prefixes, replacement keeping the creation time, eviction of expired, then insecure, then least recently used cookies over 50 per domain and 3000 in all) and retrieval (§5.8.3: longest paths first, then oldest; optional Lax-allowing-unsafe enforcement). Tokio (with `h1`): `client::CookieJar`, a shared `Jar` on the system clock, and `client::Builder::cookie_jar`: every response but interim ones other than 101 stores its cookies (redirect hops and attempts after a challenge included, cache answers excluded), and requests without a `Cookie` field get the jar's cookies, over HTTP/1.1, `h2c` and WebSocket handshakes, tunnels (`CONNECT`) excepted; requests are same-site, and `https`, `wss` and (by default) `localhost` and loopback addresses count as secure | Done |
 
+## Transport security
+
+What keeps clients from talking to a host in cleartext, on top of
+[TLS](#tls):
+
+| Feature | Module | Contents | Status |
+|---|---|---|---|
+| `hsts` | `hsts` | HTTP Strict Transport Security (RFC 6797). `Policy` is the `Strict-Transport-Security` field: a strict parser (§6.1: any syntax error, repeated directive, missing `max-age` or valued `includeSubDomains` refuses the field, unknown directives are skipped), of the first field of a response only (§8.1). `KnownHosts` is the user agent's store (§8): congruent and superdomain matches label by label, without regard to case or a final dot, never for IP addresses; policies that end, are renewed or are ended by `max-age=0`; hosts the application declares (§12.2, §12.3), which no response changes; `upgrade` rewrites a request's scheme and port (§8.3); at most 10,000 hosts from responses, the domain with the most hosts giving way first, so that made-up subdomains do not push out other sites (a domain is the last two labels: there is no public suffix list, so hosts below `co.uk` count as one domain); and a text form to save them. `https_location` is where a server redirects a cleartext request (§7.2, §9). Tokio (with `h1`, enables `tls`): `client::Hsts`, a shared `KnownHosts` on the system clock that `load`s from and `save`s to a file (replaced as a whole, readable by its owner only), and `client::Builder::hsts`: each request, redirect hop, WebSocket handshake and tunnel is upgraded before cookies, cache and authentication see it, fails without a TLS configuration rather than go out in cleartext, and only responses over TLS set policies; `server::StrictTransport`, a service that sends one policy over TLS (`TlsInfo`, or what the application says of a proxy in front) and answers cleartext requests with 308 to `https`, never with the service (§7) | Done |
+| `credential-protection` | `credential_protection` | Servers that receive credentials in cleartext (RFC 10095, BCP 249, §2.4, §4). `Detector` finds them, valid or not, well-formed or not: by default `Authorization`, `Proxy-Authorization`, `Cookie` and the query parameter `access_token`, more fields and parameters or fewer cookies by configuration; content is not looked at. `Credential` tells derived ones (Digest, SCRAM, Mutual, HOBA, Concealed, HTTP signatures) from secrets, `forbidden` is the 403 that every such request gets, `RateLimit` a token bucket on the caller's clock. Tokio (with `h1`): `server::ProtectCredentials`, a service that gives these requests one answer without calling the inner service, closes HTTP/1.1 connections, and passes the credentials to a hook in tasks of their own, 10 per minute by default for all clients, since a service does not know the client's address; it goes around `StrictTransport`, not inside | Done |
+
+Host names must be ASCII (A-labels): U-labels are not mapped, since that
+needs the IDNA tables, and `Uri` cannot hold them.
+
+The client keeps credentials off cleartext channels by itself, without a
+feature (RFC 10095 §3): it does not send an `http` or `ws` request with
+`Authorization`, `Proxy-Authorization` or a value marked sensitive
+(`ErrorKind::InsecureCredentials`, before it connects), follows no redirect
+to one, and gives challenges of an `http` origin no credentials, unless
+`client::Builder::allow_insecure_credentials` or, for challenges, the
+authenticator (`allow_insecure_http`) says so. Loopback hosts are exempt. The
+check comes after the HSTS upgrade. It is about request fields only: secrets
+in the URI or the content are the caller's to keep off `http`, and cookies
+follow their `Secure` attribute.
+
+This also holds for reverse proxies: `Client-Cert` (RFC 9440) and
+`Concealed-Auth-Export` (RFC 9729) are marked sensitive, so a proxy that sends
+them in cleartext to a server on another host has to allow that, for a network
+that is protected otherwise (RFC 9440 §4, RFC 9729 §6.2).
+
+Left to the deployment: not to listen for cleartext at all (RFC 10095 §2.2),
+which is safer than to answer it, and HTTPS records for the server's name
+(§2.1). Over `h2c` a refused request does not end the connection.
+
+Not done of RFC 10095 §3.1: HTTPS records (RFC 9460), which a client SHOULD
+query for, need a DNS client; the client resolves names through the operating
+system. Nor does the client read the `secret-token` URIs of RFC 8959 (§2.3
+of RFC 10095, a MAY).
+
 ## Data formats
 
 Formats of message content that carry structured data. Each is a sans-I/O
@@ -1467,7 +1505,8 @@ challenges, so none of them is like the authenticators and wrappers above:
   sends no credentials, and the server ignores them.
 
 On `http`, the opt-in above stands in for rules such as sending `Bearer`
-tokens over TLS only.
+tokens over TLS only. Other authenticators, closures included, need one too
+([Transport security](#transport-security)).
 
 ## Open design questions
 

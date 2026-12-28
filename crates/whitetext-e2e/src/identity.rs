@@ -199,7 +199,10 @@ pub(crate) async fn frontend(
     backend_protocol: &str,
     backend: &str,
 ) -> Result<(), String> {
-    let client = transport::client(backend_protocol)?.build();
+    // The backend is another host, and the network is the run's own.
+    let client = transport::client(backend_protocol)?
+        .allow_insecure_credentials(true)
+        .build();
     let backend = Authority::from_bytes(backend.as_bytes())
         .map_err(|error| format!("invalid backend {backend}: {error}"))?;
     let forward = move |mut request: Request<Body>| {

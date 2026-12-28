@@ -40,10 +40,12 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "connect-udp",
   "content-disposition",
   "cookie",
+  "credential-protection",
   "delta",
   "deprecation",
   "form-data",
   "forwarded",
+  "hsts",
   "immutable",
   "incremental",
   "iri",
@@ -588,6 +590,27 @@ bench = false
 [[bin]]
 name = "cookie_jar"
 path = "fuzz_targets/cookie_jar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hsts_fields"
+path = "fuzz_targets/hsts_fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hsts_hosts"
+path = "fuzz_targets/hsts_hosts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "credential_protection"
+path = "fuzz_targets/credential_protection.rs"
 test = false
 doc = false
 bench = false

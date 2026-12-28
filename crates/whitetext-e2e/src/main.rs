@@ -73,7 +73,11 @@
 //! - `drafts-client <protocol> <base> <all | upload>` and
 //!   `drafts-server <protocol> <port>`: resumable uploads,
 //!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
-//!   ([`drafts`]).
+//!   ([`drafts`]);
+//! - `strict-client <protocol> <cleartext base> <TLS base> <file>`,
+//!   `strict-server <protocol> <cleartext port> <TLS port>` and
+//!   `hsts-client <protocol> <cleartext base> <TLS base>`: HTTP Strict
+//!   Transport Security and credentials in cleartext ([`strict`]).
 //!
 //! `capabilities` also names the extensions of [`FEATURES`] after the
 //! protocols; the harness runs them over cleartext `http/1.1` and `h2c`.
@@ -102,6 +106,7 @@ mod identity;
 mod proxy;
 mod schedule;
 mod semantics;
+mod strict;
 mod transport;
 mod webdav;
 mod websocket;
@@ -185,7 +190,10 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      data-client <protocol> <base> <convert | store> | \
                      data-server <protocol> <port> | \
                      drafts-client <protocol> <base> <all | upload> | \
-                     drafts-server <protocol> <port>>";
+                     drafts-server <protocol> <port> | \
+                     strict-client <protocol> <cleartext base> <TLS base> <file> | \
+                     strict-server <protocol> <cleartext port> <TLS port> | \
+                     hsts-client <protocol> <cleartext base> <TLS base>>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -414,6 +422,22 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        ["strict-client", protocol, base, tls_base, file] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(strict::client(protocol, base, tls_base, file))),
+            Err(code) => code,
+        },
+        ["strict-server", protocol, port, tls_port] => {
+            let ports = check_proxy_protocol(protocol)
+                .and_then(|()| Ok((parse_port(port)?, parse_port(tls_port)?)));
+            match ports {
+                Ok((port, tls_port)) => runtime(report(strict::server(protocol, port, tls_port))),
+                Err(code) => code,
+            }
+        }
+        ["hsts-client", protocol, base, tls_base] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(strict::hsts_client(protocol, base, tls_base))),
+            Err(code) => code,
+        },
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
