@@ -16,6 +16,9 @@ const CA: &str = "/pki/ca.crt";
 const CERTIFICATE: &str = "/pki/server.crt";
 const KEY: &str = "/pki/server.key";
 
+/// A certificate with its chain, and its key.
+pub(crate) type Identity = (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>);
+
 /// What a protocol of the harness runs over.
 struct Transport {
     tls: bool,
@@ -56,14 +59,8 @@ pub(crate) fn client(protocol: &str) -> Result<client::Builder, String> {
     if !tls {
         return Ok(builder.http2_prior_knowledge(http2));
     }
-    let mut roots = RootCertStore::empty();
-    for certificate in certificates(CA)? {
-        roots
-            .add(certificate)
-            .map_err(|error| format!("{CA}: {error}"))?;
-    }
     let config = ClientConfig::builder()
-        .with_root_certificates(Arc::new(roots))
+        .with_root_certificates(roots()?)
         .with_no_client_auth();
     Ok(builder
         .tls(config)
@@ -79,12 +76,29 @@ pub(crate) fn server(protocol: &str) -> Result<server::Builder, String> {
     if !tls {
         return Ok(builder);
     }
-    let key = PrivateKeyDer::from_pem_file(KEY).map_err(|error| format!("{KEY}: {error}"))?;
+    let (certificates, key) = identity()?;
     let config = ServerConfig::builder()
         .with_no_client_auth()
-        .with_single_cert(certificates(CERTIFICATE)?, key)
+        .with_single_cert(certificates, key)
         .map_err(|error| format!("{CERTIFICATE}: {error}"))?;
     Ok(builder.tls(config))
+}
+
+/// The authority of the run, which servers and clients trust.
+pub(crate) fn roots() -> Result<Arc<RootCertStore>, String> {
+    let mut roots = RootCertStore::empty();
+    for certificate in certificates(CA)? {
+        roots
+            .add(certificate)
+            .map_err(|error| format!("{CA}: {error}"))?;
+    }
+    Ok(Arc::new(roots))
+}
+
+/// The certificate and key of every server of the run.
+pub(crate) fn identity() -> Result<Identity, String> {
+    let key = PrivateKeyDer::from_pem_file(KEY).map_err(|error| format!("{KEY}: {error}"))?;
+    Ok((certificates(CERTIFICATE)?, key))
 }
 
 fn certificates(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {

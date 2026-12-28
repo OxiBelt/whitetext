@@ -147,6 +147,11 @@ pub const TARGETS: &[Target] = &[
     ("sec_scram", crate::sec_scram, crate::sec_scram::seeds),
     ("sec_hoba", crate::sec_hoba, crate::sec_hoba::seeds),
     (
+        "sec_concealed",
+        crate::sec_concealed,
+        crate::sec_concealed::seeds,
+    ),
+    (
         "sec_mutual",
         crate::sec_mutual,
         crate::sec_mutual::sec_mutual_seeds,
@@ -161,6 +166,7 @@ pub const TARGETS: &[Target] = &[
         crate::proxy_fields,
         crate::seeds_proxy::proxy_fields,
     ),
+    ("client_cert", crate::client_cert, crate::client_cert::seeds),
     (
         "capsule_stream",
         crate::capsule_stream,
@@ -205,6 +211,21 @@ pub const TARGETS: &[Target] = &[
         "cookie_jar",
         crate::cookie_jar,
         crate::seeds_cookie::cookie_jar,
+    ),
+    (
+        "hsts_fields",
+        crate::hsts_fields,
+        crate::seeds_transport::hsts_fields,
+    ),
+    (
+        "hsts_hosts",
+        crate::hsts_hosts,
+        crate::seeds_transport::hsts_hosts,
+    ),
+    (
+        "credential_protection",
+        crate::credential_protection,
+        crate::seeds_transport::credential_protection,
     ),
     ("cbor", crate::cbor, crate::seeds_data::cbor),
     (

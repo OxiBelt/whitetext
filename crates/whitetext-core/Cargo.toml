@@ -161,6 +161,10 @@ proxy-status = ["sf"]
 # Loop detection in CDNs, the `CDN-Loop` field (RFC 8586):
 # `whitetext_core::cdn_loop`.
 cdn-loop = []
+# The client certificate that a TLS terminating reverse proxy passes on, the
+# `Client-Cert` and `Client-Cert-Chain` fields (RFC 9440):
+# `whitetext_core::client_cert`.
+client-cert = ["sf"]
 # Well-known URIs (RFC 8615): `whitetext_core::well_known`.
 well-known = []
 # The Capsule Protocol and HTTP Datagrams (RFC 9297):
@@ -192,6 +196,12 @@ pre-denied = ["sf"]
 # itself obsoleting RFC 2965 and RFC 2109): `whitetext_core::cookie`, the
 # `Set-Cookie` and `Cookie` fields and a user agent's cookie store.
 cookie = []
+# HTTP Strict Transport Security (RFC 6797): `whitetext_core::hsts`, the
+# `Strict-Transport-Security` field and a user agent's Known HSTS Hosts.
+hsts = []
+# Credentials that a server received over an insecure channel (RFC 10095):
+# `whitetext_core::credential_protection`.
+credential-protection = ["cookie"]
 # HTTP over TLS without I/O (RFC 9110 §4.3.4, RFC 9113 §3.2):
 # `whitetext_core::tls`, the ALPN identifiers of the HTTP versions and the
 # identity a client checks the server's certificate against.

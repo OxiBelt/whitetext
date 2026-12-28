@@ -11,8 +11,7 @@ TCP and TLS:
 - `whitetext -> whitetext (caching)`: the `whitetext-e2e caching-client`
   checks of the caching extensions (RFC 8246, 5861, 9211, 9213, 9875, RFC
   9111 §4.3.5), live content (RFC 8673) and Memento (RFC 7089) against the
-  routes under `/caching/` of the whitetext semantics server, over the
-  cleartext protocols (`CACHING`);
+  routes under `/caching/` of the whitetext semantics server;
 - `curl -> whitetext`: curl requests to the whitetext semantics server, one
   scenario per entry of `CURL_CHECKS`.
 
@@ -35,9 +34,6 @@ ETAG = '"e2e-1"'
 LAST_MODIFIED = "Thu, 01 Jan 2026 00:00:00 GMT"
 # The HTTP protocols, which run the scenarios.
 HTTP = ("http1", "h2c", "http1-tls", "h2")
-# The protocols of the caching client's checks: cleartext only, since
-# `Client::get_memento` follows only `http` targets.
-CACHING = ("http1", "h2c")
 # How long the semantics server may take to answer, in seconds.
 READY_TIMEOUT = 60
 
@@ -240,8 +236,7 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
             continue
         names.append(f"whitetext -> {suite} ({protocol}, semantics)")
         names.append(f"whitetext -> whitetext ({protocol}, semantics)")
-        if protocol in CACHING:
-            names.append(f"whitetext -> whitetext ({protocol}, caching)")
+        names.append(f"whitetext -> whitetext ({protocol}, caching)")
         names.extend(name for name, _ in curl_checks(protocol))
     return names
 
@@ -332,13 +327,12 @@ def run(
         )
         result(names[1], None if client.returncode == 0 else
                f"{client.stdout.strip()} {client.stderr.strip()}".strip())
-        if protocol in CACHING:
-            client = docker(
-                "run", "--rm", *current.options, image,
-                "caching-client", spec.capability, f"{spec.scheme}://{host}:{PORT}",
-            )
-            result(names[2], None if client.returncode == 0 else
-                   f"{client.stdout.strip()} {client.stderr.strip()}".strip())
+        client = docker(
+            "run", "--rm", *current.options, image,
+            "caching-client", spec.capability, f"{spec.scheme}://{host}:{PORT}",
+        )
+        result(names[2], None if client.returncode == 0 else
+               f"{client.stdout.strip()} {client.stderr.strip()}".strip())
         for name, check in curl_checks(protocol):
             done = curl(spec, host, check.path, *check.args)
             if done.returncode != 0:

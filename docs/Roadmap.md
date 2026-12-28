@@ -72,10 +72,11 @@ then in the high-level API
 | Basic, Bearer | RFC 7617, RFC 6750 (with RFC 9700), sans-I/O | Done |
 | Digest | RFC 7616, `Authentication-Info`, sans-I/O | Done |
 | SCRAM, HOBA, Mutual | RFC 7804, RFC 7486, RFC 8120 | Done |
+| Concealed | RFC 9729, sans-I/O | Done |
 | Encrypted content coding | RFC 8188 | Done |
 | Digest Fields | RFC 9530 | Done |
 | Message Signatures | RFC 9421 | Done |
-| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM and Mutual authenticators and server wrappers done; the Docker end-to-end matrix runs all five, `Basic` with nginx and httpd and `Digest` with httpd too | In progress |
+| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM and Mutual authenticators and server wrappers and `Concealed` authentication bound to the TLS connection done; the Docker end-to-end matrix runs them, `Basic` with nginx and httpd and `Digest` with httpd too, and `Concealed` in both directions with an independent client and server on pyOpenSSL | In progress |
 
 ## Content codings
 
@@ -192,6 +193,8 @@ run in cleartext and over TLS.
 | `Proxy-Status` for gateways | RFC 9209: client errors mapped to proxy error types, error responses | Done |
 | `CDN-Loop` field | RFC 8586: entries, identifiers, counting, `cdn_loop` module (sans-I/O) | Done |
 | `CDN-Loop` in the server | RFC 8586: `server::DetectCdnLoop` refuses loops and adds the entry | Done |
+| Client certificate fields | RFC 9440: `Client-Cert`, `Client-Cert-Chain`, sanitizing and `Vary` rules, `client_cert` module (sans-I/O) | Done |
+| Client certificates in the server | RFC 9440: `server::ForwardClientCert` for reverse proxies, `server::AcceptClientCert` for the servers behind them, in the Docker end-to-end matrix with nginx on either side | Done |
 | Well-known URIs | RFC 8615: names, paths, URIs, `well_known` module (sans-I/O) | Done |
 | Well-known URIs in the client and server | RFC 8615: `server::WellKnownRoutes`, `Client::well_known` | Done |
 | Capsule Protocol | RFC 9297: capsules, `DATAGRAM`, `Capsule-Protocol`, `capsule` module (sans-I/O); HTTP/3 datagrams wait for HTTP/3 | Done |
@@ -243,6 +246,20 @@ obsoletes RFC 6265, RFC 2965 and RFC 2109
 | Cookie store | RFC 6265bis: the storage and retrieval models, `cookie::Jar` (sans-I/O) | Sans-I/O done |
 | Cookies in the client | RFC 6265bis: `client::CookieJar` and `Builder::cookie_jar` store and send cookies over HTTP/1.1, `h2c` and WebSocket handshakes; servers use the sans-I/O `SetCookie` and `request_cookies` | Done |
 | Legacy cookies | RFC 2965 (`Set-Cookie2`, `Cookie2`) and RFC 2109 are obsolete: not supported | Done |
+
+## Transport security
+
+Keeping requests and credentials out of cleartext connections
+([Transport security](Architecture.md#transport-security)):
+
+| Step | Scope | Status |
+|---|---|---|
+| HSTS | RFC 6797: the `Strict-Transport-Security` field and the Known HSTS Hosts of a user agent, `hsts` module (sans-I/O) | Done |
+| HSTS in the client | RFC 6797 §8: `client::Hsts` and `client::Builder::hsts`, with the hosts kept in a file | Done |
+| HSTS in the server | RFC 6797 §7: `server::StrictTransport` sends the policy over TLS and redirects cleartext requests | Done |
+| Credentials in the client | RFC 10095 §3: no credentials in cleartext without `client::Builder::allow_insecure_credentials` | Done |
+| Credentials in the server | RFC 10095 §2.4, §4: `credential_protection` module (sans-I/O) and `server::ProtectCredentials` | Done |
+| HTTPS records | RFC 9460, for clients (RFC 10095 §3.1); needs a DNS client | Open |
 
 ## Data formats
 

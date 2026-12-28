@@ -4,10 +4,11 @@ The sans-I/O HTTP security mechanisms of whitetext, landing one at a time:
 HTTP authentication schemes, HTTP Message Signatures, Digest Fields and the
 `aes128gcm` encrypted content coding. In place so far: the cryptography
 interface they share, the PRECIS username and password profiles
-(`precis`), the `Basic`, `Bearer`, `Digest`, SCRAM, HOBA and Mutual
-authentication schemes (`basic`, `bearer`, `digest_auth`, `scram`,
-`hoba`, `mutual`), the `aes128gcm` content coding (`ece`), Digest Fields
-(`digest_fields`) and HTTP Message Signatures (`signatures`).
+(`precis`), the `Basic`, `Bearer`, `Digest`, SCRAM, HOBA, Mutual and
+`Concealed` authentication schemes (`basic`, `bearer`, `digest_auth`,
+`scram`, `hoba`, `mutual`, `concealed`), the `aes128gcm` content coding
+(`ece`), Digest Fields (`digest_fields`) and HTTP Message Signatures
+(`signatures`).
 Applications normally use it as `whitetext::security` through the
 [`whitetext`](https://crates.io/crates/whitetext) crate.
 
