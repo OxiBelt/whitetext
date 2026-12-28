@@ -8,11 +8,11 @@
 mod tls_support;
 
 use whitetext::client::Client;
-use whitetext::client_cert::ClientCert;
+use whitetext::client_cert::{self, ClientCert};
 use whitetext::server::{AcceptClientCert, ForwardClientCert, Server, Service};
 use whitetext::{
-    Authority, Body, HeaderMap, HeaderName, HeaderValue, Method, Request, RequestHead, Response,
-    ResponseHead, Scheme, StatusCode, Uri,
+    Authority, Body, ErrorKind, HeaderMap, HeaderName, HeaderValue, Method, Request, RequestHead,
+    Response, ResponseHead, Scheme, StatusCode, Uri,
 };
 
 /// An empty SEQUENCE.
@@ -159,7 +159,7 @@ async fn certificates_are_passed_on() {
         let server = server.bind("127.0.0.1:0").await.unwrap();
         let port = server.local_addr().unwrap().port();
         tokio::spawn(server.serve(ForwardClientCert::new(record).chain(chain)));
-        let uri = format!("https://localhost:{port}/");
+        let uri = format!("https://127.0.0.1:{port}/");
         let expected = format!("{client_len} {}", usize::from(chain));
         for http2 in [false, cfg!(feature = "h2")] {
             let builder = || {
@@ -220,7 +220,7 @@ async fn optional_certificates() {
         .unwrap();
     let port = server.local_addr().unwrap().port();
     tokio::spawn(server.serve(ForwardClientCert::new(forward(backend().await))));
-    let uri = format!("https://localhost:{port}/");
+    let uri = format!("https://127.0.0.1:{port}/");
     let forged = [("client-cert", EMPTY)];
     let client = Client::builder().tls(pki.client_config(&[])).build();
     let response = client.request(get(&uri, &forged)).await.unwrap();
@@ -247,9 +247,21 @@ async fn nominated_fields() {
         let client = client.https_http2(false).build();
         for options in ["client-cert", "\"x, client-cert, y\""] {
             let fields = [("connection", options)];
-            let request = get(&format!("https://localhost:{port}/"), &fields);
+            let request = get(&format!("https://127.0.0.1:{port}/"), &fields);
             let response = client.request(request).await.unwrap();
             assert_eq!(text(response).await, format!("{} 0", pki.client.der.len()));
         }
     }
+}
+
+/// A proxy sends the certificate in cleartext to a server on another host
+/// only if it was told that it may.
+#[tokio::test]
+async fn cleartext_to_another_host() {
+    let cert = ClientCert::new([0x30, 0]).unwrap();
+    // Nobody is there (RFC 5737): the request fails before it connects.
+    let mut request = get("http://192.0.2.1/", &[]);
+    client_cert::replace(request.headers_mut(), Some(&cert));
+    let error = Client::new().request(request).await.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::InsecureCredentials));
 }

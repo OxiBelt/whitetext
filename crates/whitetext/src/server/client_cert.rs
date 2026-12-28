@@ -34,6 +34,12 @@ use crate::body::Body;
 /// the proxy must take requests from the proxy only, or clients could send
 /// it a `Client-Cert` of their own.
 ///
+/// The field is marked sensitive, so the crate's client sends it in
+/// cleartext to loopback hosts only. If the server is on another host and
+/// the network between is protected otherwise, the client of the proxy
+/// needs `client::Builder::allow_insecure_credentials`; without it, those
+/// requests fail before they connect.
+///
 /// ```no_run
 /// # #[cfg(feature = "tls")]
 /// # async fn run(
