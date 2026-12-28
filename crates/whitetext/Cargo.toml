@@ -248,7 +248,7 @@ tls = ["dep:browntls", "whitetext-core/tls", "whitetext-h2?/tls"]
 tls12 = ["tls", "browntls/tls12"]
 # HTTP Strict Transport Security (RFC 6797): `whitetext::hsts`, and with
 # `h1` `client::Hsts` for `client::Builder::hsts`, the hosts that the client
-# reaches over TLS only; enables `tls`.
+# reaches over TLS only, and `server::StrictTransport`; enables `tls`.
 hsts = ["tls", "whitetext-core/hsts"]
 
 # The content codings (RFC 9110 §8.4.1): `whitetext::compression`
