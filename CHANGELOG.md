@@ -41,6 +41,43 @@ published crate of the workspace (docs/Maintenance.md#releases).
   responses that depend on the certificate out of other clients' caches.
   `header::remove_reserved` does the sanitizing for any field that only a
   proxy may write.
+- `whitetext`: new `hsts` feature (enables `tls`), HTTP Strict Transport
+  Security in the client (RFC 6797): `client::Hsts` with
+  `client::Builder::hsts` notes the hosts whose responses over TLS carry
+  `Strict-Transport-Security`, and sends every `http` and `ws` request to
+  them over TLS, redirect hops, WebSocket handshakes, tunnels and
+  resumable uploads included. `Hsts::save` and `Hsts::load` keep the hosts
+  in a file.
+- `whitetext` (`hsts`): `server::StrictTransport` wraps a service so that
+  clients use it over TLS only: responses over TLS carry the policy, and
+  cleartext requests are redirected to `https` with 308.
+- `whitetext`: the client sends no credentials in cleartext (RFC 10095 §3).
+  **Changed:** an `http` or `ws` request with `Authorization`,
+  `Proxy-Authorization` or a value marked sensitive fails with the new
+  `ErrorKind::InsecureCredentials`, a redirect to one is not followed, and
+  an `Authenticator` answers challenges of an `http` origin only if its new
+  `allows_insecure_http` says so. Loopback hosts are exempt, and
+  `client::Builder::allow_insecure_credentials` allows it for all.
+- `whitetext-core`: new `credential-protection` feature, credentials that a
+  server received over an insecure channel (RFC 10095) without I/O:
+  `credential_protection::Detector` finds them in the fields, cookies and
+  query of a request, `forbidden` is the answer, and `RateLimit` bounds
+  their revocation.
+- `whitetext`: the `credential-protection` feature passes it through as
+  `whitetext::credential_protection`, and with `h1` adds
+  `server::ProtectCredentials`: cleartext requests with credentials get the
+  same 403 whether these are valid or not, and `on_exposed` reports the
+  credentials at a limited rate.
+- `whitetext` (`memento`): `Client::get_memento` follows the way to a
+  Memento to `https` URIs too when the client has a TLS configuration.
+- `whitetext-core`: new `hsts` feature, HTTP Strict Transport Security (RFC
+  6797) without I/O: `hsts::Policy` reads and writes
+  `Strict-Transport-Security`, `hsts::KnownHosts` keeps the hosts that a
+  user agent reaches over `https` only (from responses, or declared by the
+  application), turns `http` requests to them into `https` ones and saves
+  them as text, and `hsts::https_location` gives servers the target of
+  their redirect to `https`. `HeaderName::STRICT_TRANSPORT_SECURITY` is
+  always available.
 - Docker end-to-end tests: groupware scenarios (`tests/e2e/groupware.py`)
   of CalDAV, CardDAV, collection synchronization and CalDAV scheduling,
   in the jobs of the nginx suite. A Python client on the `caldav` library

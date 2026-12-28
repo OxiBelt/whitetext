@@ -110,6 +110,9 @@ impl Client {
             if redirect.apply(&mut next).is_err() {
                 return Ok(response);
             }
+            // The policy sees where the request would go.
+            #[cfg(feature = "hsts")]
+            self.upgrade(&mut next);
             if let Some(policy) = &self.inner.config.redirect_policy {
                 let attempt = RedirectAttempt {
                     request: &sent,
@@ -120,6 +123,9 @@ impl Client {
                 if !policy.0.follow(&attempt, &mut next) {
                     return Ok(response);
                 }
+            }
+            if self.protect(&mut next).is_err() {
+                return Ok(response);
             }
             // The policy may have changed the target: the next base is the
             // request that is sent, which the client must still support.

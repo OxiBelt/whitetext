@@ -111,6 +111,7 @@ mod connect_tcp;
 mod connect_udp;
 #[cfg(feature = "cookie")]
 mod cookie;
+mod credentials;
 #[cfg(feature = "compression-dictionary")]
 mod dictionary;
 #[cfg(feature = "digest-auth")]
@@ -118,9 +119,10 @@ mod digest;
 mod exchange;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(feature = "hsts")]
+mod hsts;
 #[cfg(feature = "live-ranges")]
 mod live;
-#[cfg(any(feature = "cookie", feature = "compression-dictionary"))]
 mod loopback;
 #[cfg(feature = "memento")]
 mod memento;
@@ -190,6 +192,8 @@ pub(crate) use dictionary::Keeper;
 pub use dictionary::{DEFAULT_MAX_DICTIONARIES, DEFAULT_MAX_DICTIONARY, Dictionaries};
 #[cfg(feature = "digest-auth")]
 pub use digest::DigestAuthenticator;
+#[cfg(feature = "hsts")]
+pub use hsts::Hsts;
 #[cfg(feature = "live-ranges")]
 pub use live::LiveResponse;
 #[cfg(feature = "memento")]
@@ -224,6 +228,8 @@ struct Config {
     idle_timeout: Duration,
     max_idle_per_host: usize,
     user_agent: Option<HeaderValue>,
+    /// Whether credentials may go out in cleartext.
+    insecure_credentials: bool,
     /// The HTTP/2 settings, when requests use `h2c` with prior knowledge.
     #[cfg(feature = "h2")]
     http2: Option<whitetext_h2::Config>,
@@ -257,6 +263,9 @@ struct Config {
     /// Stores the cookies of responses and adds them to requests.
     #[cfg(feature = "cookie")]
     cookie_jar: Option<CookieJar>,
+    /// The hosts to reach over TLS only.
+    #[cfg(feature = "hsts")]
+    hsts: Option<Hsts>,
     /// Asks for encoded responses and decodes them.
     #[cfg(feature = "compression")]
     decompress: Option<DecodeOptions>,
@@ -276,6 +285,7 @@ impl Default for Config {
                 "whitetext/",
                 env!("CARGO_PKG_VERSION")
             ))),
+            insecure_credentials: false,
             #[cfg(feature = "h2")]
             http2: None,
             #[cfg(feature = "tls")]
@@ -298,6 +308,8 @@ impl Default for Config {
             alt_svc_origins: 256,
             #[cfg(feature = "cookie")]
             cookie_jar: None,
+            #[cfg(feature = "hsts")]
+            hsts: None,
             #[cfg(feature = "compression")]
             decompress: None,
             #[cfg(feature = "compression-dictionary")]
@@ -410,7 +422,8 @@ impl Builder {
     /// ([`follow_redirects`](Self::follow_redirects)): it can refuse it or
     /// change the next request. Without one, every redirect to a
     /// scheme the client supports is followed, up to the limit, even from
-    /// `https` to `http`.
+    /// `https` to `http` (without credentials in cleartext,
+    /// [`allow_insecure_credentials`](Self::allow_insecure_credentials)).
     #[cfg(feature = "redirect")]
     pub fn redirect_policy(mut self, policy: impl RedirectPolicy + 'static) -> Self {
         self.config.redirect_policy = Some(redirect::Shared(Arc::new(policy)));
@@ -576,8 +589,9 @@ impl Client {
     /// Sends `request` and returns the response once its head arrives; its
     /// body streams in as it is read.
     ///
-    /// The request needs an authority and the scheme `http`, or `https` with
-    /// `Builder::tls` (feature `tls`). `Host`,
+    /// The request needs an authority and the scheme `http`, without
+    /// credentials ([`Builder::allow_insecure_credentials`]), or `https`
+    /// with `Builder::tls` (feature `tls`). `Host`,
     /// `User-Agent` and the body framing (`Content-Length` for a body of
     /// known length, chunked otherwise) are added when absent. The chunked
     /// coding assumes an HTTP/1.1 server (RFC 9112 §6.1); for a server
@@ -641,9 +655,10 @@ impl Client {
     /// Sends `request` through every layer that the client has.
     async fn route(
         &self,
-        request: Request<Body>,
+        mut request: Request<Body>,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
+        self.protect(&mut request.head)?;
         #[cfg(feature = "compression")]
         return self.decompressed(request, on_informational).await;
         #[cfg(not(feature = "compression"))]
@@ -743,6 +758,10 @@ impl Client {
         #[cfg(feature = "cookie")]
         if let Ok(response) = &response {
             self.store_cookies(cookie_target.as_ref(), &response.head);
+        }
+        #[cfg(feature = "hsts")]
+        if let Ok(response) = &response {
+            self.note_policy(&key, &response.head);
         }
         // A 419 (Purpose Declined) is not for display: its content, which
         // should be empty, is discarded (draft-ietf-httpbis-pre-denied-01

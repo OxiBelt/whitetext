@@ -3,7 +3,7 @@
 use whitetext_core::date::HttpDate;
 use whitetext_core::memento::{Links, ask};
 use whitetext_core::uri::Reference;
-use whitetext_core::{HeaderName, Method, Request, RequestHead, Response, Scheme, StatusCode, Uri};
+use whitetext_core::{HeaderName, Method, Request, RequestHead, Response, StatusCode, Uri};
 
 use super::Client;
 use crate::body::Body;
@@ -37,16 +37,18 @@ impl MementoResponse {
     }
 }
 
-/// The URI of `reference` resolved against `base`, if the client can send
-/// a request to it: an `http` URI (`https` waits for TLS).
-fn next_target(reference: &[u8], base: &Uri) -> Option<Uri> {
-    let reference = Reference::parse_lenient(reference).ok()?;
-    let resolved = reference.resolve(&Reference::from(base)).ok()?;
-    let uri = resolved.to_uri().ok()?;
-    (uri.scheme() == Some(&Scheme::HTTP)).then_some(uri)
-}
-
 impl Client {
+    /// The URI of `reference` resolved against `base`, if the client can
+    /// send a request to it: an `http` URI, or `https` with TLS.
+    fn next_target(&self, reference: &[u8], base: &Uri) -> Option<Uri> {
+        let reference = Reference::parse_lenient(reference).ok()?;
+        let resolved = reference.resolve(&Reference::from(base)).ok()?;
+        let uri = resolved.to_uri().ok()?;
+        uri.scheme()
+            .is_some_and(|scheme| self.supports(scheme))
+            .then_some(uri)
+    }
+
     /// Gets the state of the resource at `uri` at `datetime` (RFC 7089
     /// §4): sends a `GET` with `Accept-Datetime` and follows the way to
     /// the Memento, up to [`MAX_MEMENTO_REQUESTS`] requests:
@@ -58,10 +60,11 @@ impl Client {
     /// - another response that links to a TimeGate, such as an Original
     ///   Resource's (§4.1), is followed to the first TimeGate once.
     ///
-    /// Other responses, a target the client cannot reach (one that is not
-    /// an `http` URI), and the last allowed request end the way, with
-    /// that response: [`MementoResponse::is_memento`] tells whether it
-    /// reached a Memento. With
+    /// Other responses, a target the client cannot reach (one that is
+    /// neither an `http` URI nor, with `Builder::tls`, an `https` one),
+    /// and the last allowed request end the way, with that response:
+    /// [`MementoResponse::is_memento`] tells whether it reached a
+    /// Memento. With
     /// [`Builder::follow_redirects`](super::Builder::follow_redirects),
     /// each of these requests may also follow redirects on its own, so
     /// the bound counts the requests made here, not those redirects.
@@ -78,6 +81,10 @@ impl Client {
         let mut followed_timegate = false;
         let mut sent = 0;
         loop {
+            #[cfg(feature = "hsts")]
+            {
+                target = self.upgraded_uri(target);
+            }
             let mut head = RequestHead::from_uri(Method::GET, target.clone());
             ask(&mut head.headers, datetime);
             let response = self.request(Request::new(head, Body::empty())).await?;
@@ -89,10 +96,10 @@ impl Client {
                 response
                     .headers()
                     .get(HeaderName::LOCATION)
-                    .and_then(|location| next_target(location.as_bytes(), &target))
+                    .and_then(|location| self.next_target(location.as_bytes(), &target))
             } else if !followed_timegate && let Some(timegate) = links.timegates.first() {
                 followed_timegate = true;
-                next_target(timegate.as_bytes(), &target)
+                self.next_target(timegate.as_bytes(), &target)
             } else {
                 None
             };

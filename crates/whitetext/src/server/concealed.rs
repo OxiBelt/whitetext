@@ -166,7 +166,11 @@ where
 /// always, and its name from `Connection`. The service forwards the request
 /// with both fields unchanged, over a connection that nobody else can read
 /// or write, to a server such as [`AcceptConcealed`] with
-/// [`behind_frontend`](AcceptConcealed::behind_frontend).
+/// [`behind_frontend`](AcceptConcealed::behind_frontend). The crate's client
+/// sends these fields in cleartext to loopback hosts only: if the server is
+/// on another host and the network between is protected otherwise, the
+/// client of the frontend needs
+/// `client::Builder::allow_insecure_credentials`.
 ///
 /// It has to see the requests as the server got them, before any wrapper
 /// replaces their bodies or changes `Authorization`. The head in
