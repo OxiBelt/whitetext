@@ -69,8 +69,7 @@ Dependabot.
   `whitetext-e2e caching-client` checks with the client cache (immutable
   reloads, `stale-while-revalidate`, `Cache-Status`, `CDN-Cache-Control`,
   cache groups, freshening with `HEAD`), `Client::get_live` and
-  `Client::get_memento` over the cleartext protocols (`get_memento`
-  follows only `http` targets); curl checks an immutable response, a range of
+  `Client::get_memento`; curl checks an immutable response, a range of
   live content (`bytes 0-5/*`) and the Memento TimeGate (`302`, `400`,
   followed), TimeMap and Memento fields.
 - **Cookies** (`cookies.py`, draft-ietf-httpbis-rfc6265bis-22): for the
@@ -448,6 +447,30 @@ protocol as `whitetext-drafts-<protocol>` on port 8092.
 The peer's commands are `drafts-server <capability> <port>` and
 `drafts-client <capability> <base> <all | upload>`, which prints `PASS
 <check>` or `FAIL <check>: <why>` per check and fails if any failed.
+
+## Transport security scenarios
+
+[`strict.py`](strict.py) defines the scenarios of HTTP Strict Transport
+Security (RFC 6797) and of credentials in cleartext (RFC 10095), for
+`http1-tls` and `h2`. Their server is `whitetext-e2e strict-server`
+(`crates/whitetext-e2e/src/strict.rs`), `ProtectCredentials` around
+`StrictTransport` on ports 80 and 443, which the harness starts per protocol
+as `strict-<protocol>`.
+
+- **HSTS**: the whitetext client follows the redirect of an `http` URI,
+  learns the policy, saves it, and with the saved hosts asks over TLS at
+  once; curl does the same with its own store (`--hsts`). Against nginx and
+  httpd, the client takes the policy of `/hsts` over TLS and ignores the same
+  field in cleartext.
+- **Credentials**: the whitetext client refuses to send a token in cleartext.
+  Told to, it gets the same 403 for a good and an unknown token, and the good
+  one no longer works over TLS. curl sees the same for tokens, a cookie, an
+  API key and a token in the query.
+
+The peer's commands are `strict-server <capability> <cleartext port> <TLS
+port>`, `strict-client <capability> <cleartext base> <TLS base> <file>` and
+`hsts-client <capability> <cleartext base> <TLS base>`; the clients print
+`PASS <check>` or `FAIL <check>: <why>` per check.
 
 The httpd suite uses the Debian image of httpd: mod_dav_fs keeps dead
 properties in a database of APR's default DBM driver, which the Alpine

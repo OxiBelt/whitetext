@@ -246,6 +246,20 @@ obsoletes RFC 6265, RFC 2965 and RFC 2109
 | Cookies in the client | RFC 6265bis: `client::CookieJar` and `Builder::cookie_jar` store and send cookies over HTTP/1.1, `h2c` and WebSocket handshakes; servers use the sans-I/O `SetCookie` and `request_cookies` | Done |
 | Legacy cookies | RFC 2965 (`Set-Cookie2`, `Cookie2`) and RFC 2109 are obsolete: not supported | Done |
 
+## Transport security
+
+Keeping requests and credentials out of cleartext connections
+([Transport security](Architecture.md#transport-security)):
+
+| Step | Scope | Status |
+|---|---|---|
+| HSTS | RFC 6797: the `Strict-Transport-Security` field and the Known HSTS Hosts of a user agent, `hsts` module (sans-I/O) | Done |
+| HSTS in the client | RFC 6797 §8: `client::Hsts` and `client::Builder::hsts`, with the hosts kept in a file | Done |
+| HSTS in the server | RFC 6797 §7: `server::StrictTransport` sends the policy over TLS and redirects cleartext requests | Done |
+| Credentials in the client | RFC 10095 §3: no credentials in cleartext without `client::Builder::allow_insecure_credentials` | Done |
+| Credentials in the server | RFC 10095 §2.4, §4: `credential_protection` module (sans-I/O) and `server::ProtectCredentials` | Done |
+| HTTPS records | RFC 9460, for clients (RFC 10095 §3.1); needs a DNS client | Open |
+
 ## Data formats
 
 Structured data as message content

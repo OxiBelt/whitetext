@@ -97,6 +97,7 @@ impl Client {
             }
             _ => {}
         }
+        self.protect(&mut head)?;
         let protocols = options.protocols.iter().map(String::as_str);
         #[cfg(feature = "h2")]
         if self.tunnels_over_http2(head.scheme.as_ref()) {
@@ -147,6 +148,8 @@ impl Client {
                 },
             }
         };
+        #[cfg(feature = "hsts")]
+        self.note_policy(&key, &response);
         let checked = handshake.check(&response);
         // A 101 sets cookies only once the handshake is valid (RFC 6455
         // §4.1); a refusal's final response sets them as any response.

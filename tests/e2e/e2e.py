@@ -31,7 +31,8 @@ defines their requests and checks. The proxy and tunnel scenarios
 (Forwarded, Proxy-Status, CDN-Loop, well-known URIs, UDP and TCP proxying,
 binary HTTP) are `proxy.py`'s. The scenarios of Internet-Drafts (resumable
 uploads, 419, `Unencoded-Digest`, `No-Vary-Search`) are `drafts.py`'s and
-run after the authentication ones.
+run after the authentication ones, and then those of transport security
+(HSTS, credentials in cleartext), `strict.py`'s.
 
 The WebSocket protocols have no server among the peers: the suite's server
 is a proxy to a `whitetext-e2e` server, so their curl scenario through the
@@ -74,6 +75,7 @@ import groupware
 import proxy
 import security
 import semantics
+import strict
 
 ROOT = Path(__file__).resolve().parents[2]
 E2E_DIR = ROOT / "tests" / "e2e"
@@ -185,7 +187,7 @@ PROTOCOLS: dict[str, Protocol] = {
 # speak. The certificate of the run names the TLS ones.
 ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
-    "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}",
+    "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}", "strict-{}",
 )
 
 
@@ -1044,6 +1046,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                 whitetext_image(arch), log,
             )
             failures += drafts.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += strict.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
