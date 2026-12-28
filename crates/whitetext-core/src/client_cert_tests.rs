@@ -210,6 +210,8 @@ fn nominated_fields_stay() {
         (&["\"x, client-cert, y\""], Some("\"x, y\"")),
         (&["\", client-cert"], Some("\"")),
         (&["a=\"b,client-cert,\""], Some("a=\"b, \"")),
+        (&["\x0c client-cert\x0c, \x0c"], Some("\x0c")),
+        (&["\"client-cert\", x"], Some("x")),
     ] {
         let mut fields: Vec<_> = lines.iter().map(|line| ("connection", *line)).collect();
         fields.push(("a", "b"));
