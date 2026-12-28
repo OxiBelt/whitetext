@@ -274,6 +274,7 @@ Structured data as message content
 | CBOR and JSON | Diagnostic notation (RFC 8949 §8), conversion from and to JSON (§6) with `cbor` and `json` | Done |
 | JSON and CBOR content | `whitetext::json` and `whitetext::cbor`: requests and responses with values as content, for the client and the server | Done |
 | Fuzzing and end-to-end tests | Fuzz targets and Docker scenarios for both formats | Done |
+| JSON Pointer | RFC 6901 (`json-pointer`), names a value within a JSON document | Done |
 
 ## MIME and multipart
 

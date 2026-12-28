@@ -13,11 +13,12 @@ layer adds its own wire rules. Optional field syntaxes come by feature: `sf`,
 Structured Field Values (RFC 9651), `ext-value`, extended parameter values (RFC
 8187), `content-disposition` (RFC 6266), `link` (RFC 8288), `uri-template` (RFC
 6570), `link-template` (RFC 9652), `client-hints` (RFC 8942), `deprecation` (RFC
-9745), `sunset` (RFC 8594), `json` (RFC 8259), `cbor` (RFC 8949),
-`problem-details` (RFC 9457), `linkset` (RFC 9264), `api-catalog` (RFC 9727),
-`query` (RFC 10008), `incremental` (RFC 10036); `priority`, the `Priority` field
-(RFC 9218); and `alt-svc`, the `Alt-Svc` field and a cache of alternative
-services (RFC 7838); `forwarded`, the `Forwarded` field of proxies (RFC 7239);
+9745), `sunset` (RFC 8594), `json` (RFC 8259), `json-pointer` (RFC 6901),
+`cbor` (RFC 8949), `problem-details` (RFC 9457), `linkset` (RFC 9264),
+`api-catalog` (RFC 9727), `query` (RFC 10008), `incremental` (RFC 10036);
+`priority`, the `Priority` field (RFC 9218); and `alt-svc`, the `Alt-Svc` field
+and a cache of alternative services (RFC 7838); `forwarded`, the `Forwarded`
+field of proxies (RFC 7239);
 `proxy-status`, the `Proxy-Status` field (RFC 9209, RFC 9532); `cdn-loop`, the
 `CDN-Loop` field (RFC 8586); `client-cert`, the `Client-Cert` and
 `Client-Cert-Chain` fields of reverse proxies (RFC 9440); `well-known`,
