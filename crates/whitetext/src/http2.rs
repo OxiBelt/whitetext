@@ -70,6 +70,11 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Transport<T> {
         &self.io
     }
 
+    #[cfg_attr(not(feature = "h1"), allow(dead_code))]
+    pub(crate) fn get_mut(&mut self) -> &mut T {
+        &mut self.io
+    }
+
     /// Whether the peer ended its input.
     pub(crate) fn is_read_closed(&self) -> bool {
         !self.read_open

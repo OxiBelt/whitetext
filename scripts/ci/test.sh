@@ -61,6 +61,7 @@ run -p whitetext --no-default-features --features form-data --locked
 run -p whitetext --no-default-features --features h1,basic --locked
 run -p whitetext --no-default-features --features h1,bearer --locked
 run -p whitetext --no-default-features --features h1,digest-auth,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,concealed,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,scram,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,mutual,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked

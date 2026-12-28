@@ -64,7 +64,8 @@
 //! proves nothing). With the `mutual` feature, [`MutualAuthenticator`]
 //! does the same for Mutual authentication (RFC 8120), and keeps the
 //! sessions it establishes so that later requests in their realm take one
-//! round trip.
+//! round trip. With the `concealed` feature, [`Builder::concealed`] adds
+//! credentials of the TLS connection to requests, unasked (RFC 9729).
 //!
 //! With the `ws` feature, [`Client::websocket`] opens WebSocket
 //! connections ([`crate::websocket`]); other protocol switches (101
@@ -102,6 +103,8 @@ mod cache;
 mod capsule;
 #[cfg(feature = "compression")]
 mod compression;
+#[cfg(feature = "concealed")]
+mod concealed;
 #[cfg(feature = "connect-tcp")]
 mod connect_tcp;
 #[cfg(feature = "connect-udp")]
@@ -134,6 +137,7 @@ mod source;
 #[cfg(any(
     feature = "basic",
     feature = "bearer",
+    feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
     feature = "scram"
@@ -178,6 +182,8 @@ pub use basic::BasicAuthenticator;
 pub use bearer::BearerAuthenticator;
 #[cfg(feature = "cache")]
 pub use cache::MemoryCache;
+#[cfg(feature = "concealed")]
+pub use concealed::ConcealedKeys;
 #[cfg(feature = "cookie")]
 pub use cookie::CookieJar;
 #[cfg(feature = "compression-dictionary")]
@@ -201,6 +207,7 @@ pub use scram::ScramAuthenticator;
 #[cfg(any(
     feature = "basic",
     feature = "bearer",
+    feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
     feature = "scram"
@@ -238,6 +245,9 @@ struct Config {
     /// Answers `401` challenges.
     #[cfg(feature = "auth")]
     authenticator: Option<auth::Shared>,
+    /// Authenticates requests on their TLS connections.
+    #[cfg(feature = "concealed")]
+    concealed: ConcealedKeys,
     /// The most redirects a request follows; 0 follows none.
     #[cfg(feature = "redirect")]
     max_redirects: usize,
@@ -286,6 +296,8 @@ impl Default for Config {
             https_extended_connect: false,
             #[cfg(feature = "auth")]
             authenticator: None,
+            #[cfg(feature = "concealed")]
+            concealed: ConcealedKeys::new(),
             #[cfg(feature = "redirect")]
             max_redirects: 0,
             #[cfg(feature = "redirect")]

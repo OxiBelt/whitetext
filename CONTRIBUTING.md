@@ -123,6 +123,9 @@ cargo clippy -p whitetext --all-targets --no-default-features --features scram -
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,scram --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,scram,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features mutual --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,concealed --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,concealed,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features concealed --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutual --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutual,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,unencoded-digest,rustcrypto --locked -- -D warnings

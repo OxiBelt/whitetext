@@ -66,7 +66,8 @@ pub enum ErrorKind {
     /// An authenticator's session refused the response to an authenticated
     /// request ([`AuthSession::finish`]): the server's proof in
     /// `Authentication-Info` is wrong or missing, say. The response was
-    /// dropped.
+    /// dropped. With the feature `concealed` also: `ConcealedKeys` cannot
+    /// make credentials with a key.
     ///
     /// [`AuthSession::finish`]: crate::client::AuthSession::finish
     #[cfg(all(feature = "auth", feature = "h1"))]

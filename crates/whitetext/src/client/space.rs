@@ -96,6 +96,13 @@ impl ProtectionSpace {
     /// `realm` to `request`: the request goes to the origin, over `https`
     /// or with `allow_insecure_http`, and the realm is the space's, if it
     /// has one.
+    #[cfg(any(
+        feature = "basic",
+        feature = "bearer",
+        feature = "digest-auth",
+        feature = "mutual",
+        feature = "scram"
+    ))]
     pub(super) fn admits(
         &self,
         request: &RequestHead,
@@ -138,6 +145,13 @@ mod tests {
         assert!(matches!(ws.kind(), ErrorKind::UnsupportedScheme));
     }
 
+    #[cfg(any(
+        feature = "basic",
+        feature = "bearer",
+        feature = "digest-auth",
+        feature = "mutual",
+        feature = "scram"
+    ))]
     #[test]
     fn realms_and_transport() {
         let request = head("http://h/");
