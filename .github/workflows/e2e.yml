@@ -1,8 +1,9 @@
 name: Docker E2E
 
 # HTTP interoperability between whitetext and other implementations (nginx,
-# Apache httpd, curl, and for CalDAV and CardDAV Radicale and the Python
-# caldav library in the jobs of the nginx suite), each in its own container
+# Apache httpd, curl, and in the jobs of the nginx suite Radicale and the
+# Python caldav library for CalDAV and CardDAV, and the Python websockets
+# library for WebSocket compression), each in its own container
 # on a Docker network, for every target architecture. tests/e2e/e2e.py
 # defines the matrix, the scenarios and the checks; tests/e2e/README.md
 # explains how to run them locally. The whitetext scenarios of a protocol

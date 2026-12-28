@@ -24,7 +24,9 @@ redirects, negotiation, HTTP/1.0 and the client cache) run after them;
 of JSON and CBOR content (`data.py`) follow them. The authentication
 scenarios (`security.py`) run next, and the groupware scenarios
 (`groupware.py`: CalDAV, CardDAV, collection synchronization and scheduling
-against Radicale and a Python client) run last, in the jobs of one suite.
+against Radicale and a Python client) run next, in the jobs of one suite,
+and so do the WebSocket compression scenarios (`wsinterop.py`:
+permessage-deflate against the websockets library), which run last.
 Scenarios of HTTP extensions (WebDAV and Early Hints) run the same way as
 the plain ones, for the HTTP protocols whitetext has; `extensions.py`
 defines their requests and checks. The proxy and tunnel scenarios
@@ -36,7 +38,10 @@ run after the authentication ones.
 The WebSocket protocols have no server among the peers: the suite's server
 is a proxy to a `whitetext-e2e` server, so their curl scenario through the
 proxy needs whitetext too. curl cannot speak WebSocket over HTTP/2, so a
-`whitetext-e2e` client checks the servers of `ws-h2c` and `wss-h2`.
+`whitetext-e2e` client checks the servers of `ws-h2c` and `wss-h2`. The
+`whitetext-e2e` WebSocket client and server agree on permessage-deflate
+(RFC 7692) through the proxies; the server declines it to curl, which
+cannot decompress.
 
 Every server of the protocols over TLS has the certificate of the run's
 own CA (`gen-pki.sh`), which is the only one the clients trust.
@@ -74,6 +79,7 @@ import groupware
 import proxy
 import security
 import semantics
+import wsinterop
 
 ROOT = Path(__file__).resolve().parents[2]
 E2E_DIR = ROOT / "tests" / "e2e"
@@ -186,6 +192,7 @@ PROTOCOLS: dict[str, Protocol] = {
 ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
     "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}",
+    "websockets-{}",
 )
 
 
@@ -204,8 +211,9 @@ def certificate_names() -> list[str]:
 WS_ECHO_PATH = "/.well-known/whitetext-e2e"
 WS_GREETING_PATH = "/greeting"
 # The extension offer of curl's WebSocket handshakes: compression (RFC
-# 7692), which the whitetext server declines by naming no extension in its
-# response (RFC 7692 §5). curl writes the response head first
+# 7692), which the whitetext server declines on `WS_GREETING_PATH` by
+# naming no extension in its response (RFC 7692 §5), since curl cannot
+# decompress; it accepts it on any other path. curl writes the response head first
 # (`--dump-header -`, since `%header{}` is empty for WebSocket transfers),
 # which must have no `Sec-WebSocket-Extensions`.
 WS_EXTENSION_OFFER = "permessage-deflate; client_max_window_bits"
@@ -464,10 +472,12 @@ def build(arch_name: str) -> None:
 def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
     its server, the reference client and, for `groupware.SUITE`, the
-    groupware image."""
+    groupware image, and for `wsinterop.SUITE`, the websockets image."""
     images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE)]
     if suite == groupware.SUITE:
         images.append((groupware.IMAGE, groupware.DOCKERFILE))
+    if suite == wsinterop.SUITE:
+        images.append((wsinterop.IMAGE, wsinterop.DOCKERFILE))
     return images
 
 
@@ -1050,6 +1060,15 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
             failures += groupware.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), log,
+            )
+
+            def websocket_url(protocol: str) -> str:
+                host = whitetext_server(current, protocol, servers)
+                return f"{PROTOCOLS[protocol].scheme}://{host}:{WHITETEXT_PORT}{WS_ECHO_PATH}"
+
+            failures += wsinterop.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), log, websocket_url,
             )
         except (subprocess.CalledProcessError, RuntimeError) as error:
             log(f"ERROR {error}")

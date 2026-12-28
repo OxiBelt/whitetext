@@ -26,6 +26,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "redirect",
     "extended-connect",
     "ws",
+    # Compressed WebSocket messages (src/websocket.rs, RFC 7692).
+    "permessage-deflate",
     # HTTPS and wss (src/transport.rs).
     "tls",
     # The WebDAV scenarios (src/webdav.rs, src/webdav/ext.rs).
