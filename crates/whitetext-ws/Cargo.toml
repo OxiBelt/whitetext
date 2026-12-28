@@ -18,12 +18,18 @@ include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
 all-features = true
 
 [features]
-# The `permessage-deflate` extension (RFC 7692): `whitetext_ws::deflate`.
-# Only its negotiation so far; `conn` does not compress messages yet.
-permessage-deflate = []
+# The `permessage-deflate` extension (RFC 7692): `whitetext_ws::deflate`,
+# with DEFLATE from `titanium-press`.
+permessage-deflate = ["dep:titanium-press"]
 
 [dependencies]
 whitetext-core = { workspace = true }
+# DEFLATE (RFC 1951) for `permessage-deflate`
+# (docs/Maintenance.md#dependencies). Without its `std` feature, which the
+# crate does not need: the codec then uses the instructions of the build
+# target; an application that enables `titanium-press/std` gets run-time
+# detection.
+titanium-press = { version = "0.2", default-features = false, optional = true }
 
 [lints]
 workspace = true

@@ -14,7 +14,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
   and `ServerHandshake::extensions` and `accept_deflate` let a server read
   the offers and accept it. A client now fails with
   `HandshakeError::InvalidExtension` on a `Sec-WebSocket-Extensions` it
-  cannot parse. Messages are not compressed yet.
+  cannot parse. `conn::Connection::with_deflate` then compresses and
+  decompresses messages with DEFLATE from `titanium-press` (RFC 7692 §6
+  and §7.2): RSV1 on the first frame, context takeover or not, a level
+  and a smallest message to compress (`deflate::Config`), the message
+  limit on decompressed sizes, and a new stream on the same window after
+  a final block. The new `ws_deflate` fuzz target runs it.
 - Docker end-to-end tests: JSON Patch and JSON Merge Patch scenarios
   (`tests/e2e/patches.py`) over HTTP/1.1, h2c, HTTPS and h2. curl and
   `whitetext-e2e patch-client` change the document of `whitetext-e2e

@@ -23,7 +23,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::frame::{CloseCode, ClosePayload, FrameHeader, MAX_CONTROL_PAYLOAD, OpCode, apply_mask};
+#[cfg(feature = "permessage-deflate")]
+use crate::deflate::{self, codec::Codec, codec::InflateError};
+use crate::frame::{
+    CloseCode, ClosePayload, FrameHeader, MAX_CONTROL_PAYLOAD, OpCode, RSV1, apply_mask,
+};
 
 /// Which end of the connection this is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +150,11 @@ struct Partial {
     data: Vec<u8>,
     /// How many octets of a text message are checked UTF-8.
     checked: usize,
+    /// The message is compressed (RFC 7692): `data` holds it
+    /// decompressed.
+    compressed: bool,
+    /// The payload octets of a compressed message so far.
+    wire: u64,
 }
 
 /// The frame whose payload is being received.
@@ -181,6 +190,12 @@ pub struct Connection {
     close_sent: bool,
     close_received: bool,
     error: Option<Error>,
+    /// `permessage-deflate`, if the handshake agreed to it.
+    #[cfg(feature = "permessage-deflate")]
+    deflate: Option<Box<Codec>>,
+    /// The unmasked payload of a compressed frame on its way to the
+    /// decompressor.
+    scratch: Vec<u8>,
 }
 
 impl fmt::Debug for Connection {
@@ -224,7 +239,31 @@ impl Connection {
             close_sent: false,
             close_received: false,
             error: None,
+            #[cfg(feature = "permessage-deflate")]
+            deflate: None,
+            scratch: Vec::new(),
         }
+    }
+
+    /// Compresses and decompresses messages with `permessage-deflate`
+    /// (RFC 7692), as the opening handshake agreed: `params` are those of
+    /// [`ClientHandshake::accepted`](crate::handshake::ClientHandshake::accepted)
+    /// or
+    /// [`ServerHandshake::accept_deflate`](crate::handshake::ServerHandshake::accept_deflate),
+    /// and `config` the one given to the handshake. Call it before
+    /// anything is received or sent.
+    #[cfg(feature = "permessage-deflate")]
+    pub fn with_deflate(mut self, params: &deflate::Params, config: &deflate::Config) -> Self {
+        self.deflate = Some(Box::new(Codec::new(self.role, params, config)));
+        self
+    }
+
+    /// Whether `permessage-deflate` is in use.
+    fn compresses(&self) -> bool {
+        #[cfg(feature = "permessage-deflate")]
+        return self.deflate.is_some();
+        #[cfg(not(feature = "permessage-deflate"))]
+        false
     }
 
     /// Which end this is.
@@ -295,8 +334,17 @@ impl Connection {
     /// Checks a frame header against the state of the connection.
     fn start_frame(&mut self, header: FrameHeader) -> Result<(), Error> {
         let protocol = |reason| (CloseCode::PROTOCOL_ERROR, reason);
-        let problem = if header.rsv != 0 {
-            Some(protocol("reserved bits set without an extension"))
+        // Only `permessage-deflate` gives a reserved bit a meaning: RSV1 on
+        // the first frame of a data message (RFC 7692 §6).
+        let compressed = header.rsv == RSV1
+            && self.compresses()
+            && matches!(header.opcode, OpCode::TEXT | OpCode::BINARY);
+        let problem = if header.rsv != 0 && !compressed {
+            Some(protocol(if self.compresses() {
+                "reserved bits set where the extension does not allow them"
+            } else {
+                "reserved bits set without an extension"
+            }))
         } else if header.opcode.is_reserved() {
             Some(protocol("reserved opcode"))
         } else if header.mask.is_some() != (self.role == Role::Server) {
@@ -325,8 +373,15 @@ impl Connection {
             return Err(self.fail(code, reason));
         }
         if !header.opcode.is_control() {
-            let so_far = self.partial.as_ref().map_or(0, |p| p.data.len());
-            let room = self.config.max_message_size.saturating_sub(so_far) as u64;
+            let max = self.config.max_message_size;
+            // The payload of a compressed message is bounded on its own;
+            // its decompressed size is checked as it decompresses.
+            let room = match &self.partial {
+                Some(p) if p.compressed => payload_limit(max).saturating_sub(p.wire),
+                Some(p) => max.saturating_sub(p.data.len()) as u64,
+                None if compressed => payload_limit(max),
+                None => max as u64,
+            };
             if header.payload_len > room {
                 return Err(self.fail(CloseCode::MESSAGE_TOO_BIG, "message too big"));
             }
@@ -335,6 +390,8 @@ impl Connection {
                     text: header.opcode == OpCode::TEXT,
                     data: Vec::new(),
                     checked: 0,
+                    compressed,
+                    wire: 0,
                 });
             }
         }
@@ -359,10 +416,17 @@ impl Connection {
         let offset = current.received;
         current.received += take as u64;
         let header = current.header;
+        let mut compressed = false;
         let target = if header.opcode.is_control() {
             &mut current.control
         } else {
             match &mut self.partial {
+                Some(partial) if partial.compressed => {
+                    compressed = true;
+                    partial.wire += take as u64;
+                    self.scratch.clear();
+                    &mut self.scratch
+                }
                 Some(partial) => &mut partial.data,
                 None => return Ok(take),
             }
@@ -371,6 +435,9 @@ impl Connection {
         target.extend_from_slice(&bytes[..take]);
         if let Some(key) = header.mask {
             apply_mask(&mut target[start..], key, offset);
+        }
+        if compressed {
+            self.inflate(false)?;
         }
         if !header.opcode.is_control() {
             self.check_text(false)?;
@@ -399,6 +466,35 @@ impl Connection {
         Ok(())
     }
 
+    /// Decompresses the payload in `scratch` into the message, or ends the
+    /// message.
+    #[cfg(feature = "permessage-deflate")]
+    fn inflate(&mut self, end: bool) -> Result<(), Error> {
+        let (Some(codec), Some(partial)) = (&mut self.deflate, &mut self.partial) else {
+            return Ok(());
+        };
+        let max = self.config.max_message_size;
+        let result = if end {
+            codec.end_message(&mut partial.data, max)
+        } else {
+            codec.decompress(&self.scratch, &mut partial.data, max)
+        };
+        match result {
+            Ok(()) => Ok(()),
+            Err(InflateError::TooBig) => {
+                Err(self.fail(CloseCode::MESSAGE_TOO_BIG, "message too big"))
+            }
+            Err(InflateError::Invalid) => {
+                Err(self.fail(CloseCode::INVALID_DATA, "invalid compressed data"))
+            }
+        }
+    }
+
+    #[cfg(not(feature = "permessage-deflate"))]
+    fn inflate(&mut self, _end: bool) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// Finishes the current frame, whose payload is complete.
     fn end_frame(&mut self) -> Result<(), Error> {
         let Some(current) = self.current.take() else {
@@ -415,6 +511,9 @@ impl Connection {
             OpCode::PONG => self.events.push_back(Event::Pong(current.control)),
             OpCode::CLOSE => self.on_close(&current.control)?,
             _ if header.fin => {
+                if self.partial.as_ref().is_some_and(|p| p.compressed) {
+                    self.inflate(true)?;
+                }
                 self.check_text(true)?;
                 if let Some(partial) = self.partial.take() {
                     let message = if partial.text {
@@ -474,16 +573,16 @@ impl Connection {
         // The callers pass sendable codes and short reasons.
         let _ = payload.encode(&mut data);
         self.flush_pong();
-        self.write_frame(OpCode::CLOSE, &data);
+        self.write_frame(OpCode::CLOSE, 0, &data);
         self.close_sent = true;
     }
 
-    /// Writes a final frame with `payload`, masked by a client.
-    fn write_frame(&mut self, opcode: OpCode, payload: &[u8]) {
+    /// Writes a final frame with `rsv` and `payload`, masked by a client.
+    fn write_frame(&mut self, opcode: OpCode, rsv: u8, payload: &[u8]) {
         let mask = self.keys.as_mut().map(|keys| keys());
         let header = FrameHeader {
             fin: true,
-            rsv: 0,
+            rsv,
             opcode,
             mask,
             payload_len: payload.len() as u64,
@@ -506,7 +605,7 @@ impl Connection {
             return;
         }
         if let Some(data) = self.pong.take() {
-            self.write_frame(OpCode::PONG, &data);
+            self.write_frame(OpCode::PONG, 0, &data);
             self.pong_end = Some(self.send_buf.len());
         }
     }
@@ -519,19 +618,29 @@ impl Connection {
         }
     }
 
-    /// Sends a text message in one frame.
+    /// Sends a text message in one frame, compressed if
+    /// `permessage-deflate` is in use and the message is worth it.
     pub fn send_text(&mut self, text: &str) -> Result<(), SendError> {
-        self.check_open()?;
-        self.flush_pong();
-        self.write_frame(OpCode::TEXT, text.as_bytes());
-        Ok(())
+        self.send_data(OpCode::TEXT, text.as_bytes())
     }
 
-    /// Sends a binary message in one frame.
+    /// Sends a binary message in one frame, compressed likewise.
     pub fn send_binary(&mut self, data: &[u8]) -> Result<(), SendError> {
+        self.send_data(OpCode::BINARY, data)
+    }
+
+    fn send_data(&mut self, opcode: OpCode, data: &[u8]) -> Result<(), SendError> {
         self.check_open()?;
         self.flush_pong();
-        self.write_frame(OpCode::BINARY, data);
+        #[cfg(feature = "permessage-deflate")]
+        if let Some(codec) = &mut self.deflate {
+            let mut out = Vec::new();
+            if codec.compress(data, &mut out) {
+                self.write_frame(opcode, RSV1, &out);
+                return Ok(());
+            }
+        }
+        self.write_frame(opcode, 0, data);
         Ok(())
     }
 
@@ -551,7 +660,7 @@ impl Connection {
             return Err(SendError::ControlTooLong);
         }
         self.flush_pong();
-        self.write_frame(opcode, data);
+        self.write_frame(opcode, 0, data);
         Ok(())
     }
 
@@ -594,6 +703,16 @@ impl Connection {
     }
 }
 
+/// The most payload octets of a compressed message.
+fn payload_limit(max: usize) -> u64 {
+    #[cfg(feature = "permessage-deflate")]
+    return Codec::payload_limit(max);
+    #[cfg(not(feature = "permessage-deflate"))]
+    {
+        max as u64
+    }
+}
+
 fn current_done(current: &Option<Current>) -> bool {
     current
         .as_ref()
@@ -603,3 +722,8 @@ fn current_done(current: &Option<Current>) -> bool {
 #[cfg(test)]
 #[path = "conn_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[cfg(feature = "permessage-deflate")]
+#[path = "conn_deflate_tests.rs"]
+mod deflate_tests;

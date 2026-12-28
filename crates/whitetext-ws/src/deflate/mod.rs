@@ -40,9 +40,25 @@
 //! may drop its window between messages only if they say so, while a
 //! compressor also follows its own [`Config`].
 //!
-//! The connection of [`conn`](crate::conn) does not compress messages
-//! yet, so an accepted extension cannot be used so far: compressed frames
-//! set a reserved bit, which it refuses.
+//! # Messages
+//!
+//! [`Connection::with_deflate`](crate::conn::Connection::with_deflate)
+//! takes the agreed [`Params`] and the [`Config`]. Each data message sent
+//! is compressed (§7.2.1) if it is at least [`Config::min_size`] octets
+//! long and the window allows it; without context takeover, a message
+//! that would not shrink goes uncompressed. With context takeover a
+//! message once compressed must be sent so, since the window now holds it.
+//! Received messages with RSV1 are decompressed as they arrive (§7.2.2),
+//! within the connection's limit on messages, which applies to their
+//! decompressed size; their payload, all frames together, is bounded by
+//! twice the limit and a kilobyte. A stream that ends (a block with
+//! BFINAL set, §7.2.3.4) goes on in a new one on the same window; since
+//! that copies the window, a message may start two new streams and one
+//! more per kilobyte of its payload, and a peer that ends a stream in
+//! every message has each cost a copy of up to 32 KiB. A message must end
+//! between blocks: the appended `00 00 ff ff` may not decode to data.
+//! Data that does not decompress fails the connection with 1007; RSV1 on
+//! a control frame or a continuation frame with 1002 (§6.1).
 
 use alloc::string::ToString;
 
@@ -50,6 +66,8 @@ use whitetext_core::ResponseHead;
 
 use crate::extension::{Extension, Param};
 use crate::handshake::SEC_WEBSOCKET_EXTENSIONS;
+
+pub(crate) mod codec;
 
 /// The name of the extension, `permessage-deflate` (§5).
 pub const NAME: &str = "permessage-deflate";
@@ -65,8 +83,9 @@ const CLIENT_NO_CONTEXT_TAKEOVER: &str = "client_no_context_takeover";
 const SERVER_MAX_WINDOW_BITS: &str = "server_max_window_bits";
 const CLIENT_MAX_WINDOW_BITS: &str = "client_max_window_bits";
 
-/// What an endpoint asks for when it offers or accepts the extension.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What an endpoint asks for when it offers or accepts the extension, and
+/// how it compresses.
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Config {
     /// Whether this endpoint compresses each message on its own, without
@@ -78,6 +97,26 @@ pub struct Config {
     /// client offers `server_no_context_takeover`, a server answers with
     /// `client_no_context_takeover`. Default `false`.
     pub peer_no_context_takeover: bool,
+    /// The compression level, from 0 (stored, no compression) to 9 (the
+    /// smallest output); higher values count as 9. Default 6. The
+    /// compressor kept between messages takes about 640 KiB at levels 2
+    /// to 9 and half that at level 1; without context takeover it lives
+    /// only while a message is compressed.
+    pub level: u8,
+    /// The smallest message compressed, in octets; smaller ones go
+    /// uncompressed. Default 32.
+    pub min_size: usize,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            no_context_takeover: false,
+            peer_no_context_takeover: false,
+            level: 6,
+            min_size: 32,
+        }
+    }
 }
 
 impl Config {

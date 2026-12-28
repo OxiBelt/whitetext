@@ -1,5 +1,5 @@
 //! Seeds of the WebSocket targets (`ws_frame`, `ws_handshake`, `ws_conn`,
-//! `ws_uri`).
+//! `ws_deflate`, `ws_uri`).
 
 use crate::input::put_short_field;
 
@@ -44,6 +44,51 @@ pub(crate) fn ws_conn() -> Vec<Vec<u8>> {
         seed.extend_from_slice(&[6, 0xff, 0xff]);
         seed.push(5);
         seed.extend_from_slice(&[0x03, 0xe8, 0, 1]);
+        seeds.push(seed);
+    }
+    seeds
+}
+
+/// Programs for `ws_deflate`: messages both ways with each set of
+/// parameters, and the examples of RFC 7692 §7.2.3 as raw input.
+pub(crate) fn ws_deflate() -> Vec<Vec<u8>> {
+    use crate::input::put_field;
+
+    let mut raw = Vec::new();
+    for example in [
+        &b"\xc1\x07\xf2\x48\xcd\xc9\xc9\x07\x00"[..],
+        b"\x41\x03\xf2\x48\xcd\x80\x04\xc9\xc9\x07\x00",
+        b"\xc1\x05\xf2\x00\x11\x00\x00",
+        b"\xc1\x0b\x00\x05\x00\xfa\xff\x48\x65\x6c\x6c\x6f\x00",
+        b"\xc1\x08\xf3\x48\xcd\xc9\xc9\x07\x00\x00",
+        b"\xc2\x0d\xf2\x48\x05\x00\x00\x00\xff\xff\xca\xc9\xc9\x07\x00",
+        b"\xc1\x01\x00",
+        // Empty final blocks, each a new stream.
+        b"\xc2\x0a\x03\x00\x03\x00\x03\x00\x03\x00\x03\x00",
+    ] {
+        raw.extend_from_slice(example);
+    }
+    let mut seeds = Vec::new();
+    for (agreed, own, limit) in [
+        (0, 6, 0),
+        (3, 0x31, 3),
+        (4, 0x19, 0),
+        (0x0d, 0x75, 4),
+        (0x13, 0x10, 0),
+    ] {
+        let mut seed = vec![agreed, own, limit];
+        for (op, from_client) in [(0, 1), (0, 0), (2, 1), (2, 0), (1, 1), (3, 1)] {
+            seed.extend_from_slice(&[op, from_client]);
+            if op < 2 {
+                // Text, repeated 20 times.
+                seed.extend_from_slice(&[1, 19]);
+                put_short_field(&mut seed, b"hello, hello ");
+            } else {
+                seed.push(7);
+            }
+        }
+        seed.push(4);
+        put_field(&mut seed, &raw);
         seeds.push(seed);
     }
     seeds

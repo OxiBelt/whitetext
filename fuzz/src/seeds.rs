@@ -87,6 +87,7 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_ws::ws_handshake,
     ),
     ("ws_conn", crate::ws_conn, crate::seeds_ws::ws_conn),
+    ("ws_deflate", crate::ws_deflate, crate::seeds_ws::ws_deflate),
     ("ws_uri", crate::ws_uri, crate::seeds_ws::ws_uri),
     ("webdav_xml", crate::webdav_xml, webdav_xml),
     ("webdav_fields", crate::webdav_fields, webdav_fields),

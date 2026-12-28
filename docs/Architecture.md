@@ -644,10 +644,43 @@ response element with an unknown, invalid or repeated parameter, on
 `client_max_window_bits`, which it never offers, and on any other
 extension (`HandshakeError::InvalidExtension` and
 `UnexpectedExtension`). Both ends then hold the `deflate::Params` of the
-response. The compressor of `titanium-press` cannot shrink its 32 KiB
+response, which `Connection::with_deflate` takes with the
+`deflate::Config`. The compressor of `titanium-press` cannot shrink its 32 KiB
 window, so an endpoint whose peer limits its window sends uncompressed
 messages where the limit could be passed, which per-message compression
 allows; it decompresses with a 32 KiB window, which every limit fits.
+
+Compressed messages (`deflate`, RFC 7692 §6 and §7.2): a message of at
+least `Config::min_size` octets (32 by default) is compressed at
+`Config::level` (6) with a sync flush whose final `00 00 ff ff` is
+removed, and sent in one frame with RSV1. Within a limited window, it is
+compressed only if the compressor starts over for it and the message is
+no longer than the window. Without context takeover the compressor is
+made for each message and dropped after it, and a message that does not
+shrink goes uncompressed; with it, the compressor (about 640 KiB at
+levels 2 to 9) stays, and what it compressed must be sent compressed. The
+receiver decompresses each frame as it arrives, into the message, with
+`00 00 ff ff` appended at the end. The message limit applies to the
+decompressed size, checked as the output grows, and the payload of a
+compressed message is bounded by twice the limit and 1 KiB, which keeps
+empty blocks from going on without end. A stream that ends with a block
+whose BFINAL is set (§7.2.3.4) continues in a new stream on the same
+window: the decompressor of `titanium-press` takes no preset window, so
+the last 32 KiB (the earlier messages, kept when the peer keeps its
+window, and the message so far) go through it as a stored block whose
+output is dropped. That copy is up to 32 KiB, so a message may start two
+new streams and one more per KiB of its payload, which keeps final blocks
+of two octets from costing more than the data they come in; a peer that
+ends a stream in every message still has each message cost a copy of
+the window, and one that ends a stream in each of many small fragments
+of a message (more than two per KiB) is refused. `titanium-press` would
+need a way to start a stream on a kept window to lift both. A message
+that ends inside a block (the appended `00 00 ff ff` decodes to data) is
+invalid. Invalid compressed data fails the connection with 1007. Without
+peer context takeover, the last 32 KiB of messages are kept for such a
+new stream. Which of several problems in one message is reported first may
+depend on how its octets are split, since a piece is decompressed whole
+before its text is checked.
 
 WebSocket URIs (`uri`, §3): `WebSocketUri::parse` takes `ws` and `wss` (in
 any case) with a host, an optional port, a path and a query, and refuses
@@ -704,7 +737,8 @@ peer's close frame), sends with `send_text`, `send_binary`, `send_ping`,
 `send_pong` and `close`, and writes `pending_transmit`. It enforces:
 
 - masking: every frame from a client masked, none from a server;
-- no reserved bits or opcodes, since no extension is negotiated;
+- no reserved opcodes, and no reserved bits except RSV1 on the first frame
+  of a data message with `permessage-deflate`;
 - control frames final and at most 125 octets, possibly between the
   fragments of a message;
 - fragments in order: a continuation only inside a message, a new message

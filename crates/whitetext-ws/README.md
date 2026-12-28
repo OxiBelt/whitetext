@@ -13,8 +13,9 @@ checks, limits and the closing handshake. It also parses `ws` and `wss`
 URIs, with their well-known URIs (RFC 8307) (`uri`). The `whitetext` crate
 runs `wss` with its `tls` feature. It reads and writes
 `Sec-WebSocket-Extensions` (`extension`) and, with the
-`permessage-deflate` feature, negotiates that compression extension (RFC
-7692, `deflate`). See the
+`permessage-deflate` feature, negotiates and runs that compression
+extension (RFC 7692, `deflate`) with DEFLATE from
+[`titanium-press`](https://crates.io/crates/titanium-press). See the
 [project README](https://github.com/OxiBelt/whitetext#readme).
 
 On x86-64, the x86-64-v3 CPU level is required (AVX2, BMI2 and FMA, among
