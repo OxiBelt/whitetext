@@ -87,6 +87,10 @@ impl BearerAuthenticator {
 }
 
 impl Authenticator for BearerAuthenticator {
+    fn allows_insecure_http(&self) -> bool {
+        self.allow_insecure_http
+    }
+
     fn respond(&self, unauthorized: &Unauthorized<'_>) -> Option<Credentials> {
         unauthorized
             .challenges
