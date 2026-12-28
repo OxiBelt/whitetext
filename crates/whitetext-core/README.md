@@ -30,8 +30,11 @@ proxying IP in HTTP (RFC 9484); `connect-tcp`, template-driven TCP proxying
 (draft-ietf-httpbis-no-vary-search-11); `pre-denied`, the 419 (Purpose Declined)
 status code and the `Sec-Purpose` field (draft-ietf-httpbis-pre-denied-01);
 `cookie`, HTTP cookies and a cookie store (RFC 6265bis, which obsoletes RFC
-6265, RFC 2965 and RFC 2109); `tls`, the ALPN identifiers of HTTP and the server
-identity of `https` URIs (RFC 9110 §4.3.4); `mime`, MIME entities and their
+6265, RFC 2965 and RFC 2109); `hsts`, HTTP Strict Transport Security and the
+Known HSTS Hosts of a user agent (RFC 6797); `credential-protection`,
+credentials that a server received over an insecure channel (RFC 10095);
+`tls`, the ALPN identifiers of HTTP and the server identity of `https` URIs (RFC
+9110 §4.3.4); `mime`, MIME entities and their
 content transfer encodings (RFC 2045); `multipart`, `multipart` bodies (RFC
 2046); `form-data`, forms in `multipart/form-data` (RFC 7578).
 Extensions of the `cache` module (RFC 9111) come by feature as well:

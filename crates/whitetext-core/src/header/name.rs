@@ -310,6 +310,12 @@ header_names! {
     SEC_PURPOSE = "sec-purpose";
 }
 
+// HTTP Strict Transport Security (RFC 6797).
+header_names! {
+    /// `strict-transport-security` (RFC 6797 §6.1).
+    STRICT_TRANSPORT_SECURITY = "strict-transport-security";
+}
+
 // MIME entities (RFC 2045), such as the parts of `multipart` bodies.
 header_names! {
     /// `content-description` (RFC 2045 §8).

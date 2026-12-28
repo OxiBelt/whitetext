@@ -210,6 +210,10 @@ impl ScramAuthenticator {
 }
 
 impl Authenticator for ScramAuthenticator {
+    fn allows_insecure_http(&self) -> bool {
+        self.allow_insecure_http
+    }
+
     /// Answers nothing: SCRAM takes two round trips, which only the
     /// session of [`Authenticator::session`] can follow.
     fn respond(&self, _unauthorized: &Unauthorized<'_>) -> Option<Credentials> {

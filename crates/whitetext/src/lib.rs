@@ -71,6 +71,8 @@
 //! | `incremental` (default) | `whitetext::incremental` | Incremental forwarding of messages (RFC 10036) |
 //! | `cache-status` | `whitetext::cache_status` | The `Cache-Status` field (RFC 9211); with `cache`, `client::MemoryCache::cache_status` |
 //! | `api-catalog` (default) | `whitetext::api_catalog` | API catalogs (RFC 9727) |
+//! | `hsts` | `whitetext::hsts` | HTTP Strict Transport Security (RFC 6797); enables `tls`; with `h1`, `client::Hsts` and `server::StrictTransport` |
+//! | `credential-protection` | `whitetext::credential_protection` | Credentials that a server received over an insecure channel (RFC 10095); enables `cookie`; with `h1`, `server::ProtectCredentials` |
 //! | `cookie` | `whitetext::cookie` | Cookies and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109); with `h1`, `client::CookieJar` |
 //!
 //! HTTP extensions are features too, off by default; each enables the

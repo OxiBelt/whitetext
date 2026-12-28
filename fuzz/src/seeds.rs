@@ -206,6 +206,21 @@ pub const TARGETS: &[Target] = &[
         crate::cookie_jar,
         crate::seeds_cookie::cookie_jar,
     ),
+    (
+        "hsts_fields",
+        crate::hsts_fields,
+        crate::seeds_transport::hsts_fields,
+    ),
+    (
+        "hsts_hosts",
+        crate::hsts_hosts,
+        crate::seeds_transport::hsts_hosts,
+    ),
+    (
+        "credential_protection",
+        crate::credential_protection,
+        crate::seeds_transport::credential_protection,
+    ),
     ("cbor", crate::cbor, crate::seeds_data::cbor),
     (
         "cbor_encoder",
