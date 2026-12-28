@@ -161,7 +161,9 @@ fn servers_refuse_invalid_requests() {
     set(SEC_WEBSOCKET_VERSION, " 13 ")(&mut request);
     set(SEC_WEBSOCKET_EXTENSIONS, "permessage-deflate")(&mut request);
     let server = ServerHandshake::read(&request).unwrap();
-    // Extensions offered are ignored.
+    // Extensions offered are declined unless the server accepts one.
+    assert_eq!(server.extensions().len(), 1);
+    assert!(server.extensions()[0].is("permessage-deflate"));
     let response = server.response(None).unwrap();
     assert!(!response.headers.contains(SEC_WEBSOCKET_EXTENSIONS));
 
@@ -251,6 +253,19 @@ fn clients_refuse_invalid_responses() {
         },
         UnexpectedExtension,
     );
+    // Extensions that cannot be read.
+    check(
+        &|r| field(r, &SEC_WEBSOCKET_EXTENSIONS, "permessage-deflate;"),
+        InvalidExtension,
+    );
+    check(
+        &|r| field(r, &SEC_WEBSOCKET_EXTENSIONS, "a b"),
+        InvalidExtension,
+    );
+    // An empty list names none.
+    let mut response = valid();
+    field(&mut response, &SEC_WEBSOCKET_EXTENSIONS, " , ");
+    assert_eq!(client.check(&response), Ok(None));
     // Case and whitespace in what may vary are fine.
     let mut response = valid();
     response.headers.remove(HeaderName::UPGRADE);
@@ -303,4 +318,99 @@ fn repeated_subprotocols_count_once() {
         server.protocols().collect::<Vec<_>>(),
         ["chat", "superchat"]
     );
+}
+
+#[cfg(feature = "permessage-deflate")]
+#[test]
+fn permessage_deflate() {
+    use crate::deflate::{Config, Params};
+
+    let config = Config {
+        peer_no_context_takeover: true,
+        ..Config::default()
+    };
+    for client in [ClientHandshake::http1(NONCE), ClientHandshake::http2()] {
+        let client = client.with_deflate(config.clone());
+        let mut request = target();
+        client.apply(&mut request);
+        assert_eq!(
+            get(&request.headers, &SEC_WEBSOCKET_EXTENSIONS),
+            ["permessage-deflate; server_no_context_takeover"]
+        );
+        let server = ServerHandshake::read(&request).unwrap();
+        let params = server.accept_deflate(&Config::default()).unwrap();
+        assert!(params.server_no_context_takeover);
+        let mut response = server.response(None).unwrap();
+        params.apply(&mut response);
+        let accepted = client.accepted(&response).unwrap();
+        assert_eq!(accepted.protocol, None);
+        assert_eq!(accepted.deflate, Some(params));
+        // Declined.
+        let response = server.response(None).unwrap();
+        assert_eq!(client.accepted(&response).unwrap().deflate, None);
+    }
+
+    let client = ClientHandshake::http1(NONCE).with_deflate(Config::default());
+    let mut request = target();
+    client.apply(&mut request);
+    let server = ServerHandshake::read(&request).unwrap();
+    let respond = |value: &str| {
+        let mut response = server.response(None).unwrap();
+        field(&mut response, &SEC_WEBSOCKET_EXTENSIONS, value);
+        client.accepted(&response).map(|a| a.deflate)
+    };
+    use HandshakeError::*;
+    assert_eq!(respond(""), Ok(None));
+    assert_eq!(
+        respond("permessage-deflate; server_max_window_bits=9"),
+        Ok(Some(Params {
+            server_max_window_bits: Some(9),
+            ..Params::default()
+        }))
+    );
+    assert_eq!(respond("permessage-deflate; foo"), Err(InvalidExtension));
+    assert_eq!(
+        respond("permessage-deflate; client_max_window_bits=9"),
+        Err(InvalidExtension)
+    );
+    assert_eq!(respond("permessage-deflate;"), Err(InvalidExtension));
+    assert_eq!(
+        respond("permessage-deflate, permessage-deflate"),
+        Err(UnexpectedExtension)
+    );
+    assert_eq!(respond("x-webkit-deflate-frame"), Err(UnexpectedExtension));
+    assert_eq!(
+        respond("permessage-deflate, x-webkit-deflate-frame"),
+        Err(UnexpectedExtension)
+    );
+
+    // Without an offer, any extension fails the handshake.
+    let plain = ClientHandshake::http1(NONCE);
+    let mut response = server.response(None).unwrap();
+    Params::default().apply(&mut response);
+    assert_eq!(plain.accepted(&response), Err(UnexpectedExtension));
+
+    // A server reads offers over several fields and declines what it
+    // cannot read.
+    let mut request = target();
+    ClientHandshake::http1(NONCE).apply(&mut request);
+    let mut offers = request.clone();
+    let ext = SEC_WEBSOCKET_EXTENSIONS;
+    offers
+        .headers
+        .append(ext.clone(), HeaderValue::from_static("foo"));
+    offers.headers.append(
+        ext.clone(),
+        HeaderValue::from_static("permessage-deflate; client_max_window_bits"),
+    );
+    let server = ServerHandshake::read(&offers).unwrap();
+    assert_eq!(server.extensions().len(), 2);
+    assert_eq!(
+        server.accept_deflate(&Config::default()),
+        Some(Params::default())
+    );
+    offers.headers.append(ext, HeaderValue::from_static("bar;"));
+    let server = ServerHandshake::read(&offers).unwrap();
+    assert!(server.extensions().is_empty());
+    assert_eq!(server.accept_deflate(&Config::default()), None);
 }

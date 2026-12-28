@@ -14,6 +14,14 @@ keywords = ["websocket", "http"]
 categories = ["network-programming", "web-programming::websocket"]
 include = ["/src/**/*.rs", "/README.md", "/LICENSE"]
 
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+# The `permessage-deflate` extension (RFC 7692): `whitetext_ws::deflate`.
+# Only its negotiation so far; `conn` does not compress messages yet.
+permessage-deflate = []
+
 [dependencies]
 whitetext-core = { workspace = true }
 

@@ -8,9 +8,13 @@
 //! when the request is not a valid handshake. Neither does I/O; the heads
 //! go through `whitetext-h1` or `whitetext-h2`.
 //!
-//! No extension (§9) is negotiated: a client offers none and fails the
-//! connection if the server names one, and a server ignores the ones
-//! offered.
+//! The only extension (§9) negotiated is `permessage-deflate` (RFC 7692),
+//! with the feature of the same name: a client offers it with
+//! `ClientHandshake::with_deflate` and fails the connection if the
+//! server names anything else; a server reads every offer
+//! ([`ServerHandshake::extensions`]), accepts `permessage-deflate` with
+//! `ServerHandshake::accept_deflate` if it wants to, and declines the
+//! others by not naming them.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -23,6 +27,9 @@ use whitetext_core::{
     StatusCode, Version,
 };
 
+#[cfg(feature = "permessage-deflate")]
+use crate::deflate;
+use crate::extension::{self, Extension, is_token};
 use crate::sha1;
 
 /// The only version of the protocol, the value of
@@ -81,6 +88,11 @@ pub enum HandshakeError {
     /// The server named an extension, which the client did not offer, or
     /// sent `Sec-WebSocket-Extensions` more than once.
     UnexpectedExtension,
+    /// The server's `Sec-WebSocket-Extensions` is not valid, or accepts an
+    /// extension the client offered with parameters it may not use, such
+    /// as `permessage-deflate` with an unknown, invalid or repeated
+    /// parameter (RFC 7692 §5).
+    InvalidExtension,
 }
 
 impl HandshakeError {
@@ -118,6 +130,7 @@ impl fmt::Display for HandshakeError {
             Self::InvalidUpgrade => "WebSocket handshake response without Upgrade",
             Self::InvalidAccept => "Sec-WebSocket-Accept does not match the key",
             Self::UnexpectedExtension => "WebSocket extension not offered",
+            Self::InvalidExtension => "invalid Sec-WebSocket-Extensions",
         };
         f.write_str(what)
     }
@@ -134,11 +147,26 @@ enum Carrier {
     Connect,
 }
 
+/// What the server's response to a [`ClientHandshake`] agreed to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Accepted {
+    /// The subprotocol the server chose, if any.
+    pub protocol: Option<String>,
+    /// The parameters of `permessage-deflate` if the client offered it
+    /// and the server accepted it; the connection then compresses
+    /// messages (RFC 7692).
+    #[cfg(feature = "permessage-deflate")]
+    pub deflate: Option<deflate::Params>,
+}
+
 /// A client's opening handshake (§4.1, RFC 8441 §5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientHandshake {
     carrier: Carrier,
     protocols: Vec<String>,
+    #[cfg(feature = "permessage-deflate")]
+    deflate: Option<deflate::Config>,
 }
 
 impl ClientHandshake {
@@ -149,6 +177,8 @@ impl ClientHandshake {
         Self {
             carrier: Carrier::Upgrade(BASE64.encode(&nonce)),
             protocols: Vec::new(),
+            #[cfg(feature = "permessage-deflate")]
+            deflate: None,
         }
     }
 
@@ -158,6 +188,8 @@ impl ClientHandshake {
         Self {
             carrier: Carrier::Connect,
             protocols: Vec::new(),
+            #[cfg(feature = "permessage-deflate")]
+            deflate: None,
         }
     }
 
@@ -174,6 +206,16 @@ impl ClientHandshake {
             self.protocols.push(p.into());
         }
         Ok(self)
+    }
+
+    /// Offers `permessage-deflate` (RFC 7692) with `config`. Read the
+    /// response with [`accepted`](Self::accepted) to learn whether the
+    /// server accepted it. [`conn`](crate::conn) does not compress
+    /// messages yet ([`deflate`]).
+    #[cfg(feature = "permessage-deflate")]
+    pub fn with_deflate(mut self, config: deflate::Config) -> Self {
+        self.deflate = Some(config);
+        self
     }
 
     /// The `Sec-WebSocket-Key` value, over HTTP/1.1.
@@ -226,11 +268,33 @@ impl ClientHandshake {
         if !self.protocols.is_empty() {
             headers.append(SEC_WEBSOCKET_PROTOCOL, value(&self.protocols.join(", ")));
         }
+        if let Some(offer) = extension::to_value(&self.offers()) {
+            headers.append(SEC_WEBSOCKET_EXTENSIONS, offer);
+        }
+    }
+
+    /// The extensions offered.
+    fn offers(&self) -> Vec<Extension> {
+        #[cfg_attr(not(feature = "permessage-deflate"), allow(unused_mut))]
+        let mut offers = Vec::new();
+        #[cfg(feature = "permessage-deflate")]
+        if let Some(config) = &self.deflate {
+            offers.push(config.offer());
+        }
+        offers
     }
 
     /// Checks the server's response (§4.1 and RFC 8441 §5): the
-    /// subprotocol the server chose, if any.
+    /// subprotocol the server chose, if any. Use
+    /// [`accepted`](Self::accepted) instead after offering an extension,
+    /// to learn whether the server accepted it.
     pub fn check(&self, head: &ResponseHead) -> Result<Option<String>, HandshakeError> {
+        self.accepted(head).map(|a| a.protocol)
+    }
+
+    /// Checks the server's response (§4.1 and RFC 8441 §5): the
+    /// subprotocol the server chose and the extensions it accepted.
+    pub fn accepted(&self, head: &ResponseHead) -> Result<Accepted, HandshakeError> {
         let headers = &head.headers;
         match &self.carrier {
             Carrier::Upgrade(key) => {
@@ -257,25 +321,62 @@ impl ClientHandshake {
         }
         // Neither field may appear more than once in a response (§11.3.2,
         // §11.3.4).
-        if members(headers, &SEC_WEBSOCKET_EXTENSIONS).next().is_some()
-            || values(headers, &SEC_WEBSOCKET_EXTENSIONS).count() > 1
-        {
+        if values(headers, &SEC_WEBSOCKET_EXTENSIONS).count() > 1 {
             return Err(HandshakeError::UnexpectedExtension);
         }
         if values(headers, &SEC_WEBSOCKET_PROTOCOL).count() > 1 {
             return Err(HandshakeError::InvalidProtocol);
         }
         let chosen: Vec<&[u8]> = members(headers, &SEC_WEBSOCKET_PROTOCOL).collect();
-        match chosen[..] {
-            [] => Ok(None),
-            [p] => self
-                .protocols
-                .iter()
-                .find(|offered| offered.as_bytes() == p)
-                .map(|p| Some(p.clone()))
-                .ok_or(HandshakeError::InvalidProtocol),
-            _ => Err(HandshakeError::InvalidProtocol),
+        let protocol = match chosen[..] {
+            [] => None,
+            [p] => Some(
+                self.protocols
+                    .iter()
+                    .find(|offered| offered.as_bytes() == p)
+                    .ok_or(HandshakeError::InvalidProtocol)?
+                    .clone(),
+            ),
+            _ => return Err(HandshakeError::InvalidProtocol),
+        };
+        #[cfg_attr(not(feature = "permessage-deflate"), allow(unused_mut))]
+        let mut accepted = Accepted {
+            protocol,
+            #[cfg(feature = "permessage-deflate")]
+            deflate: None,
+        };
+        let extensions = match single(headers, &SEC_WEBSOCKET_EXTENSIONS) {
+            Some(v) => extension::parse(v).map_err(|_| HandshakeError::InvalidExtension)?,
+            None => Vec::new(),
+        };
+        for e in &extensions {
+            if !self.accept_extension(&mut accepted, e)? {
+                return Err(HandshakeError::UnexpectedExtension);
+            }
         }
+        Ok(accepted)
+    }
+
+    /// Notes in `accepted` that the response accepts `e`, if the client
+    /// offered it and nothing accepted it before; returns whether it did.
+    fn accept_extension(
+        &self,
+        accepted: &mut Accepted,
+        e: &Extension,
+    ) -> Result<bool, HandshakeError> {
+        #[cfg(feature = "permessage-deflate")]
+        if let Some(config) = &self.deflate
+            && e.is(deflate::NAME)
+            && accepted.deflate.is_none()
+        {
+            let params = config
+                .check(e)
+                .map_err(|_| HandshakeError::InvalidExtension)?;
+            accepted.deflate = Some(params);
+            return Ok(true);
+        }
+        let _ = (accepted, e);
+        Ok(false)
     }
 }
 
@@ -285,6 +386,7 @@ impl ClientHandshake {
 pub struct ServerHandshake {
     carrier: Carrier,
     protocols: Vec<String>,
+    extensions: Vec<Extension>,
 }
 
 impl ServerHandshake {
@@ -349,7 +451,15 @@ impl ServerHandshake {
                 protocols.push(p.into());
             }
         }
-        Ok(Self { carrier, protocols })
+        // An offer that cannot be read is declined whole, as offers the
+        // server does not know are.
+        let extensions =
+            extension::parse_all(values(headers, &SEC_WEBSOCKET_EXTENSIONS)).unwrap_or_default();
+        Ok(Self {
+            carrier,
+            protocols,
+            extensions,
+        })
     }
 
     /// Whether the handshake came in an extended `CONNECT` request (RFC
@@ -362,6 +472,23 @@ impl ServerHandshake {
     /// each once.
     pub fn protocols(&self) -> impl Iterator<Item = &str> {
         self.protocols.iter().map(String::as_str)
+    }
+
+    /// The extensions the client offered, in its order of preference
+    /// (§9.1); empty if `Sec-WebSocket-Extensions` is not valid. The
+    /// server accepts one by naming it in its response.
+    pub fn extensions(&self) -> &[Extension] {
+        &self.extensions
+    }
+
+    /// The parameters with which to accept `permessage-deflate` (RFC 7692)
+    /// with `config`, if the client offered it acceptably; add them to the
+    /// response with [`deflate::Params::apply`]. `None` declines it.
+    /// [`conn`](crate::conn) does not compress messages yet
+    /// ([`deflate`]).
+    #[cfg(feature = "permessage-deflate")]
+    pub fn accept_deflate(&self, config: &deflate::Config) -> Option<deflate::Params> {
+        config.accept(&self.extensions)
     }
 
     /// The response that accepts the connection (§4.2.2, RFC 8441 §5):
@@ -399,10 +526,6 @@ impl ServerHandshake {
 /// commas.
 fn value(text: &str) -> HeaderValue {
     HeaderValue::from_bytes(text.as_bytes()).unwrap_or(HeaderValue::from_static(""))
-}
-
-fn is_token(s: &str) -> bool {
-    !s.is_empty() && field::Cursor::new(s.as_bytes()).token() == Some(s)
 }
 
 /// The values of the fields `name`, in order. Unlike

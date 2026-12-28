@@ -267,7 +267,7 @@ sources = ["crates/whitetext-ws/src/lib.rs", "crates/whitetext-ws/src/frame.rs",
 
 [targets.ws_handshake]
 topic = "ws"
-sources = ["crates/whitetext-ws/src/lib.rs", "crates/whitetext-ws/src/handshake.rs", "crates/whitetext-ws/src/handshake_tests.rs", "crates/whitetext-ws/src/sha1.rs", "crates/whitetext-core/src/field.rs", "crates/whitetext-core/src/encoding.rs", "crates/whitetext-core/src/token.rs", "crates/whitetext-core/src/header/**", "crates/whitetext-h1/src/parse.rs"]
+sources = ["crates/whitetext-ws/src/lib.rs", "crates/whitetext-ws/src/handshake.rs", "crates/whitetext-ws/src/handshake_tests.rs", "crates/whitetext-ws/src/extension.rs", "crates/whitetext-ws/src/extension_tests.rs", "crates/whitetext-ws/src/deflate/mod.rs", "crates/whitetext-ws/src/deflate/tests.rs", "crates/whitetext-ws/src/sha1.rs", "crates/whitetext-core/src/field.rs", "crates/whitetext-core/src/encoding.rs", "crates/whitetext-core/src/token.rs", "crates/whitetext-core/src/header/**", "crates/whitetext-h1/src/parse.rs"]
 
 [targets.ws_conn]
 topic = "ws"

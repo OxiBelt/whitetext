@@ -617,10 +617,37 @@ IANA after RFC 6455 are accepted, and RFC 9110 replaces RFC 2616 for the
 HTTP semantics (a 426 response carries `Upgrade`, and `Upgrade` in an
 HTTP/1.0 request is ignored), RFC 8307 allows well-known URIs (RFC 8615)
 in `ws` and `wss`, and RFC 7936 only changes the IANA procedure of the
-subprotocol registry. `wss` runs over [TLS](#tls). No extension
-(§9) is negotiated: `permessage-deflate` (RFC 7692) is compression, which
-whitetext leaves out for now, and a server declines an offer of it by
-answering without `Sec-WebSocket-Extensions` (RFC 7692 §5).
+subprotocol registry. `wss` runs over [TLS](#tls). The one extension
+(§9) negotiated is `permessage-deflate` (RFC 7692), with the
+`permessage-deflate` feature (`deflate`); every other offer is declined
+by not naming it in the response.
+
+Extensions (`extension`, §9.1): `parse` reads a `Sec-WebSocket-Extensions`
+value into `Extension`s, each a token with parameters (a token and an
+optional value, a token or a quoted string holding one), skipping empty
+list elements and allowing whitespace around `;` and `=`, as RFC 2616,
+which RFC 6455 builds on, did; `parse_all` joins the fields of a request,
+and `to_value` writes a list. Names compare without regard to case, as
+parameter names do in RFC 9110 §5.6.6. Repeated parameters are kept for
+the extension to judge.
+
+`permessage-deflate` negotiation (`deflate`, RFC 7692 §5 and §7.1): a
+`deflate::Config` says whether the endpoint gives up context takeover for
+itself (`no_context_takeover`) and asks the peer to
+(`peer_no_context_takeover`). A client offers one element with those
+parameters (`ClientHandshake::with_deflate`); a server takes the first
+`permessage-deflate` offer whose parameters are all known, valid and not
+repeated (`ServerHandshake::accept_deflate`), grants the requests for no
+context takeover, accepts `server_max_window_bits` as offered, and puts no
+limit on the client's window. The client fails the connection on a
+response element with an unknown, invalid or repeated parameter, on
+`client_max_window_bits`, which it never offers, and on any other
+extension (`HandshakeError::InvalidExtension` and
+`UnexpectedExtension`). Both ends then hold the `deflate::Params` of the
+response. The compressor of `titanium-press` cannot shrink its 32 KiB
+window, so an endpoint whose peer limits its window sends uncompressed
+messages where the limit could be passed, which per-message compression
+allows; it decompresses with a 32 KiB window, which every limit fits.
 
 WebSocket URIs (`uri`, §3): `WebSocketUri::parse` takes `ws` and `wss` (in
 any case) with a host, an optional port, a path and a query, and refuses
@@ -647,8 +674,10 @@ The opening handshake (`handshake`, §4):
   and no key. Both offer distinct subprotocols. `check` fails the
   connection unless the response is 101 with `Upgrade: websocket`,
   `Connection: upgrade` and the matching `Sec-WebSocket-Accept`
-  (HTTP/1.1) or a 2xx (HTTP/2), names no extension, and chooses at most
-  one subprotocol among those offered, in one field line.
+  (HTTP/1.1) or a 2xx (HTTP/2), names no extension beyond those offered,
+  in at most one field line, and chooses at most one subprotocol among
+  those offered, in one field line; `accepted` gives the subprotocol and
+  the extensions accepted.
 - `ServerHandshake::is_websocket` tells which requests to route to it;
   `ServerHandshake::read` checks a request the same way (§4.2.1): an
   HTTP/1.1 `GET` with the upgrade fields and a key that decodes to

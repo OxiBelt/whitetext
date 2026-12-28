@@ -25,6 +25,7 @@ mod seeds_mime;
 mod seeds_proxy;
 mod seeds_transport;
 mod seeds_webdav;
+mod seeds_ws;
 
 mod bhttp_message;
 mod caldav;

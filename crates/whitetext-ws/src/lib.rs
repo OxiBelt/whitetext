@@ -14,18 +14,20 @@
 //!   fragments, control frames, UTF-8 checks and the closing handshake,
 //!   for clients and servers;
 //! - [`uri`]: `ws` and `wss` URIs (§3) and their well-known URIs (RFC
-//!   8307).
+//!   8307);
+//! - [`extension`]: the `Sec-WebSocket-Extensions` field (§9.1);
+//! - `deflate`, with the `permessage-deflate` feature: the negotiation of
+//!   the compression extension `permessage-deflate` (RFC 7692).
 //!
 //! The `wss` scheme needs TLS, which the `whitetext` crate brings with its
 //! `tls` feature; nothing here depends on the transport.
 //!
-//! No extension (§9) is negotiated. That includes the compression
-//! extension `permessage-deflate` (RFC 7692), which whitetext does not
-//! implement yet: a server declines it by answering without
-//! `Sec-WebSocket-Extensions` (RFC 7692 §5), a client does not offer it,
-//! and the reserved bits of frames stay zero (§5.2). Subprotocols are
-//! tokens chosen by the application; their IANA registry (§11.5, with the
-//! procedures of RFC 7936) has no bearing on the protocol.
+//! The only extension (§9) is `permessage-deflate`, and only its
+//! negotiation so far: [`conn`] does not compress yet, and the reserved
+//! bits of frames stay zero (§5.2). Other extensions are declined.
+//! Subprotocols are tokens chosen by the application; their IANA registry
+//! (§11.5, with the procedures of RFC 7936) has no bearing on the
+//! protocol.
 //!
 //! Every function that reads peer data returns an error for invalid input
 //! and never panics on it.
@@ -34,6 +36,9 @@
 extern crate alloc;
 
 pub mod conn;
+#[cfg(feature = "permessage-deflate")]
+pub mod deflate;
+pub mod extension;
 pub mod frame;
 pub mod handshake;
 mod sha1;

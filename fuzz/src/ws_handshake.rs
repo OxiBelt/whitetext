@@ -8,14 +8,22 @@
 //! offered and for none, which a client offering the same subprotocols with
 //! the same key accepts, choosing the same subprotocol; the server refuses
 //! a subprotocol not offered. A refused request maps to a 400 or 426
-//! response. A response is checked by a client with a fixed key: accepted
-//! only with 101 and the matching accept value, naming a subprotocol
-//! offered.
+//! response. The extensions offered parse to a list that writes and parses
+//! back the same; if the server accepts `permessage-deflate` (RFC 7692),
+//! a client offering it accepts the response with the same parameters,
+//! and one not offering it refuses it.
+//!
+//! A response is checked by a client with a fixed key that offers
+//! `permessage-deflate`: accepted only with 101 and the matching accept
+//! value, naming a subprotocol offered, and at most `permessage-deflate`
+//! with parameters that write and check back the same.
 
 use whitetext_core::StatusCode;
 use whitetext_core::encoding::BASE64;
 use whitetext_h1::Limits;
 use whitetext_h1::parse::{parse_request, parse_response};
+use whitetext_ws::deflate;
+use whitetext_ws::extension;
 use whitetext_ws::handshake::{ClientHandshake, HandshakeError, ServerHandshake, accept_key};
 
 /// The `ws_handshake` fuzz target.
@@ -68,18 +76,44 @@ fn request(buf: &[u8]) {
             Err(HandshakeError::InvalidProtocol)
         );
     }
+
+    let offers = server.extensions();
+    if let Some(value) = extension::to_value(offers) {
+        assert_eq!(extension::parse(value.as_bytes()).as_deref(), Ok(offers));
+    }
+    let config = deflate::Config::default();
+    if let Some(params) = server.accept_deflate(&config) {
+        let mut response = server.response(None).expect("no subprotocol");
+        params.apply(&mut response);
+        let accepted = client
+            .clone()
+            .with_deflate(config)
+            .accepted(&response)
+            .expect("the client accepts what the server accepted");
+        assert_eq!(accepted.deflate, Some(params));
+        assert_eq!(
+            client.accepted(&response),
+            Err(HandshakeError::UnexpectedExtension)
+        );
+    }
 }
 
 fn response(buf: &[u8]) {
     let Ok(Some((head, _))) = parse_response(buf, &Limits::DEFAULT) else {
         return;
     };
+    let config = deflate::Config::default();
     let client = ClientHandshake::http1(*b"the sample nonce")
         .with_protocols(["chat", "superchat"])
-        .unwrap();
-    let Ok(chosen) = client.check(&head) else {
+        .unwrap()
+        .with_deflate(config.clone());
+    let Ok(accepted) = client.accepted(&head) else {
         return;
     };
+    let chosen = accepted.protocol;
+    if let Some(params) = accepted.deflate {
+        assert_eq!(config.check(&params.to_extension()), Ok(params));
+    }
     assert_eq!(head.status, StatusCode::SWITCHING_PROTOCOLS);
     let accept = head
         .headers

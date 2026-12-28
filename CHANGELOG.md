@@ -6,6 +6,15 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
+  (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
+  that extension (RFC 7692 §5 and §7.1) in `deflate`:
+  `ClientHandshake::with_deflate` offers it, `ClientHandshake::accepted`
+  reports the subprotocol and the `deflate::Params` the server accepted,
+  and `ServerHandshake::extensions` and `accept_deflate` let a server read
+  the offers and accept it. A client now fails with
+  `HandshakeError::InvalidExtension` on a `Sec-WebSocket-Extensions` it
+  cannot parse. Messages are not compressed yet.
 - Docker end-to-end tests: JSON Patch and JSON Merge Patch scenarios
   (`tests/e2e/patches.py`) over HTTP/1.1, h2c, HTTPS and h2. curl and
   `whitetext-e2e patch-client` change the document of `whitetext-e2e
