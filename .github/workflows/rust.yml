@@ -205,7 +205,8 @@ jobs:
   test:
     name: Test (${{ matrix.toolchain }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # The Windows jobs take up to 30 minutes, by the speed of the runner.
+    timeout-minutes: 60
     continue-on-error: ${{ matrix.toolchain == 'nightly' }}
     permissions:
       contents: read
@@ -250,8 +251,8 @@ jobs:
   test-musl:
     name: Test (${{ matrix.toolchain }}, Alpine ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    # The riscv64 jobs take 40 to 60 minutes, by the speed of the runner.
-    timeout-minutes: 90
+    # The riscv64 jobs take 55 to 90 minutes, by the speed of the runner.
+    timeout-minutes: 150
     permissions:
       contents: read
     strategy:
