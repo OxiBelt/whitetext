@@ -23,6 +23,10 @@
 //!   7617), with the PRECIS profiles for `charset="UTF-8"`;
 //! - `bearer` (feature `bearer`): `Bearer` tokens (RFC 6750 as updated by
 //!   RFC 9700), in `Authorization`, a form body or, by opt-in, the query;
+//! - `concealed` (feature `concealed`): the `Concealed` authentication
+//!   scheme (RFC 9729), with ECDSA, RSASSA-PSS and Ed25519 keys, for
+//!   clients and servers, and the `Concealed-Auth-Export` field between
+//!   servers;
 //! - `digest_auth` (feature `digest-auth`): Digest access authentication
 //!   (RFC 7616) with `MD5`, `SHA-256` and `SHA-512-256`, for clients and
 //!   servers, with `Authentication-Info` and stateless nonces;
@@ -58,6 +62,8 @@ use whitetext_core as _;
 pub mod basic;
 #[cfg(feature = "bearer")]
 pub mod bearer;
+#[cfg(feature = "concealed")]
+pub mod concealed;
 pub mod crypto;
 #[cfg(feature = "digest-auth")]
 pub mod digest_auth;

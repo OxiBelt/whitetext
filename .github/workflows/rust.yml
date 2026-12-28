@@ -75,6 +75,8 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,forwarded --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,proxy-status --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,cdn-loop --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,client-cert --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,client-cert,tls --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,well-known --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,capsule --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-udp --locked -- -D warnings
@@ -91,6 +93,9 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,resumable-upload --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features resumable-upload --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,cookie --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features hsts --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,hsts --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,credential-protection --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features json --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features json-pointer --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features json-patch --locked -- -D warnings
@@ -125,6 +130,9 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,scram --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,scram,rustcrypto --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features mutual --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,concealed --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,concealed,rustcrypto --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features concealed --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutual --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutual,rustcrypto --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,unencoded-digest,rustcrypto --locked -- -D warnings
@@ -132,6 +140,7 @@ jobs:
           cargo clippy -p whitetext-security --all-targets --no-default-features --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features basic --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features bearer --locked -- -D warnings
+          cargo clippy -p whitetext-security --all-targets --no-default-features --features concealed --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-auth --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-fields --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features unencoded-digest --locked -- -D warnings
@@ -200,7 +209,8 @@ jobs:
   test:
     name: Test (${{ matrix.toolchain }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # The Windows jobs take up to 30 minutes, by the speed of the runner.
+    timeout-minutes: 60
     continue-on-error: ${{ matrix.toolchain == 'nightly' }}
     permissions:
       contents: read
@@ -245,8 +255,8 @@ jobs:
   test-musl:
     name: Test (${{ matrix.toolchain }}, Alpine ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    # The riscv64 jobs take 40 to 60 minutes, by the speed of the runner.
-    timeout-minutes: 90
+    # The riscv64 jobs take 55 to 90 minutes, by the speed of the runner.
+    timeout-minutes: 150
     permissions:
       contents: read
     strategy:

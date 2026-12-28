@@ -68,6 +68,10 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "mutual",
     "scram",
     "rustcrypto",
+    # The client identity scenarios (src/identity.rs).
+    "client-cert",
+    "concealed",
+    "tls12",
     # The proxy and tunnel scenarios (src/proxy.rs).
     "bhttp",
     "cdn-loop",
@@ -90,6 +94,9 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     # The JSON and CBOR scenarios (src/data.rs).
     "cbor",
     "json",
+    # The transport security scenarios (src/strict.rs).
+    "credential-protection",
+    "hsts",
     # The Internet-Draft scenarios (src/drafts.rs).
     "no-vary-search",
     "pre-denied",

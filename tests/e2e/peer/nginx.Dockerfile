@@ -19,4 +19,6 @@ COPY e2e.txt /usr/share/whitetext-e2e/e2e.txt
 # The authentication scenarios: `Basic` for the test user (no secret).
 COPY nginx-auth.conf /etc/nginx/whitetext-e2e-auth.conf
 COPY htpasswd /etc/nginx/whitetext-e2e.htpasswd
+# The client certificate scenarios.
+COPY nginx-identity.conf /etc/nginx/whitetext-e2e-identity.conf
 CMD ["nginx", "-c", "/etc/nginx/whitetext-e2e.conf", "-g", "daemon off;"]

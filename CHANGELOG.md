@@ -28,6 +28,86 @@ published crate of the workspace (docs/Maintenance.md#releases).
   behind the `json-pointer` feature (passed on by `whitetext`):
   `JsonPointer` is read from text, a URI fragment or tokens and names a
   value within a `json::Value`.
+- Docker end-to-end tests: client identity scenarios
+  (`tests/e2e/identity.py`), in the jobs of the nginx suite. `Client-Cert`
+  (RFC 9440) goes from nginx to whitetext, from whitetext to nginx and
+  between whitetext servers, with forged fields removed; `Concealed`
+  authentication (RFC 9729) runs between whitetext peers over HTTP/1.1 and
+  h2, and in both directions with an independent client and server on
+  pyOpenSSL, over TLS 1.3 and TLS 1.2, with and without the extended master
+  secret.
+- Fuzz targets `client_cert` (the fields of RFC 9440, and what a reverse
+  proxy removes from requests) and `sec_concealed` (the `Concealed`
+  scheme of RFC 9729: credentials, exporter contexts, tampered proofs,
+  ECDSA signatures in DER and public keys).
+- `whitetext` (`concealed`): the `Concealed` authentication scheme (RFC
+  9729) over HTTP/1.1 and HTTP/2. `client::Builder::concealed` signs the
+  requests to the origins it has `client::ConcealedKeys` for, once for
+  each TLS connection, WebSocket handshakes and tunnels included.
+  `server::AcceptConcealed` tells the service who made a request, or that
+  nobody proved it, and never asks for credentials;
+  `server::ForwardConcealed` passes the keying material on to a server
+  behind a reverse proxy, in `Concealed-Auth-Export`.
+- `whitetext-security` (`concealed`): the `Concealed` authentication
+  scheme (RFC 9729), in which the client signs keying material of the TLS
+  connection and the server never has to say that it wants
+  authentication: `ClientKey` makes credentials, `Proof` reads and
+  verifies them, and `Export` is the `Concealed-Auth-Export` field between
+  a frontend and its backend.
+- `whitetext-security`: `crypto::SignatureAlgorithm` has RSASSA-PSS with
+  SHA-256 and SHA-384, and `crypto::VerifyingKey::to_bytes` writes public
+  keys. Providers of their own have to implement it.
+- `whitetext` (`client-cert`): `server::ForwardClientCert` wraps the
+  service of a TLS terminating reverse proxy, so that each request it
+  forwards carries the certificate of its connection in `Client-Cert` (RFC
+  9440) and nothing that the client wrote there, and
+  `server::AcceptClientCert` hands the certificate to the service behind
+  the proxy.
+- `whitetext-core` (`client-cert`): the `Client-Cert` and
+  `Client-Cert-Chain` fields (RFC 9440), which tell a server the client
+  certificate that a TLS terminating reverse proxy verified:
+  `client_cert::ClientCert` reads and writes them, `replace` and `remove`
+  sanitize requests in the proxy, and `vary` and `hide_vary` keep
+  responses that depend on the certificate out of other clients' caches.
+  `header::remove_reserved` does the sanitizing for any field that only a
+  proxy may write.
+- `whitetext`: new `hsts` feature (enables `tls`), HTTP Strict Transport
+  Security in the client (RFC 6797): `client::Hsts` with
+  `client::Builder::hsts` notes the hosts whose responses over TLS carry
+  `Strict-Transport-Security`, and sends every `http` and `ws` request to
+  them over TLS, redirect hops, WebSocket handshakes, tunnels and
+  resumable uploads included. `Hsts::save` and `Hsts::load` keep the hosts
+  in a file.
+- `whitetext` (`hsts`): `server::StrictTransport` wraps a service so that
+  clients use it over TLS only: responses over TLS carry the policy, and
+  cleartext requests are redirected to `https` with 308.
+- `whitetext`: the client sends no credentials in cleartext (RFC 10095 §3).
+  **Changed:** an `http` or `ws` request with `Authorization`,
+  `Proxy-Authorization` or a value marked sensitive fails with the new
+  `ErrorKind::InsecureCredentials`, a redirect to one is not followed, and
+  an `Authenticator` answers challenges of an `http` origin only if its new
+  `allows_insecure_http` says so. Loopback hosts are exempt, and
+  `client::Builder::allow_insecure_credentials` allows it for all.
+- `whitetext-core`: new `credential-protection` feature, credentials that a
+  server received over an insecure channel (RFC 10095) without I/O:
+  `credential_protection::Detector` finds them in the fields, cookies and
+  query of a request, `forbidden` is the answer, and `RateLimit` bounds
+  their revocation.
+- `whitetext`: the `credential-protection` feature passes it through as
+  `whitetext::credential_protection`, and with `h1` adds
+  `server::ProtectCredentials`: cleartext requests with credentials get the
+  same 403 whether these are valid or not, and `on_exposed` reports the
+  credentials at a limited rate.
+- `whitetext` (`memento`): `Client::get_memento` follows the way to a
+  Memento to `https` URIs too when the client has a TLS configuration.
+- `whitetext-core`: new `hsts` feature, HTTP Strict Transport Security (RFC
+  6797) without I/O: `hsts::Policy` reads and writes
+  `Strict-Transport-Security`, `hsts::KnownHosts` keeps the hosts that a
+  user agent reaches over `https` only (from responses, or declared by the
+  application), turns `http` requests to them into `https` ones and saves
+  them as text, and `hsts::https_location` gives servers the target of
+  their redirect to `https`. `HeaderName::STRICT_TRANSPORT_SECURITY` is
+  always available.
 - Docker end-to-end tests: groupware scenarios (`tests/e2e/groupware.py`)
   of CalDAV, CardDAV, collection synchronization and CalDAV scheduling,
   in the jobs of the nginx suite. A Python client on the `caldav` library

@@ -74,6 +74,8 @@
 //! | `incremental` (default) | `whitetext::incremental` | Incremental forwarding of messages (RFC 10036) |
 //! | `cache-status` | `whitetext::cache_status` | The `Cache-Status` field (RFC 9211); with `cache`, `client::MemoryCache::cache_status` |
 //! | `api-catalog` (default) | `whitetext::api_catalog` | API catalogs (RFC 9727) |
+//! | `hsts` | `whitetext::hsts` | HTTP Strict Transport Security (RFC 6797); enables `tls`; with `h1`, `client::Hsts` and `server::StrictTransport` |
+//! | `credential-protection` | `whitetext::credential_protection` | Credentials that a server received over an insecure channel (RFC 10095); enables `cookie`; with `h1`, `server::ProtectCredentials` |
 //! | `cookie` | `whitetext::cookie` | Cookies and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109); with `h1`, `client::CookieJar` |
 //!
 //! HTTP extensions are features too, off by default; each enables the
@@ -123,7 +125,11 @@
 //! 9532), which with `h1` maps client errors to proxy error types for
 //! gateways (`proxy_status::error_response`); `cdn-loop` adds
 //! `whitetext::cdn_loop`, the `CDN-Loop` field (RFC 8586), and with `h1`
-//! `server::DetectCdnLoop`, which refuses looping requests; `well-known`
+//! `server::DetectCdnLoop`, which refuses looping requests; `client-cert`
+//! adds `whitetext::client_cert`, the `Client-Cert` fields (RFC 9440), and
+//! with `h1` `server::ForwardClientCert`, with which a reverse proxy (with
+//! `tls`) passes the certificates of its clients on, and
+//! `server::AcceptClientCert`, which reads them behind it; `well-known`
 //! adds `whitetext::well_known`, well-known URIs (RFC 8615), and with
 //! `h1` `server::WellKnownRoutes` and `client::Client::well_known`;
 //! `capsule` adds `whitetext::capsule`, the Capsule Protocol and HTTP
@@ -210,8 +216,8 @@
 //! `whitetext-security` as `whitetext::security`, with the cryptography
 //! provider of the `rustcrypto` feature (on by default). Each mechanism is
 //! a feature of the same name that turns `security` on: `basic`, `bearer`,
-//! `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`, `precis`,
-//! `scram` and `signatures`, and `unencoded-digest`
+//! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
+//! `precis`, `scram` and `signatures`, and `unencoded-digest`
 //! (draft-ietf-httpbis-unencoded-digest-05), which enables
 //! `digest-fields` and adds `whitetext::integrity`, which adds the
 //! integrity fields to bodies as they are sent and checks them as they
@@ -225,10 +231,12 @@
 //! | `digest-auth` | `client::DigestAuthenticator` | `server::RequireDigest` |
 //! | `scram` | `client::ScramAuthenticator` | `server::RequireScram` |
 //! | `mutual` | `client::MutualAuthenticator` | `server::RequireMutual` |
+//! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
 //!
 //! The authenticators send credentials only to their
 //! `client::ProtectionSpace` (an origin and, optionally, a realm), and
-//! over `http` only by explicit opt-in.
+//! over `http` only by explicit opt-in. `concealed` works over TLS only,
+//! which it turns on, and never waits for a challenge.
 //!
 //! ```no_run
 //! # #[cfg(feature = "h1")]

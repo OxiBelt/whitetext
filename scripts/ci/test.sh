@@ -32,6 +32,8 @@ run -p whitetext --no-default-features --features h1,memento --locked
 run -p whitetext --no-default-features --features h1,forwarded --locked
 run -p whitetext --no-default-features --features h1,proxy-status --locked
 run -p whitetext --no-default-features --features h1,cdn-loop --locked
+run -p whitetext --no-default-features --features h1,client-cert --locked
+run -p whitetext --no-default-features --features h1,client-cert,tls --locked
 run -p whitetext --no-default-features --features h1,well-known --locked
 run -p whitetext --no-default-features --features h1,capsule --locked
 run -p whitetext --no-default-features --features h1,connect-udp --locked
@@ -47,6 +49,8 @@ run -p whitetext --no-default-features --features h1,pre-denied --locked
 run -p whitetext --no-default-features --features h1,no-vary-search --locked
 run -p whitetext --no-default-features --features h1,resumable-upload --locked
 run -p whitetext --no-default-features --features h1,cookie --locked
+run -p whitetext --no-default-features --features h1,hsts --locked
+run -p whitetext --no-default-features --features h1,credential-protection --locked
 run -p whitetext --no-default-features --features h1,json,cbor --locked
 run -p whitetext --no-default-features --features h1,json-patch,json-merge-patch --locked
 run -p whitetext --no-default-features --features h1,tls --locked
@@ -58,6 +62,7 @@ run -p whitetext --no-default-features --features form-data --locked
 run -p whitetext --no-default-features --features h1,basic --locked
 run -p whitetext --no-default-features --features h1,bearer --locked
 run -p whitetext --no-default-features --features h1,digest-auth,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,concealed,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,scram,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,mutual,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked
@@ -72,6 +77,7 @@ run -p whitetext-compression --no-default-features --features dictionary --locke
 run -p whitetext-security --no-default-features --locked
 run -p whitetext-security --no-default-features --features basic --locked
 run -p whitetext-security --no-default-features --features bearer --locked
+run -p whitetext-security --no-default-features --features concealed --locked
 run -p whitetext-security --no-default-features --features digest-auth --locked
 run -p whitetext-security --no-default-features --features digest-fields --locked
 run -p whitetext-security --no-default-features --features unencoded-digest,rustcrypto --locked
