@@ -22,9 +22,11 @@ redirects, negotiation, HTTP/1.0 and the client cache) run after them;
 (`cookies.py`), those of content codings and compression dictionaries
 (`codings.py`), those of forms and `multipart` bodies (`forms.py`) and those
 of JSON and CBOR content (`data.py`) follow them. The authentication
-scenarios (`security.py`) run next, and the groupware scenarios
-(`groupware.py`: CalDAV, CardDAV, collection synchronization and scheduling
-against Radicale and a Python client) run last, in the jobs of one suite.
+scenarios (`security.py`) run next, then those of client certificates
+behind a reverse proxy and of Concealed authentication (`identity.py`, in
+the jobs of one suite), and the groupware scenarios (`groupware.py`: CalDAV,
+CardDAV, collection synchronization and scheduling against Radicale and a
+Python client) run last, in the jobs of the same suite.
 Scenarios of HTTP extensions (WebDAV and Early Hints) run the same way as
 the plain ones, for the HTTP protocols whitetext has; `extensions.py`
 defines their requests and checks. The proxy and tunnel scenarios
@@ -71,6 +73,7 @@ import drafts
 import extensions
 import forms
 import groupware
+import identity
 import proxy
 import security
 import semantics
@@ -186,12 +189,13 @@ PROTOCOLS: dict[str, Protocol] = {
 ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
     "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}",
+    "identity-{}", "frontend-{}", "frontend-nginx-{}",
 )
 
 
 def certificate_names() -> list[str]:
     """The names of the run's server certificate."""
-    return ["server"] + [
+    return ["server", *identity.NAMES] + [
         alias.format(name) for name, spec in PROTOCOLS.items()
         if spec.scheme in ("https", "wss") for alias in ALIASES
     ]
@@ -463,11 +467,13 @@ def build(arch_name: str) -> None:
 
 def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
-    its server, the reference client and, for `groupware.SUITE`, the
-    groupware image."""
+    its server, the reference client and the images of the groupware and
+    client identity scenarios for the suites that run them."""
     images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE)]
     if suite == groupware.SUITE:
         images.append((groupware.IMAGE, groupware.DOCKERFILE))
+    if suite == identity.SUITE:
+        images.append((identity.IMAGE, identity.DOCKERFILE))
     return images
 
 
@@ -1042,6 +1048,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
             failures += security.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), log,
+            )
+            failures += identity.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
             )
             failures += drafts.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,

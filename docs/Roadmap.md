@@ -76,7 +76,7 @@ then in the high-level API
 | Encrypted content coding | RFC 8188 | Done |
 | Digest Fields | RFC 9530 | Done |
 | Message Signatures | RFC 9421 | Done |
-| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM and Mutual authenticators and server wrappers and `Concealed` authentication bound to the TLS connection done; the Docker end-to-end matrix runs all five, `Basic` with nginx and httpd and `Digest` with httpd too | In progress |
+| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM and Mutual authenticators and server wrappers and `Concealed` authentication bound to the TLS connection done; the Docker end-to-end matrix runs them, `Basic` with nginx and httpd and `Digest` with httpd too, and `Concealed` in both directions with an independent client and server on pyOpenSSL | In progress |
 
 ## Content codings
 
@@ -194,7 +194,7 @@ run in cleartext and over TLS.
 | `CDN-Loop` field | RFC 8586: entries, identifiers, counting, `cdn_loop` module (sans-I/O) | Done |
 | `CDN-Loop` in the server | RFC 8586: `server::DetectCdnLoop` refuses loops and adds the entry | Done |
 | Client certificate fields | RFC 9440: `Client-Cert`, `Client-Cert-Chain`, sanitizing and `Vary` rules, `client_cert` module (sans-I/O) | Done |
-| Client certificates in the server | RFC 9440: `server::ForwardClientCert` for reverse proxies, `server::AcceptClientCert` for the servers behind them | Done |
+| Client certificates in the server | RFC 9440: `server::ForwardClientCert` for reverse proxies, `server::AcceptClientCert` for the servers behind them, in the Docker end-to-end matrix with nginx on either side | Done |
 | Well-known URIs | RFC 8615: names, paths, URIs, `well_known` module (sans-I/O) | Done |
 | Well-known URIs in the client and server | RFC 8615: `server::WellKnownRoutes`, `Client::well_known` | Done |
 | Capsule Protocol | RFC 9297: capsules, `DATAGRAM`, `Capsule-Protocol`, `capsule` module (sans-I/O); HTTP/3 datagrams wait for HTTP/3 | Done |

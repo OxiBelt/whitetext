@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: client identity scenarios
+  (`tests/e2e/identity.py`), in the jobs of the nginx suite. `Client-Cert`
+  (RFC 9440) goes from nginx to whitetext, from whitetext to nginx and
+  between whitetext servers, with forged fields removed; `Concealed`
+  authentication (RFC 9729) runs between whitetext peers over HTTP/1.1 and
+  h2, and in both directions with an independent client and server on
+  pyOpenSSL, over TLS 1.3 and TLS 1.2, with and without the extended master
+  secret.
 - Fuzz targets `client_cert` (the fields of RFC 9440, and what a reverse
   proxy removes from requests) and `sec_concealed` (the `Concealed`
   scheme of RFC 9729: credentials, exporter contexts, tampered proofs,

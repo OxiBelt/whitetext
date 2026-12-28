@@ -68,6 +68,10 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "mutual",
     "scram",
     "rustcrypto",
+    # The client identity scenarios (src/identity.rs).
+    "client-cert",
+    "concealed",
+    "tls12",
     # The proxy and tunnel scenarios (src/proxy.rs).
     "bhttp",
     "cdn-loop",
