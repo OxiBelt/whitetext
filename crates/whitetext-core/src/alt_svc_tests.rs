@@ -321,9 +321,9 @@ fn cache_backs_off_from_failures() {
     // Another network, another chance.
     cache.network_changed();
     assert_eq!(ports(cache.usable("a", now)), [1]);
-    // `clear` forgets the failures with the alternatives.
+    // Clearing the cache forgets the failures with the alternatives.
     cache.failed("a", &first, now);
-    cache.update("a", &AltSvc::Clear, now, 0);
+    cache.clear();
     cache.update("a", &list, now, 0);
     assert_eq!(ports(cache.usable("a", now)), [1, 2]);
     // The end of the clock is no way around it.
@@ -387,4 +387,26 @@ fn cache_is_bounded() {
     let mut none = Cache::new(0);
     none.update("a", &AltSvc::Alternatives(vec![alt(1, 10, false)]), 0, 0);
     assert!(none.is_empty());
+}
+
+#[test]
+fn a_failure_outlives_other_advertisements() {
+    let list = |port| AltSvc::Alternatives(vec![Alternative::new("h2", None, port).unwrap()]);
+    let first = Alternative::new("h2", None, 1).unwrap();
+    for other in [list(2), AltSvc::Clear] {
+        let mut cache = Cache::new(1);
+        cache.update("https://o", &list(1), 0, 0);
+        cache.failed("https://o", &first, 0);
+        cache.update("https://o", &other, 1, 0);
+        assert!(cache.get("https://o", 1).all(|a| a.port() == 2));
+        cache.update("https://o", &list(1), 2, 0);
+        assert_eq!(cache.get("https://o", 2).count(), 1);
+        assert_eq!(cache.usable("https://o", Cache::FIRST_RETRY - 1).count(), 0);
+        assert_eq!(cache.usable("https://o", Cache::FIRST_RETRY).count(), 1);
+
+        // Forgotten once it may be tried again.
+        cache.failed("https://o", &first, 10);
+        cache.update("https://o", &AltSvc::Clear, Cache::LAST_RETRY, 0);
+        assert!(cache.is_empty());
+    }
 }
