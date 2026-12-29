@@ -97,6 +97,7 @@ mod basic;
 mod bearer;
 #[cfg(feature = "bhttp")]
 mod bhttp;
+mod builder;
 #[cfg(feature = "cache")]
 mod cache;
 #[cfg(feature = "capsule")]
@@ -154,20 +155,17 @@ mod websocket;
 mod well_known;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::net::TcpStream;
-#[cfg(feature = "compression")]
-use whitetext_compression::DecodeOptions;
 use whitetext_core::{
     HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead, Scheme, Uri,
     Version,
 };
-use whitetext_h1::Limits;
 use whitetext_h1::conn::ClientConnection;
 
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
+use builder::Config;
 use pool::{Key, Pool};
 use source::Source;
 #[cfg(feature = "cache")]
@@ -180,6 +178,7 @@ pub use auth::{AuthError, AuthSession, Authenticator, Completed, MAX_ROUNDS, Una
 pub use basic::BasicAuthenticator;
 #[cfg(feature = "bearer")]
 pub use bearer::BearerAuthenticator;
+pub use builder::Builder;
 #[cfg(feature = "cache")]
 pub use cache::MemoryCache;
 #[cfg(feature = "concealed")]
@@ -219,287 +218,6 @@ pub use upload::{UploadError, UploadOptions};
 /// What the caller of [`Client::request_with_informational`] does with
 /// interim responses.
 type OnInformational = Arc<dyn Fn(ResponseHead) + Send + Sync>;
-
-/// Client settings.
-#[derive(Clone, Debug)]
-struct Config {
-    limits: Limits,
-    connect_timeout: Option<Duration>,
-    idle_timeout: Duration,
-    max_idle_per_host: usize,
-    user_agent: Option<HeaderValue>,
-    /// Whether credentials may go out in cleartext.
-    insecure_credentials: bool,
-    /// The HTTP/2 settings, when requests use `h2c` with prior knowledge.
-    #[cfg(feature = "h2")]
-    http2: Option<whitetext_h2::Config>,
-    /// The TLS configuration, when `https` is supported.
-    #[cfg(feature = "tls")]
-    tls: Option<Arc<browntls::ClientConfig>>,
-    /// The HTTP/2 settings of `https` connections, when they offer it.
-    #[cfg(all(feature = "h2", feature = "tls"))]
-    https_http2: Option<whitetext_h2::Config>,
-    /// Whether tunnels to `https` targets use HTTP/2.
-    #[cfg(all(feature = "extended-connect", feature = "tls"))]
-    https_extended_connect: bool,
-    /// Answers `401` challenges.
-    #[cfg(feature = "auth")]
-    authenticator: Option<auth::Shared>,
-    /// Authenticates requests on their TLS connections.
-    #[cfg(feature = "concealed")]
-    concealed: ConcealedKeys,
-    /// The most redirects a request follows; 0 follows none.
-    #[cfg(feature = "redirect")]
-    max_redirects: usize,
-    /// Decides which redirects are followed.
-    #[cfg(feature = "redirect")]
-    redirect_policy: Option<redirect::Shared>,
-    /// Answers requests from stored responses.
-    #[cfg(feature = "cache")]
-    cache: Option<MemoryCache>,
-    /// How many origins the cache of alternative services holds.
-    #[cfg(feature = "alt-svc")]
-    alt_svc_origins: usize,
-    /// Stores the cookies of responses and adds them to requests.
-    #[cfg(feature = "cookie")]
-    cookie_jar: Option<CookieJar>,
-    /// The hosts to reach over TLS only.
-    #[cfg(feature = "hsts")]
-    hsts: Option<Hsts>,
-    /// Asks for encoded responses and decodes them.
-    #[cfg(feature = "compression")]
-    decompress: Option<DecodeOptions>,
-    /// Keeps compression dictionaries and offers them.
-    #[cfg(feature = "compression-dictionary")]
-    dictionaries: Option<Dictionaries>,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            limits: Limits::DEFAULT,
-            connect_timeout: Some(Duration::from_secs(10)),
-            idle_timeout: Duration::from_secs(90),
-            max_idle_per_host: 8,
-            user_agent: Some(HeaderValue::from_static(concat!(
-                "whitetext/",
-                env!("CARGO_PKG_VERSION")
-            ))),
-            insecure_credentials: false,
-            #[cfg(feature = "h2")]
-            http2: None,
-            #[cfg(feature = "tls")]
-            tls: None,
-            #[cfg(all(feature = "h2", feature = "tls"))]
-            https_http2: Some(tls::http2_config(Default::default())),
-            #[cfg(all(feature = "extended-connect", feature = "tls"))]
-            https_extended_connect: false,
-            #[cfg(feature = "auth")]
-            authenticator: None,
-            #[cfg(feature = "concealed")]
-            concealed: ConcealedKeys::new(),
-            #[cfg(feature = "redirect")]
-            max_redirects: 0,
-            #[cfg(feature = "redirect")]
-            redirect_policy: None,
-            #[cfg(feature = "cache")]
-            cache: None,
-            #[cfg(feature = "alt-svc")]
-            alt_svc_origins: 256,
-            #[cfg(feature = "cookie")]
-            cookie_jar: None,
-            #[cfg(feature = "hsts")]
-            hsts: None,
-            #[cfg(feature = "compression")]
-            decompress: None,
-            #[cfg(feature = "compression-dictionary")]
-            dictionaries: None,
-        }
-    }
-}
-
-/// Builds a [`Client`].
-#[derive(Debug, Default)]
-pub struct Builder {
-    config: Config,
-}
-
-impl Builder {
-    /// The limits on what a server can make a connection buffer.
-    pub fn limits(mut self, limits: Limits) -> Self {
-        self.config.limits = limits;
-        self
-    }
-
-    /// How long connecting may take, with the TLS handshake for `https`
-    /// (default 10 s; `None` for no limit). Without a limit, a connection
-    /// attempt that hangs lasts as long as a request waits for it.
-    /// For a WebSocket over HTTP/1.1, which resolves the host itself to
-    /// open one connection at a time to each address (RFC 6455 §4.1), it
-    /// bounds resolving and each address's attempt separately.
-    pub fn connect_timeout(mut self, timeout: Option<Duration>) -> Self {
-        self.config.connect_timeout = timeout;
-        self
-    }
-
-    /// How long an idle connection stays in the pool (default 90 s).
-    pub fn idle_timeout(mut self, timeout: Duration) -> Self {
-        self.config.idle_timeout = timeout;
-        self
-    }
-
-    /// The most idle connections kept per host (default 8; 0 disables
-    /// reuse).
-    pub fn max_idle_per_host(mut self, max: usize) -> Self {
-        self.config.max_idle_per_host = max;
-        self
-    }
-
-    /// The `User-Agent` added to requests that have none (default
-    /// `whitetext/<version>`; `None` to add none).
-    pub fn user_agent(mut self, value: Option<HeaderValue>) -> Self {
-        self.config.user_agent = value;
-        self
-    }
-
-    /// Whether requests use HTTP/2 over cleartext (`h2c`) with prior
-    /// knowledge (default off): the client sends the HTTP/2 preface at
-    /// once, so every server it talks to must speak HTTP/2. Requests to a
-    /// host share one connection, as many at a time as the server allows.
-    /// `limits`, `max_idle_per_host` and the HTTP/1.1 retry do not apply.
-    /// A request that a closing connection did not send goes to a new one,
-    /// and a request the server refused unprocessed (`REFUSED_STREAM`, or
-    /// above the last stream of `GOAWAY`) is sent once more if its body is
-    /// in memory and at most 64 KiB.
-    #[cfg(feature = "h2")]
-    pub fn http2_prior_knowledge(mut self, enabled: bool) -> Self {
-        let current = self.config.http2.take();
-        self.config.http2 = if enabled {
-            Some(current.unwrap_or_default())
-        } else {
-            None
-        };
-        self
-    }
-
-    /// The HTTP/2 settings and limits, and turns HTTP/2 with prior
-    /// knowledge on. Over `h2c` a client MUST ignore `ORIGIN` frames
-    /// (RFC 8336 §2.2), so `Config::initial_origin` is cleared.
-    #[cfg(feature = "h2")]
-    #[cfg_attr(not(feature = "origin-frame"), allow(unused_mut))]
-    pub fn http2_config(mut self, mut config: whitetext_h2::Config) -> Self {
-        #[cfg(feature = "origin-frame")]
-        {
-            config.initial_origin = None;
-        }
-        self.config.http2 = Some(config);
-        self
-    }
-
-    /// Follows up to `max` redirects (`301`, `302`, `303`, `307`, `308`,
-    /// RFC 9110 §15.4) for each request, returning the last response; 0,
-    /// the default, follows none. A request that ran out of redirects
-    /// returns the last redirect response.
-    ///
-    /// A redirect to a scheme the client does not support, a `Location`
-    /// that is missing or invalid, and a `307` or `308` for a request whose
-    /// body is not held in memory are not followed: the redirect response
-    /// is returned. When the origin changes, `Authorization`,
-    /// `Proxy-Authorization`, cookies and `Host` are not sent to the new
-    /// one; a `303` (and a `301` or `302` for `POST`) turns the request
-    /// into a `GET` without content
-    /// ([`Redirect::apply`](crate::redirect::Redirect::apply)). Other
-    /// fields are sent on: a [`RedirectPolicy`] removes the ones that must
-    /// not reach another origin. With redirects on, a body held in memory
-    /// is kept for sending it again, shared until it is sent.
-    #[cfg(feature = "redirect")]
-    pub fn follow_redirects(mut self, max: usize) -> Self {
-        self.config.max_redirects = max;
-        self
-    }
-
-    /// Asks `policy` before following each redirect
-    /// ([`follow_redirects`](Self::follow_redirects)): it can refuse it or
-    /// change the next request. Without one, every redirect to a
-    /// scheme the client supports is followed, up to the limit, even from
-    /// `https` to `http` (without credentials in cleartext,
-    /// [`allow_insecure_credentials`](Self::allow_insecure_credentials)).
-    #[cfg(feature = "redirect")]
-    pub fn redirect_policy(mut self, policy: impl RedirectPolicy + 'static) -> Self {
-        self.config.redirect_policy = Some(redirect::Shared(Arc::new(policy)));
-        self
-    }
-
-    /// Answers the challenges of `401 Unauthorized` responses: the request
-    /// is sent again with the credentials `authenticator` returns (RFC
-    /// 9110 §11.6.2), if its body is held in memory: once, or over as many
-    /// round trips as the authenticator's [`AuthSession`] takes. Off by
-    /// default.
-    ///
-    /// The authenticator must scope its credentials to the origin and realm
-    /// they are for ([`Authenticator`]). With an authenticator, the client
-    /// keeps a reference to every body held in memory until the response
-    /// head arrives, so that it can send it again; the data is shared
-    /// while it is kept and copied when it is sent.
-    #[cfg(feature = "auth")]
-    pub fn authenticator(mut self, authenticator: impl Authenticator + 'static) -> Self {
-        self.config.authenticator = Some(auth::Shared(Arc::new(authenticator)));
-        self
-    }
-
-    /// Keeps cookies in `jar` (draft-ietf-httpbis-rfc6265bis-22): the
-    /// cookies that responses set, interim ones excepted, are stored, and
-    /// each request that has no `Cookie` field gets one with the jar's
-    /// cookies for its target. Each redirect hop and each attempt after a
-    /// challenge stores and gets cookies on its own; responses from the
-    /// cache set none. WebSocket handshakes use the jar too, including
-    /// the cookies of a valid 101 (Switching Protocols) response;
-    /// tunnels (`open_tunnel` and `connect_udp`, and any other `CONNECT`
-    /// request) do not. Binary requests (`send_binary`) do, as they
-    /// use the client's other settings: a gateway that relays requests of
-    /// several parties should send them with a client without a jar.
-    #[cfg(feature = "cookie")]
-    pub fn cookie_jar(mut self, jar: CookieJar) -> Self {
-        self.config.cookie_jar = Some(jar);
-        self
-    }
-
-    /// Answers requests from `cache` when it can, revalidating and storing
-    /// responses as RFC 9111 allows ([`MemoryCache`]). Off by default.
-    /// Each hop of a redirect and each attempt after a challenge goes
-    /// through the cache on its own.
-    #[cfg(feature = "cache")]
-    pub fn cache(mut self, cache: MemoryCache) -> Self {
-        self.config.cache = Some(cache);
-        self
-    }
-
-    /// How many origins the client keeps the alternative services of
-    /// (RFC 7838, default 256; 0 keeps none). See [`Client::alternatives`].
-    #[cfg(feature = "alt-svc")]
-    pub fn alt_svc_origins(mut self, max: usize) -> Self {
-        self.config.alt_svc_origins = max;
-        self
-    }
-
-    /// The client.
-    pub fn build(self) -> Client {
-        Client {
-            inner: Arc::new(Inner {
-                pool: Pool::new(self.config.max_idle_per_host, self.config.idle_timeout),
-                #[cfg(feature = "h2")]
-                h2: h2::Connections::default(),
-                #[cfg(feature = "tls")]
-                tls: tls::Tls::new(&self.config),
-                #[cfg(feature = "alt-svc")]
-                alt_svc: Arc::new(alt_svc::Known::new(self.config.alt_svc_origins)),
-                #[cfg(feature = "ws")]
-                websockets: websocket::Pending::default(),
-                config: self.config,
-            }),
-        }
-    }
-}
 
 /// An HTTP client. Cloning it is cheap and shares the connection pool.
 #[derive(Clone, Debug)]
