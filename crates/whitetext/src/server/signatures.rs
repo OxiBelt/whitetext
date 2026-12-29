@@ -151,6 +151,8 @@ impl<S: AuthenticatedService<Verified>> Service for RequireSignature<S> {
 /// Each one gets the signature that its request asks for with
 /// `Accept-Signature`, if [`MessageSigner`] agrees to it, or else the one
 /// that the signer makes by itself, and `Accept-Signature` in `Vary` (§5).
+/// Either covers all that the signer covers by itself, also if the request
+/// asks for less ([`MessageSigner::sign_response`]).
 /// Interim responses are not signed, nor those to `CONNECT` requests.
 ///
 /// A response that cannot be signed is not sent: the client gets a 500

@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use whitetext_core::auth::Challenge;
 use whitetext_core::origin::Origin;
+use whitetext_core::uri::Reference;
 use whitetext_core::{Request, RequestHead, Response, ResponseHead, StatusCode};
 use whitetext_security::crypto::{CryptoError, CryptoProvider, HashAlgorithm, VerifyingKey};
 use whitetext_security::hoba::{
@@ -119,7 +120,7 @@ impl HobaChallenges {
             return false;
         };
         let asked = format!("{}://{}", scheme.as_str(), authority.as_str());
-        Origin::parse(asked.as_bytes()).is_ok_and(|asked| asked.same_origin(&own))
+        Reference::parse(asked.as_bytes()).is_ok_and(|asked| own.contains(&asked))
     }
 
     /// A new challenge.
@@ -193,8 +194,8 @@ fn now() -> u64 {
 /// is not known or did not sign it gets 401 (Unauthorized) with a new
 /// challenge; malformed credentials get 400 (Bad Request).
 ///
-/// So does a request whose host and port are not those of the origin that
-/// the signature covers (§5.2.2), unless [`any_host`](Self::any_host) is
+/// A request whose host and port are not those of the origin that the
+/// signature covers gets 401 with a new challenge too (§3), unless [`any_host`](Self::any_host) is
 /// on: a server of several origins needs one wrapper for each. The scheme
 /// is not compared, since a proxy in front may have taken the TLS off.
 ///
