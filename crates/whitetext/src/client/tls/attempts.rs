@@ -61,6 +61,16 @@ enum Ended {
     Failed(Arc<Error>),
 }
 
+/// Whether and how a request can be sent again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Again {
+    No,
+    /// The server did not process it.
+    Refused,
+    /// The connection is for other origins than the request's.
+    Alone,
+}
+
 /// Forgets an attempt when it ends, also when its task is dropped with the
 /// runtime.
 struct Active {
@@ -77,8 +87,9 @@ impl Drop for Active {
 
 impl Client {
     /// Sends a prepared request over whichever protocol the server
-    /// selects. One that an HTTP/2 server refused unprocessed is sent once
-    /// more if its body is small and in memory.
+    /// selects. One that an HTTP/2 server refused unprocessed, or that got
+    /// a 421 on a connection shared with other origins, is sent once more if
+    /// its body is small and in memory.
     pub(super) async fn dispatch_negotiated(
         &self,
         key: &Key,
@@ -88,18 +99,17 @@ impl Client {
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
         let copy = h2::copy(&head, &body);
-        match self
-            .send_negotiated(key, first, head, body, on_informational)
-            .await
-        {
-            Err(error) if h2::is_refused(&error) => match copy {
-                Some((head, body)) => {
-                    self.send_negotiated(key, None, head, body, on_informational)
-                        .await
-                }
-                None => Err(error),
-            },
-            result => result,
+        let mut again = Again::No;
+        let result = self
+            .send_negotiated(key, first, head, body, on_informational, &mut again)
+            .await;
+        match copy {
+            Some((head, body)) if again != Again::No => {
+                drop(result);
+                self.send_negotiated(key, None, head, body, on_informational, &mut again)
+                    .await
+            }
+            _ => result,
         }
     }
 
@@ -110,13 +120,16 @@ impl Client {
         mut head: RequestHead,
         mut body: Body,
         on_informational: Option<&OnInformational>,
+        again: &mut Again,
     ) -> Result<Response<Body>, Error> {
         let mut pool = true;
+        // A request that was misdirected stays off shared connections.
+        let shared = *again != Again::Alone;
         for _ in 0..TRIES {
             let ready = match first.take() {
                 Some(ready) => ready,
                 None => {
-                    self.ready_negotiated(key, head.protocol.is_some(), pool)
+                    self.ready_negotiated(key, head.protocol.is_some(), pool, shared)
                         .await?
                 }
             };
@@ -129,7 +142,16 @@ impl Client {
                         .send_on(key, &connection, head, body, on_informational.cloned())
                         .await
                     {
-                        Outcome::Done(result) => return result,
+                        Outcome::Done(result) => {
+                            *again = match &result {
+                                Ok(response) if self.is_misdirected(key, &connection, response) => {
+                                    Again::Alone
+                                }
+                                Err(error) if h2::is_refused(error) => Again::Refused,
+                                _ => Again::No,
+                            };
+                            return result;
+                        }
                         Outcome::Unsent(unsent_head, unsent_body) => {
                             (head, body) = (unsent_head, unsent_body);
                             continue;
@@ -154,17 +176,20 @@ impl Client {
                 (result, _) => return result,
             }
         }
+        *again = Again::Refused;
         Err(h2::refused())
     }
 
     /// A connection to `key` for a request: its HTTP/2 connection, an idle
-    /// HTTP/1.1 one with `pool`, or a new one. With `http2`, for an
-    /// extended `CONNECT`, it must be HTTP/2.
+    /// HTTP/1.1 one with `pool`, the HTTP/2 connection of another origin
+    /// with `shared`, or a new one. With `http2`, for an extended `CONNECT`,
+    /// it must be HTTP/2.
     pub(super) async fn ready_negotiated(
         &self,
         key: &Key,
         http2: bool,
         pool: bool,
+        shared: bool,
     ) -> Result<Ready, Error> {
         for _ in 0..TRIES {
             if let Some(connection) = self.inner.h2.live(key) {
@@ -177,6 +202,9 @@ impl Client {
                 && let Some(pooled) = self.inner.pool.take(key)
             {
                 return Ok(Ready::Http1(pooled, true));
+            }
+            if shared && let Some(connection) = self.coalesce(key).await {
+                return Ok(Ready::Http2(connection));
             }
             match self.negotiate(key).await? {
                 // The new connection is left to other requests.
@@ -343,8 +371,9 @@ impl Inner {
                     h2::refuse(Stream::Tls(io)).await;
                     return Err(error.into());
                 }
-                self.h2
-                    .adopt(key, Stream::Tls(io), self.h2_connector(config));
+                let mut connector = self.h2_connector(config);
+                let reach = self.reach(key, &io, &mut connector.config);
+                self.h2.adopt(key, Stream::Tls(io), connector, reach);
                 Ok(None)
             }
             (ApplicationProtocol::Http2, None) => Err(TlsError::UnsupportedProtocol.into()),

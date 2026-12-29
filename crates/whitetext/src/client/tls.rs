@@ -33,6 +33,13 @@ use crate::tls::{ApplicationProtocol, ServerIdentity, TlsError, TlsInfo};
 mod alternatives;
 #[cfg(feature = "h2")]
 mod attempts;
+#[cfg(feature = "h2")]
+mod coalescing;
+
+#[cfg(feature = "h2")]
+pub use coalescing::Coalescing;
+#[cfg(feature = "h2")]
+pub(super) use coalescing::Reach;
 
 impl Builder {
     /// Supports `https` with the TLS configuration `config`, which decides
@@ -79,8 +86,9 @@ impl Builder {
     }
 
     /// The HTTP/2 settings and limits of `https` connections, and offers
-    /// HTTP/2 on them. `Config::initial_origin` is cleared: the client uses
-    /// a connection for its own origin only (RFC 8336 lets it do more).
+    /// HTTP/2 on them. `Config::initial_origin` is not used: the client
+    /// sets it for each connection as [`coalescing`](Self::coalescing)
+    /// needs it.
     #[cfg(feature = "h2")]
     pub fn https_http2_config(mut self, config: whitetext_h2::Config) -> Self {
         self.config.https_http2 = Some(http2_config(config));
@@ -88,8 +96,8 @@ impl Builder {
     }
 }
 
-/// `config` for HTTP/2 over TLS. The client sends each connection only the
-/// requests for its own origin, so it does not track origin sets (RFC 8336).
+/// `config` for HTTP/2 over TLS, before a connection has its initial origin
+/// (RFC 8336 §2.3).
 #[cfg(feature = "h2")]
 #[cfg_attr(not(feature = "origin-frame"), allow(unused_mut))]
 pub(super) fn http2_config(mut config: whitetext_h2::Config) -> whitetext_h2::Config {
@@ -152,6 +160,12 @@ impl TlsIo {
         &self.info
     }
 
+    /// The address of the server.
+    #[cfg(feature = "h2")]
+    fn remote(&self) -> std::io::Result<std::net::SocketAddr> {
+        self.stream.get_ref().0.peer_addr()
+    }
+
     pub(super) fn stream(&mut self) -> &mut TlsStream<TcpStream> {
         &mut self.stream
     }
@@ -198,7 +212,7 @@ pub(super) enum Ready {
     /// One for HTTP/1.1, with whether it was used before.
     Http1(Pooled, bool),
     #[cfg(feature = "h2")]
-    Http2(super::h2::Sender),
+    Http2(super::h2::Live),
 }
 
 /// The name that the certificate of the server at `key` must be valid for:

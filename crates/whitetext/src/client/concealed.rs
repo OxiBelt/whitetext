@@ -11,8 +11,8 @@ use whitetext_security::concealed::{ClientKey, EXPORT_LEN, EXPORTER_LABEL, Expor
 use super::{Builder, Client, ProtectionSpace};
 use crate::error::{Error, ErrorKind};
 
-/// How many credentials a connection keeps. It is for one origin, so they
-/// only differ by how requests write the host.
+/// How many credentials a connection keeps. It is for one origin, or the
+/// few that share it, so they mostly differ by how requests write the host.
 const MAX_KEPT: usize = 4;
 
 /// The keys that a client authenticates with by the `Concealed` scheme

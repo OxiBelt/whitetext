@@ -15,7 +15,6 @@ use whitetext_core::{HeaderName, Method, RequestHead, Response, StatusCode};
 
 use super::{ApplicationProtocol, Ready};
 use crate::body::Body;
-use crate::client::alt_svc::origin_of;
 use crate::client::pool::{Key, unbracketed};
 use crate::client::{Builder, Client, OnInformational};
 use crate::error::{Error, ErrorKind};
@@ -117,7 +116,7 @@ impl Client {
                 ..key.clone()
             }))
         };
-        self.inner.alt_svc.find(&origin_of(key), usable)?
+        self.inner.alt_svc.find(&key.origin(), usable)?
     }
 
     /// Sends a request for the origin `key` to its alternative service
@@ -132,6 +131,11 @@ impl Client {
     ) -> Result<Response<Body>, Error> {
         let http2 = head.protocol.is_some();
         let known = &self.inner.alt_svc;
+        #[cfg(feature = "h2")]
+        if !self.is_connected(alternative, http2) {
+            // Several origins may share an alternative and its connection.
+            self.coalesce(alternative).await;
+        }
         let used = match (&alternative.via, &head.authority) {
             (Some(via), Some(authority)) => via.alt_used(authority).ok(),
             _ => None,
@@ -220,7 +224,7 @@ impl Client {
     async fn ready(&self, key: &Key, http2: bool) -> Result<Ready, Error> {
         #[cfg(feature = "h2")]
         if self.inner.config.https_http2.is_some() {
-            return self.ready_negotiated(key, http2, true).await;
+            return self.ready_negotiated(key, http2, true, true).await;
         }
         let _ = http2;
         match self.inner.pool.take(key) {

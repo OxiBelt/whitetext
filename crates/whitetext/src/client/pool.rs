@@ -36,6 +36,28 @@ impl Key {
         }
     }
 
+    /// The origin of the connections to it, in the form that
+    /// `whitetext_core::alt_svc::origin` gives. An alternative service does
+    /// not change it.
+    #[cfg(any(feature = "alt-svc", all(feature = "h2", feature = "tls")))]
+    pub(super) fn origin(&self) -> String {
+        let (scheme, default_port) = if self.secure {
+            ("https", 443)
+        } else {
+            ("http", 80)
+        };
+        let mut origin = if self.host.contains(':') {
+            format!("{scheme}://[{}]", self.host)
+        } else {
+            format!("{scheme}://{}", self.host)
+        };
+        if self.port != default_port {
+            origin.push(':');
+            origin.push_str(&self.port.to_string());
+        }
+        origin
+    }
+
     /// The host and port to connect to.
     pub(super) fn address(&self) -> (&str, u16) {
         #[cfg(all(feature = "alt-svc", feature = "tls"))]

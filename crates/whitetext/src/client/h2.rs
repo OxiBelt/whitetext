@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -24,12 +24,44 @@ use whitetext_h2::{Connection, Event, SendError};
 use super::OnInformational;
 use super::pool::Key;
 use super::stream::Stream;
+#[cfg(feature = "tls")]
+use super::tls::Reach;
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
 use crate::http2::{self, BODY_CHANNEL, Inbox, Outbox, Pushed, Transport};
 
-/// Takes requests to a connection task.
-pub(super) type Sender = mpsc::Sender<Command>;
+/// A connection that takes requests.
+#[derive(Clone, Debug)]
+pub(super) struct Live {
+    /// Takes requests to the connection task, which ends without one.
+    tx: mpsc::Sender<Command>,
+    /// Which origins it can be used for, if several can be.
+    #[cfg(feature = "tls")]
+    pub(super) reach: Option<Arc<Reach>>,
+}
+
+impl Live {
+    pub(super) fn is_closed(&self) -> bool {
+        self.tx.is_closed()
+    }
+
+    /// Whether it takes requests for `key`, which it was opened for or
+    /// which joined it.
+    #[cfg(feature = "tls")]
+    pub(super) fn takes(&self, key: &Key) -> bool {
+        !self.is_closed() && self.reach.as_ref().is_none_or(|reach| reach.allows(key))
+    }
+
+    /// Whether requests for `key` share it with those of the origin it was
+    /// opened for.
+    #[cfg(feature = "tls")]
+    pub(super) fn is_shared_by(&self, key: &Key) -> bool {
+        self.reach.as_ref().is_some_and(|reach| reach.own() != key)
+    }
+}
+
+/// The connections of a client by what they are used for.
+pub(super) type Map = HashMap<Key, Live>;
 
 type Reply = oneshot::Sender<Outcome>;
 type Pump = Pin<Box<dyn Future<Output = ()> + Send>>;
@@ -48,6 +80,9 @@ pub(super) struct Command {
     body: Body,
     reply: Reply,
     on_informational: Option<OnInformational>,
+    /// The origin of the request, if it is not that of the connection.
+    #[cfg(all(feature = "alt-svc", feature = "tls"))]
+    origin: Option<String>,
 }
 
 /// What became of a request.
@@ -66,13 +101,14 @@ pub(super) struct Connector {
     pub(super) idle_timeout: Duration,
     /// Where alternative services that `ALTSVC` frames advertise go.
     #[cfg(feature = "alt-svc")]
-    pub(super) alt_svc: std::sync::Arc<super::alt_svc::Known>,
+    pub(super) alt_svc: Arc<super::alt_svc::Known>,
 }
 
-/// The HTTP/2 connections of a client, one per host.
+/// The HTTP/2 connections of a client, one per host, or fewer when hosts
+/// share them.
 #[derive(Debug, Default)]
 pub(super) struct Connections {
-    live: Mutex<HashMap<Key, Sender>>,
+    live: Arc<Mutex<Map>>,
 }
 
 impl Connections {
@@ -113,9 +149,9 @@ impl Connections {
         on_informational: Option<OnInformational>,
     ) -> Result<Response<Body>, Error> {
         for _ in 0..ATTEMPTS {
-            let tx = self.connection(key, connector);
+            let live = self.connection(key, connector);
             match self
-                .send_on(key, &tx, head, body, on_informational.clone())
+                .send_on(key, &live, head, body, on_informational.clone())
                 .await
             {
                 Outcome::Done(result) => return result,
@@ -127,12 +163,12 @@ impl Connections {
         Err(refused())
     }
 
-    /// Sends `head` and `body` on the connection `tx` to `key`, which is
+    /// Sends `head` and `body` on the connection `live` to `key`, which is
     /// forgotten if it takes no more requests.
     pub(super) async fn send_on(
         &self,
         key: &Key,
-        tx: &Sender,
+        live: &Live,
         head: RequestHead,
         body: Body,
         on_informational: Option<OnInformational>,
@@ -143,14 +179,16 @@ impl Connections {
             body,
             reply,
             on_informational,
+            #[cfg(all(feature = "alt-svc", feature = "tls"))]
+            origin: live.is_shared_by(key).then(|| key.origin()),
         };
-        if let Err(mpsc::error::SendError(command)) = tx.send(command).await {
-            self.forget(key, tx);
+        if let Err(mpsc::error::SendError(command)) = live.tx.send(command).await {
+            self.forget(key, live);
             return Outcome::Unsent(command.head, command.body);
         }
         match outcome.await {
             Ok(Outcome::Unsent(head, body)) => {
-                self.forget(key, tx);
+                self.forget(key, live);
                 Outcome::Unsent(head, body)
             }
             Ok(done) => done,
@@ -160,53 +198,79 @@ impl Connections {
 
     /// The connection to `key` that takes requests, if there is one.
     #[cfg(feature = "tls")]
-    pub(super) fn live(&self, key: &Key) -> Option<Sender> {
-        self.lock().get(key).filter(|tx| !tx.is_closed()).cloned()
+    pub(super) fn live(&self, key: &Key) -> Option<Live> {
+        self.lock().get(key).filter(|live| live.takes(key)).cloned()
     }
 
     /// Makes `io`, on which HTTP/2 was negotiated, the connection to `key`,
     /// unless there is one that takes requests: `io` is closed then.
     #[cfg(feature = "tls")]
-    pub(super) fn adopt(&self, key: &Key, io: Stream, connector: Connector) {
-        let mut live = self.lock();
-        if live.get(key).is_some_and(|tx| !tx.is_closed()) {
+    pub(super) fn adopt(
+        &self,
+        key: &Key,
+        io: Stream,
+        connector: Connector,
+        reach: Option<Arc<Reach>>,
+    ) {
+        let mut map = self.lock();
+        if map.get(key).is_some_and(|live| live.takes(key)) {
             return;
         }
-        live.retain(|_, tx| !tx.is_closed());
+        map.retain(|_, live| !live.is_closed());
         let (tx, rx) = mpsc::channel(COMMANDS);
-        live.insert(key.clone(), tx);
-        tokio::spawn(drive(key.clone(), connector, io, rx));
+        let others = reach
+            .clone()
+            .map(|reach| (Arc::downgrade(&self.live), reach));
+        map.insert(key.clone(), Live { tx, reach });
+        tokio::spawn(drive(key.clone(), connector, io, rx, others));
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, Sender>> {
-        self.live.lock().unwrap_or_else(|e| e.into_inner())
+    pub(super) fn lock(&self) -> MutexGuard<'_, Map> {
+        lock(&self.live)
     }
 
     /// The connection to `key` that takes requests, started when there is
     /// none: requests sent meanwhile wait for it to connect, so there is
     /// one connection per host (RFC 9113 §9.1).
-    fn connection(&self, key: &Key, connector: &Connector) -> Sender {
-        let mut live = self.lock();
-        if let Some(tx) = live.get(key)
-            && !tx.is_closed()
+    fn connection(&self, key: &Key, connector: &Connector) -> Live {
+        let mut map = self.lock();
+        if let Some(live) = map.get(key)
+            && !live.is_closed()
         {
-            return tx.clone();
+            return live.clone();
         }
-        live.retain(|_, tx| !tx.is_closed());
+        map.retain(|_, live| !live.is_closed());
         let (tx, rx) = mpsc::channel(COMMANDS);
-        live.insert(key.clone(), tx.clone());
+        let live = Live {
+            tx,
+            #[cfg(feature = "tls")]
+            reach: None,
+        };
+        map.insert(key.clone(), live.clone());
         tokio::spawn(start(key.clone(), connector.clone(), rx));
-        tx
+        live
     }
 
-    /// Forgets the connection to `key` if it is still `tx`.
-    fn forget(&self, key: &Key, tx: &Sender) {
-        let mut live = self.lock();
-        if live.get(key).is_some_and(|live| live.same_channel(tx)) {
-            live.remove(key);
+    /// Forgets the connection to `key` if it is still `live`.
+    pub(super) fn forget(&self, key: &Key, live: &Live) {
+        let mut map = self.lock();
+        if map.get(key).is_some_and(|l| l.tx.same_channel(&live.tx)) {
+            map.remove(key);
         }
     }
 }
+
+fn lock(map: &Mutex<Map>) -> MutexGuard<'_, Map> {
+    map.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the driver of a connection that origins can share knows of the
+/// others: the connections of the client, and its own part.
+#[cfg(feature = "tls")]
+type Others = Option<(std::sync::Weak<Mutex<Map>>, Arc<Reach>)>;
+#[cfg(not(feature = "tls"))]
+#[derive(Default)]
+struct Others;
 
 /// Connects, then drives the connection; requests that came meanwhile
 /// fail with the connection error.
@@ -230,16 +294,33 @@ async fn start(key: Key, connector: Connector, mut commands: mpsc::Receiver<Comm
         }
     };
     let _ = io.set_nodelay(true);
-    drive(key, connector, Stream::Tcp(io), commands).await;
+    drive(
+        key,
+        connector,
+        Stream::Tcp(io),
+        commands,
+        Default::default(),
+    )
+    .await;
 }
 
 /// Drives a connection.
-async fn drive(key: Key, connector: Connector, io: Stream, commands: mpsc::Receiver<Command>) {
+async fn drive(
+    key: Key,
+    connector: Connector,
+    io: Stream,
+    commands: mpsc::Receiver<Command>,
+    others: Others,
+) {
+    #[cfg(not(all(feature = "origin-frame", feature = "tls")))]
+    let _ = others;
     #[cfg(all(feature = "alt-svc", feature = "tls"))]
-    let known = std::sync::Arc::clone(&connector.alt_svc);
+    let known = Arc::clone(&connector.alt_svc);
     let mut driver = Driver {
         #[cfg(feature = "alt-svc")]
-        alt_svc: (connector.alt_svc, super::alt_svc::origin_of(&key)),
+        alt_svc: (connector.alt_svc, key.origin()),
+        #[cfg(all(feature = "origin-frame", feature = "tls"))]
+        others,
         transport: Transport::new(io),
         conn: Connection::client(connector.config),
         commands,
@@ -326,6 +407,9 @@ struct Exchange {
     failed: Option<Error>,
     /// Where interim responses go.
     on_informational: Option<OnInformational>,
+    /// The origin of the request, if it is not that of the connection.
+    #[cfg(all(feature = "alt-svc", feature = "tls"))]
+    origin: Option<String>,
 }
 
 struct Driver {
@@ -345,7 +429,9 @@ struct Driver {
     /// The client's alternative services, and the origin of this
     /// connection.
     #[cfg(feature = "alt-svc")]
-    alt_svc: (std::sync::Arc<super::alt_svc::Known>, String),
+    alt_svc: (Arc<super::alt_svc::Known>, String),
+    #[cfg(all(feature = "origin-frame", feature = "tls"))]
+    others: Others,
 }
 
 impl Driver {
@@ -475,19 +561,44 @@ impl Driver {
                 } => self.on_reset(stream_id, error_code),
                 // New requests go to a new connection.
                 Event::GoAway { .. } => self.stop_taking(),
-                // On a stream, the frame is for the origin of its request,
-                // which is the connection's. On stream 0, only the
-                // connection's origin is taken: a cleartext connection is
+                // On a stream, the frame is for the origin of its request.
+                // On stream 0, only the origin that the connection was
+                // opened for is taken: a cleartext connection is
                 // authoritative for no other (RFC 7838 §4, RFC 9110
-                // §4.3.2), and one over TLS carries requests for no other
-                // here.
+                // §4.3.2), and for one over TLS the frames on streams do.
                 #[cfg(feature = "alt-svc")]
                 Event::AltSvc {
-                    origin, alt_svc, ..
+                    stream_id,
+                    origin,
+                    alt_svc,
                 } => {
                     let (known, own) = &self.alt_svc;
-                    if origin.as_ref().is_none_or(|origin| origin == own) {
+                    if stream_id.is_zero() {
+                        if origin.as_ref() == Some(own) {
+                            known.record(own, &alt_svc);
+                        }
+                    } else if let Some(exchange) = self.streams.get(&stream_id) {
+                        #[cfg(feature = "tls")]
+                        let own = exchange.origin.as_ref().unwrap_or(own);
+                        #[cfg(not(feature = "tls"))]
+                        let _ = exchange;
                         known.record(own, &alt_svc);
+                    }
+                }
+                #[cfg(all(feature = "origin-frame", feature = "tls"))]
+                Event::OriginSetChanged => {
+                    if let (Some((map, reach)), Some(set)) = (&self.others, self.conn.origin_set())
+                    {
+                        reach.update(set);
+                        if let Some(map) = map.upgrade() {
+                            reach.replace(&mut lock(&map));
+                        }
+                        // An alternative service that is not for its origin
+                        // (RFC 8336 §2.3).
+                        #[cfg(feature = "alt-svc")]
+                        if !reach.allows(reach.own()) {
+                            self.alt_svc.0.failed(reach.own());
+                        }
                     }
                 }
                 _ => {}
@@ -556,6 +667,8 @@ impl Driver {
                 mut body,
                 reply,
                 on_informational,
+                #[cfg(all(feature = "alt-svc", feature = "tls"))]
+                origin,
             } = command;
             if reply.is_closed() {
                 continue;
@@ -575,6 +688,8 @@ impl Driver {
                         body,
                         reply,
                         on_informational,
+                        #[cfg(all(feature = "alt-svc", feature = "tls"))]
+                        origin,
                     });
                     break;
                 }
@@ -584,6 +699,8 @@ impl Driver {
                         body,
                         reply,
                         on_informational,
+                        #[cfg(all(feature = "alt-svc", feature = "tls"))]
+                        origin,
                     });
                     self.stop_taking();
                     break;
@@ -612,6 +729,8 @@ impl Driver {
                     connect: head.method == Method::CONNECT,
                     failed: None,
                     on_informational,
+                    #[cfg(all(feature = "alt-svc", feature = "tls"))]
+                    origin,
                 },
             );
         }

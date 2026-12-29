@@ -36,6 +36,9 @@
 //! upgrades on connections of their own, or streams of the HTTP/2
 //! connection with `Builder::https_extended_connect`.
 //!
+//! With HTTP/2 over TLS, [`Builder::coalescing`] lets origins that a server
+//! is authoritative for share its connection.
+//!
 //! With the `alt-svc` feature, the client keeps the alternative services
 //! that servers advertise (RFC 7838), which [`Client::alternatives`]
 //! returns. With `tls` too, `Builder::use_alternatives` makes it send the
@@ -213,6 +216,8 @@ pub use scram::ScramAuthenticator;
     feature = "scram"
 ))]
 pub use space::ProtectionSpace;
+#[cfg(all(feature = "h2", feature = "tls"))]
+pub use tls::Coalescing;
 #[cfg(feature = "resumable-upload")]
 pub use upload::{UploadError, UploadOptions};
 
@@ -498,7 +503,7 @@ impl Client {
         if let Ok(response) = &response {
             self.inner
                 .alt_svc
-                .record_response(&alt_svc::origin_of(&key), &response.head);
+                .record_response(&key.origin(), &response.head);
         }
         response
     }
