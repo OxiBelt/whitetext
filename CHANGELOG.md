@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext` (`origin-frame` with `tls`): `server::Builder::origins` lists
+  the origins that clients may use an HTTP/2 connection for in an `ORIGIN`
+  frame (RFC 8336). The feature now enables `origin`.
+- `whitetext-h2`: `Event::OriginSetChanged` tells a client that an `ORIGIN`
+  frame changed the Origin Set of its connection.
 - `whitetext` (`alt-svc` with `tls`): the client sends `https` requests to
   the alternative services of their origin (RFC 7838) with
   `client::Builder::use_alternatives`, off by default: over HTTP/2 or
