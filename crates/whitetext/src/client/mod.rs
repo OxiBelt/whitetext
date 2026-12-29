@@ -66,6 +66,9 @@
 //! sessions it establishes so that later requests in their realm take one
 //! round trip. With the `concealed` feature, [`Builder::concealed`] adds
 //! credentials of the TLS connection to requests, unasked (RFC 9729).
+//! With the `signatures` feature, [`Builder::sign_requests`] signs requests
+//! and [`Builder::verify_responses`] requires signatures of responses (RFC
+//! 9421).
 //!
 //! With the `ws` feature, [`Client::websocket`] opens WebSocket
 //! connections ([`crate::websocket`]); other protocol switches (101
@@ -134,6 +137,8 @@ mod pool;
 mod redirect;
 #[cfg(feature = "scram")]
 mod scram;
+#[cfg(feature = "signatures")]
+mod signatures;
 mod source;
 #[cfg(any(
     feature = "basic",
@@ -141,7 +146,8 @@ mod source;
     feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
-    feature = "scram"
+    feature = "scram",
+    feature = "signatures"
 ))]
 mod space;
 mod stream;
@@ -209,7 +215,8 @@ pub use scram::ScramAuthenticator;
     feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
-    feature = "scram"
+    feature = "scram",
+    feature = "signatures"
 ))]
 pub use space::ProtectionSpace;
 #[cfg(feature = "resumable-upload")]
@@ -464,10 +471,18 @@ impl Client {
         #[cfg(feature = "compression-dictionary")]
         let (offered, method) = (self.offer_dictionary(&mut head), head.method.clone());
         let key = self.prepare(&mut head, &body)?;
+        #[cfg(feature = "signatures")]
+        let expected = self.sign(&mut head, &body)?;
         // Boxed, since this is most of the state of a request, which the
         // futures of all layers above, and the caller's, would hold inline.
         let exchange = Box::pin(self.dispatch(&key, head, body, on_informational));
         let response = exchange.await;
+        // Before anything is done with what the response says.
+        #[cfg(feature = "signatures")]
+        let response = match (&expected, response) {
+            (Some(expected), Ok(response)) => expected.check(response),
+            (_, response) => response,
+        };
         #[cfg(feature = "compression-dictionary")]
         let response = match offered {
             Some(offered) => response.map(|r| self.decode_dictionary(&method, r, &offered)),

@@ -1621,6 +1621,23 @@ HMAC-SHA256 key, and `MessageVerifier` checks signatures against the keys of a
 - **Proxies:** scheme and authority of the target can be set on both sides,
   for servers that see others than the client.
 
+With `h1`, `client::Builder::sign_requests` and `verify_responses` take a
+signer or a verifier for one origin:
+
+- A request is signed last, when it goes to the network, so that the signature
+  covers what the client added. Each redirect hop within the origin, each
+  attempt after a challenge and each revalidation gets its own; a request that
+  leaves the origin gets none. Only a retry on a new connection, after a pooled
+  one turned out to be closed, repeats a signature. A request that cannot be
+  signed is not sent.
+- `verify_responses` asks with `Accept-Signature` and fails the request with
+  `ErrorKind::Signature` when the response from the network has no good
+  signature, before cookies, policies, redirects, challenges or the cache see
+  it.
+- A shared `MemoryCache` bypasses requests that will be signed, as it does for
+  the `Concealed` scheme.
+- `CONNECT` requests and WebSocket handshakes take no part in this.
+
 Signatures in trailers, and `Signature` fields that a proxy adds over those of
 the client, need the sans-I/O module.
 

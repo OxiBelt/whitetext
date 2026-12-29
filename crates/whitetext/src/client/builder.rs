@@ -31,6 +31,8 @@ use super::h2;
 use super::pool::Pool;
 #[cfg(feature = "redirect")]
 use super::redirect;
+#[cfg(feature = "signatures")]
+use super::signatures::Signatures;
 #[cfg(feature = "tls")]
 use super::tls;
 #[cfg(feature = "ws")]
@@ -65,6 +67,9 @@ pub(super) struct Config {
     /// Authenticates requests on their TLS connections.
     #[cfg(feature = "concealed")]
     pub(super) concealed: ConcealedKeys,
+    /// Signs requests and verifies responses.
+    #[cfg(feature = "signatures")]
+    pub(super) signatures: Signatures,
     /// The most redirects a request follows; 0 follows none.
     #[cfg(feature = "redirect")]
     pub(super) max_redirects: usize,
@@ -115,6 +120,8 @@ impl Default for Config {
             authenticator: None,
             #[cfg(feature = "concealed")]
             concealed: ConcealedKeys::new(),
+            #[cfg(feature = "signatures")]
+            signatures: Signatures::default(),
             #[cfg(feature = "redirect")]
             max_redirects: 0,
             #[cfg(feature = "redirect")]
