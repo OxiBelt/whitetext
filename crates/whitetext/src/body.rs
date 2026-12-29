@@ -70,6 +70,9 @@ enum Inner {
     /// Another body, encoded or decoded as it is read.
     #[cfg(feature = "compression")]
     Coded(Box<crate::compression::Coded>),
+    /// Another body, encrypted or decrypted as it is read.
+    #[cfg(feature = "ece")]
+    Crypted(Box<crate::encryption::Crypted>),
 }
 
 /// What a streamed body and its sender tell each other.
@@ -184,6 +187,16 @@ impl Body {
         }
     }
 
+    /// The body that `crypted` makes of another one, as `coded` does.
+    #[cfg(feature = "ece")]
+    pub(crate) fn crypted(crypted: crate::encryption::Crypted) -> Self {
+        let mut body = Self::empty();
+        body.length = None;
+        body.inherit(crypted.source());
+        body.inner = Inner::Crypted(Box::new(crypted));
+        body
+    }
+
     /// This body with the length of the one that it passes on.
     #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
     pub(crate) fn with_known_length(mut self, length: Option<u64>) -> Self {
@@ -213,10 +226,16 @@ impl Body {
         feature = "compression",
         feature = "pre-denied",
         feature = "resumable-upload",
-        feature = "digest-fields"
+        feature = "digest-fields",
+        feature = "ece"
     ))]
     #[cfg_attr(
-        not(any(feature = "h1", feature = "compression", feature = "digest-fields")),
+        not(any(
+            feature = "h1",
+            feature = "compression",
+            feature = "digest-fields",
+            feature = "ece"
+        )),
         allow(dead_code)
     )]
     pub(crate) fn inherit(&mut self, from: &Self) {
@@ -286,8 +305,9 @@ impl Body {
 
     /// The data of a body held in memory and not read yet, or `None` for
     /// a streamed one or one whose data was already taken: what
-    /// `integrity` digests and `compression` encodes without streaming.
-    #[cfg(any(feature = "digest-fields", feature = "compression"))]
+    /// `integrity` digests, `compression` encodes and `encryption` encrypts
+    /// without streaming.
+    #[cfg(any(feature = "digest-fields", feature = "compression", feature = "ece"))]
     pub(crate) fn full_data(&self) -> Option<&[u8]> {
         let Inner::Full(data) = &self.inner else {
             return None;
@@ -361,6 +381,8 @@ impl Body {
             }
             #[cfg(feature = "compression")]
             Inner::Coded(coded) => coded.frame().await,
+            #[cfg(feature = "ece")]
+            Inner::Crypted(crypted) => crypted.frame().await,
         }
     }
 
@@ -439,6 +461,8 @@ impl fmt::Debug for Body {
             Inner::Channel { .. } => "Streamed",
             #[cfg(feature = "compression")]
             Inner::Coded(_) => "Coded",
+            #[cfg(feature = "ece")]
+            Inner::Crypted(_) => "Encrypted",
         };
         f.debug_struct("Body")
             .field("kind", &kind)

@@ -1326,7 +1326,7 @@ from the newest RFC where two disagree:
 | `scram` | SCRAM authentication (RFC 7804): SCRAM-SHA-256 and the legacy SCRAM-SHA-1, client and server, without channel binding | Done |
 | `hoba` | HTTP Origin-Bound Authentication (RFC 7486): challenges, the to-be-signed blob, client results signed and verified with RSA-SHA256 or RSA-SHA1, `Hobareg`; not the registration and JavaScript flows | Done |
 | `mutual` | Mutual authentication (RFC 8120) with the KAM3 algorithms of RFC 8121 (2048- and 4096-bit MODP groups, P-256, P-521) through the provider's KAM3 groups: every message and parameter of §4 with strict value parsing and bounds, `Optional-WWW-Authenticate` (RFC 8053), client and server state machines, stored `J(pi)` credentials, fake sessions for unknown users, a bounded `nc` window, `host` validation; `tls-server-end-point` and `tls-unique` only with caller-given channel binding data until the TLS integration | Done |
-| `ece` | The `aes128gcm` encrypted content coding (RFC 8188) | Done |
+| `ece` | The `aes128gcm` encrypted content coding (RFC 8188); `whitetext::encryption` applies it to bodies ([Encrypted content](#encrypted-content-rfc-8188)) | Done |
 | `digest_fields` | `Content-Digest`, `Repr-Digest` and `Want-*` (RFC 9530, obsoleting RFC 3230's `Digest` and `Want-Digest`, which are not implemented); `whitetext::integrity` (Tokio) adds and checks them on bodies | Done |
 | `signatures` | HTTP Message Signatures (RFC 9421): component values, signature bases, `Signature-Input`, `Signature`, `Accept-Signature`, signing and verification with a caller-given policy and time; `whitetext::message_signatures` signs and verifies whole messages ([Message signatures](#message-signatures-rfc-9421)) | Done |
 
@@ -1654,6 +1654,28 @@ On the server, two wrappers:
 
 Signatures in trailers, and `Signature` fields that a proxy adds over those of
 the client, need the sans-I/O module.
+
+### Encrypted content (RFC 8188)
+
+`whitetext::encryption` (feature `ece`) encrypts and decrypts the content of
+messages in the `aes128gcm` coding, with keys that the application shares with
+the other end. `Encryption` has one key, and `Decryption` finds the key of a
+message by the key ID in its content.
+
+- **Bodies.** Content in memory is encrypted at once, so that its length is
+  known and the message can be signed; streamed content as it is read, in the
+  reader's task, like the content codings. A decrypted body hands out the data
+  of whole records only, and ends with `ErrorKind::Encryption` if a record does
+  not decrypt or the last one is missing.
+- **Plain content is refused** (§4.1), and so are parts of encrypted content,
+  which this module does not decrypt. What passes without encryption is what
+  has no content by its status or method, a request without content, and an
+  error response. `accept_plain` turns the check off.
+- **Fields.** Encryption is the last entry of `Content-Encoding`, and
+  decryption takes only that one off, so that compressed content under it goes
+  on to `decompress`. `Content-Length`, `Content-Digest` and `Repr-Digest` go
+  in both directions. An encrypted response has a weak `ETag`, since the same
+  content is encrypted differently each time.
 
 ## Open design questions
 

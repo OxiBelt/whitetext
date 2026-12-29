@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `encryption` (feature `ece`) encrypts and decrypts the content
+  of requests and responses in the `aes128gcm` coding (RFC 8188):
+  `Encryption`, `Decryption` and `EncryptionKey`. Content that should be
+  encrypted and is not is refused. Failures are `ErrorKind::Encryption`.
 - `whitetext`: `message_signatures` (feature `signatures`, which now turns
   `digest-fields` on) signs requests and responses with
   `MessageSigner` and checks them with `MessageVerifier` (RFC 9421). The

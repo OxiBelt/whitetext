@@ -127,6 +127,11 @@ pub enum ErrorKind {
     /// accepted (RFC 9421).
     #[cfg(feature = "signatures")]
     Signature(crate::message_signatures::MessageSignatureError),
+    /// A body could not be encrypted or decrypted (RFC 8188), or a response
+    /// that should be encrypted is not. The data of a body read so far is
+    /// authentic but not complete.
+    #[cfg(feature = "ece")]
+    Encryption(crate::encryption::EncryptionError),
     /// A body could not be decoded: it is not valid in its content coding,
     /// or longer than the limit. The data read so far is what came before.
     #[cfg(feature = "compression")]
@@ -256,6 +261,13 @@ impl From<crate::message_signatures::MessageSignatureError> for Error {
     }
 }
 
+#[cfg(feature = "ece")]
+impl From<crate::encryption::EncryptionError> for Error {
+    fn from(error: crate::encryption::EncryptionError) -> Self {
+        Self::new(ErrorKind::Encryption(error))
+    }
+}
+
 #[cfg(feature = "compression")]
 impl From<whitetext_compression::DecodeError> for Error {
     fn from(error: whitetext_compression::DecodeError) -> Self {
@@ -320,6 +332,8 @@ impl fmt::Display for Error {
             ErrorKind::Integrity(error) => write!(f, "integrity check failed: {error}"),
             #[cfg(feature = "signatures")]
             ErrorKind::Signature(error) => write!(f, "message signature: {error}"),
+            #[cfg(feature = "ece")]
+            ErrorKind::Encryption(error) => write!(f, "encrypted content: {error}"),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => error.fmt(f),
             #[cfg(feature = "multipart")]
@@ -364,6 +378,8 @@ impl std::error::Error for Error {
             ErrorKind::Integrity(error) => Some(error),
             #[cfg(feature = "signatures")]
             ErrorKind::Signature(error) => Some(error),
+            #[cfg(feature = "ece")]
+            ErrorKind::Encryption(error) => Some(error),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => Some(error),
             #[cfg(feature = "multipart")]
