@@ -272,8 +272,79 @@ fn cache_network_change_and_misdirected() {
     cache.network_changed();
     assert_eq!(ports(cache.get("a", 0)), [1]);
     assert_eq!(cache.len(), 1);
-    cache.remove("a", &alt(1, 5, false));
+    cache.misdirected("a", &alt(1, 5, false), 10);
+    assert_eq!(ports(cache.get("a", 10)), [] as [u16; 0]);
+    // It stays out of use when the origin advertises it again.
+    cache.update("a", &list, 11, 0);
+    assert_eq!(ports(cache.get("a", 11)), [1, 2]);
+    assert_eq!(ports(cache.usable("a", 11)), [2]);
+    // What a stale entry had left is not made longer.
+    cache.misdirected("a", &alt(2, 100, false), 11);
+    cache.misdirected("a", &alt(2, 100, false), 50);
+    assert_eq!(cache.entries("a")[1].expires, 11);
+    // Unknown origins and alternatives change nothing.
+    cache.misdirected("a", &alt(9, 100, false), 11);
+    cache.misdirected("x", &alt(1, 100, false), 11);
+    assert_eq!(cache.len(), 1);
+    cache.clear();
     assert!(cache.is_empty());
+}
+
+#[test]
+fn cache_backs_off_from_failures() {
+    let mut cache = Cache::new(8);
+    let first = alt(1, Alternative::MAX_MAX_AGE, true);
+    let list = AltSvc::Alternatives(vec![first.clone(), alt(2, Alternative::MAX_MAX_AGE, false)]);
+    cache.update("a", &list, 0, 0);
+    assert_eq!(ports(cache.usable("a", 0)), [1, 2]);
+
+    // Twice as long each time, up to a day.
+    let mut now = 1000;
+    let mut wait = Cache::FIRST_RETRY;
+    for _ in 0..40 {
+        cache.failed("a", &first, now);
+        // The requests that were under way count as one failure.
+        cache.failed("a", &first, now + 1);
+        cache.update("a", &list, now + 1, 0);
+        assert_eq!(ports(cache.usable("a", now + wait - 1)), [2]);
+        assert_eq!(ports(cache.get("a", now + wait - 1)), [1, 2]);
+        now += wait;
+        assert_eq!(ports(cache.usable("a", now)), [1, 2]);
+        wait = (wait * 2).min(Cache::LAST_RETRY);
+    }
+
+    // One that works again starts over.
+    cache.succeeded("a", &first);
+    cache.failed("a", &first, now);
+    assert_eq!(ports(cache.usable("a", now + Cache::FIRST_RETRY)), [1, 2]);
+
+    // Another network, another chance.
+    cache.network_changed();
+    assert_eq!(ports(cache.usable("a", now)), [1]);
+    // `clear` forgets the failures with the alternatives.
+    cache.failed("a", &first, now);
+    cache.update("a", &AltSvc::Clear, now, 0);
+    cache.update("a", &list, now, 0);
+    assert_eq!(ports(cache.usable("a", now)), [1, 2]);
+    // The end of the clock is no way around it.
+    cache.failed("a", &first, u64::MAX - 1);
+    assert_eq!(ports(cache.usable("a", u64::MAX - 1)), [] as [u16; 0]);
+}
+
+#[test]
+fn alt_used() {
+    let origin = Authority::from_bytes(b"example.com:8443").unwrap();
+    let used = |host, port| {
+        let alternative = Alternative::new("h2", host, port).unwrap();
+        alternative.alt_used(&origin).unwrap()
+    };
+    assert_eq!(used(None, 443), "example.com");
+    assert_eq!(used(None, 8000), "example.com:8000");
+    assert_eq!(
+        used(Some("alternate.example.net"), 443),
+        "alternate.example.net"
+    );
+    assert_eq!(used(Some("[::1]"), 80), "[::1]:80");
 }
 
 #[test]

@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: `alt_svc::Cache` remembers which alternative services
+  did not work (RFC 7838 §2.4): `Cache::failed` and `Cache::succeeded`,
+  `Cache::usable` for the ones to try, with a wait of 5 minutes that
+  doubles up to a day, and `Cache::misdirected`, which replaces
+  `Cache::remove`, for a 421 (§6). `Cache::clear` forgets everything, and
+  `Alternative::alt_used` makes the `Alt-Used` field (§5).
 - `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
   (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
   that extension (RFC 7692 §5 and §7.1) in `deflate`:

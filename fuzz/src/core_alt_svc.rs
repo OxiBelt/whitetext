@@ -6,8 +6,11 @@
 //! alternatives with a protocol and a bounded `ma`, and writes back to
 //! text that parses to the same value, read whole or as field lines.
 //! Feeding it to a small cache keeps the cache within its bounds, with
-//! distinct alternatives, and only fresh alternatives are returned.
+//! distinct alternatives, and only fresh alternatives are returned. An
+//! alternative that failed or was misdirected is not usable until its
+//! time, whatever the origin advertises meanwhile.
 
+use whitetext_core::Authority;
 use whitetext_core::alt_svc::{AltSvc, Alternative, Cache};
 
 /// The `core_alt_svc` fuzz target.
@@ -43,6 +46,7 @@ pub fn core_alt_svc(data: &[u8]) {
                 }
             }
         }
+        backs_off(&mut cache, &alt_svc, now, selector);
         cache.network_changed();
         for origin in ["http://a", "http://b", "http://c"] {
             assert!(
@@ -55,6 +59,44 @@ pub fn core_alt_svc(data: &[u8]) {
         cache.purge(u64::MAX);
         assert!(cache.is_empty());
     }
+}
+
+/// Failures of an alternative of `http://a`, the last origin updated.
+fn backs_off(cache: &mut Cache, alt_svc: &AltSvc, now: u64, selector: u8) {
+    let origin = "http://a";
+    let fresh: Vec<Alternative> = cache.get(origin, now).cloned().collect();
+    let Some(chosen) = fresh.get(usize::from(selector) % fresh.len().max(1)) else {
+        return;
+    };
+    assert!(cache.usable(origin, now).eq(&fresh));
+    let is_chosen = |a: &Alternative| {
+        (a.protocol(), a.host(), a.port()) == (chosen.protocol(), chosen.host(), chosen.port())
+    };
+    let mut time = now;
+    for round in 0..usize::from(selector & 15) {
+        if round % 2 == 0 {
+            cache.failed(origin, chosen, time);
+        } else {
+            cache.misdirected(origin, chosen, time);
+            assert!(!cache.get(origin, time).any(is_chosen));
+        }
+        cache.update(origin, alt_svc, time, 0);
+        // Not before the first step, but after the last one.
+        for wait in [0, Cache::FIRST_RETRY - 1] {
+            assert!(!cache.usable(origin, time + wait).any(is_chosen));
+        }
+        time += Cache::LAST_RETRY;
+        cache.update(origin, alt_svc, time, 0);
+        assert!(cache.usable(origin, time).any(is_chosen));
+    }
+    cache.failed(origin, chosen, time);
+    cache.succeeded(origin, chosen);
+    assert!(cache.usable(origin, time).eq(cache.get(origin, time)));
+    let authority = Authority::from_bytes(b"a:1").expect("an authority");
+    let used = chosen.alt_used(&authority).expect("a field value");
+    let used = Authority::from_bytes(used.as_bytes()).expect("an authority");
+    assert_eq!(used.host(), chosen.host().unwrap_or("a"));
+    assert_eq!(used.port().unwrap_or(443), chosen.port());
 }
 
 fn check(alt_svc: &AltSvc) {

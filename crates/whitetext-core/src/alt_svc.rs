@@ -24,11 +24,10 @@
 //!
 //! A client may use an alternative only with reasonable assurance that it
 //! speaks for the whole origin, such as a TLS certificate valid for the
-//! origin (§2.1). Cleartext HTTP gives none, so this crate only parses,
-//! writes and caches alternatives; the `Alt-Used` request field (§5),
-//! which names the alternative in use, has the syntax of an [`Authority`].
-//!
-//! [`Authority`]: crate::Authority
+//! origin (§2.1). Cleartext HTTP gives none. This crate parses, writes and
+//! caches alternatives, remembers which of them did not work, and makes the
+//! `Alt-Used` request field (§5), which names the alternative in use;
+//! connecting is up to the caller.
 
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
@@ -160,6 +159,19 @@ impl Alternative {
     /// (`persist=1`, §3.1).
     pub fn persist(&self) -> bool {
         self.persist
+    }
+
+    /// The value of the `Alt-Used` field (§5) of a request for `origin`
+    /// that goes to this alternative: its host, which is the origin's
+    /// unless it names one, and its port unless that is 443, the default
+    /// of `https`.
+    pub fn alt_used(&self, origin: &Authority) -> Result<HeaderValue, InvalidAltSvc> {
+        let mut value = String::from(self.host().unwrap_or(origin.host()));
+        if self.port != 443 {
+            value.push(':');
+            value.push_str(&self.port.to_string());
+        }
+        HeaderValue::try_from(value).map_err(|_| InvalidAltSvc)
     }
 
     /// Parses one `alt-value`: `protocol-id="[host]:port"` and its
@@ -329,6 +341,25 @@ pub struct Cached {
     pub alternative: Alternative,
     /// When it stops being fresh, on the clock of the cache's caller.
     pub expires: u64,
+    /// How often in a row it did not work, and from when on it may be
+    /// tried again.
+    failures: u32,
+    retry_at: u64,
+}
+
+impl Cached {
+    /// Records that it did not work at `now`. One that is not to be tried
+    /// yet stays as it is: requests that were under way when it failed fail
+    /// with it.
+    fn fail(&mut self, now: u64) {
+        if self.retry_at > now {
+            return;
+        }
+        // Doubled at most 9 times: the last step is over the longest.
+        let wait = Cache::FIRST_RETRY << self.failures.min(9);
+        self.failures = self.failures.saturating_add(1);
+        self.retry_at = now.saturating_add(wait.min(Cache::LAST_RETRY));
+    }
 }
 
 /// The alternative services that origins advertised (§2.2, §3.1), keyed by
@@ -346,6 +377,11 @@ pub struct Cached {
 /// alternative expires first. A server cannot make
 /// it grow beyond those bounds; adding an origin to a full cache costs a
 /// pass over it.
+///
+/// An alternative that does not work ([`failed`](Self::failed)) is not
+/// [`usable`](Self::usable) for a while, also when it is advertised again:
+/// for [`FIRST_RETRY`](Self::FIRST_RETRY) seconds, and twice as long each
+/// time it fails again, up to [`LAST_RETRY`](Self::LAST_RETRY).
 #[derive(Clone, Debug)]
 pub struct Cache {
     origins: BTreeMap<String, Vec<Cached>>,
@@ -355,6 +391,14 @@ pub struct Cache {
 impl Cache {
     /// The most alternatives kept for one origin.
     pub const MAX_ALTERNATIVES: usize = 16;
+
+    /// For how many seconds an alternative is not used after it failed the
+    /// first time: 5 minutes.
+    pub const FIRST_RETRY: u64 = 300;
+
+    /// The most seconds an alternative that keeps failing is not used for:
+    /// a day.
+    pub const LAST_RETRY: u64 = 86_400;
 
     /// An empty cache for at most `max_origins` origins.
     pub fn new(max_origins: usize) -> Self {
@@ -367,7 +411,8 @@ impl Cache {
     /// Records what `origin` advertised in a response that was `age`
     /// seconds old (its `Age` field, RFC 9111 §5.1) when it came at `now`:
     /// it replaces what the origin advertised before (§3.1), and `clear`
-    /// removes it.
+    /// removes it. An alternative that failed and is advertised again is
+    /// still not tried before its time.
     pub fn update(&mut self, origin: &str, value: &AltSvc, now: u64, age: u64) {
         let AltSvc::Alternatives(list) = value else {
             self.origins.remove(origin);
@@ -375,15 +420,19 @@ impl Cache {
         };
         // At most 16 comparisons per element of the value, which was
         // parsed already: linear in its size.
+        let known = self.entries(origin);
         let mut entries: Vec<Cached> = Vec::new();
         for a in list.iter().filter(|a| a.max_age > age) {
             if entries.len() == Self::MAX_ALTERNATIVES {
                 break;
             }
             if !entries.iter().any(|e| e.alternative.same_service(a)) {
+                let known = known.iter().find(|e| e.alternative.same_service(a));
                 entries.push(Cached {
                     alternative: a.clone(),
                     expires: now.saturating_add(a.max_age - age),
+                    failures: known.map_or(0, |e| e.failures),
+                    retry_at: known.map_or(0, |e| e.retry_at),
                 });
             }
         }
@@ -433,27 +482,75 @@ impl Cache {
         self.origins.get(origin).map_or(&[], Vec::as_slice)
     }
 
-    /// Removes `alternative` from what `origin` advertised, as a client
-    /// must when the alternative answers 421 (Misdirected Request) (§6).
-    /// Protocol, host and port are compared as advertised, so an
+    /// The alternatives of `origin` that a client can try at `now`, the
+    /// most preferred first: the fresh ones that did not fail lately.
+    pub fn usable(&self, origin: &str, now: u64) -> impl Iterator<Item = &Alternative> {
+        self.entries(origin)
+            .iter()
+            .filter(move |e| e.expires > now && e.retry_at <= now)
+            .map(|e| &e.alternative)
+    }
+
+    /// Records that `alternative` of `origin` did not work at `now`: that
+    /// no connection to it could be made, that it did not speak the
+    /// protocol it was advertised with (§2.4), or that the connection
+    /// broke. Protocol, host and port are compared as advertised, so an
     /// alternative without a host differs from one that names the origin's
     /// host.
-    pub fn remove(&mut self, origin: &str, alternative: &Alternative) {
-        if let Some(entries) = self.origins.get_mut(origin) {
-            entries.retain(|e| !e.alternative.same_service(alternative));
-            if entries.is_empty() {
-                self.origins.remove(origin);
-            }
+    pub fn failed(&mut self, origin: &str, alternative: &Alternative, now: u64) {
+        if let Some(entry) = self.entry(origin, alternative) {
+            entry.fail(now);
         }
     }
 
+    /// Records that `alternative` of `origin` works: earlier failures no
+    /// longer count.
+    pub fn succeeded(&mut self, origin: &str, alternative: &Alternative) {
+        if let Some(entry) = self.entry(origin, alternative) {
+            entry.failures = 0;
+            entry.retry_at = 0;
+        }
+    }
+
+    /// Removes `alternative` from what `origin` advertised, as a client
+    /// must when the alternative answers 421 (Misdirected Request) (§6).
+    ///
+    /// It counts as [`failed`](Self::failed) too, and is remembered as an
+    /// alternative that is no longer fresh: the origin may well advertise
+    /// it again in its next response, and it is not usable before its time
+    /// then either.
+    pub fn misdirected(&mut self, origin: &str, alternative: &Alternative, now: u64) {
+        if let Some(entry) = self.entry(origin, alternative) {
+            entry.fail(now);
+            entry.expires = entry.expires.min(now);
+        }
+    }
+
+    fn entry(&mut self, origin: &str, alternative: &Alternative) -> Option<&mut Cached> {
+        self.origins
+            .get_mut(origin)?
+            .iter_mut()
+            .find(|e| e.alternative.same_service(alternative))
+    }
+
     /// Forgets the alternatives without `persist`, as a client should
-    /// when its network changes (§2.2).
+    /// when its network changes (§2.2), and the failures of the others,
+    /// which may work in the new network.
     pub fn network_changed(&mut self) {
         self.origins.retain(|_, entries| {
             entries.retain(|e| e.alternative.persist);
+            for entry in entries.iter_mut() {
+                entry.failures = 0;
+                entry.retry_at = 0;
+            }
             !entries.is_empty()
         });
+    }
+
+    /// Forgets everything, as a user agent must when the user clears the
+    /// data that origins stored (§9.4).
+    pub fn clear(&mut self) {
+        self.origins.clear();
     }
 
     /// Forgets the alternatives that are no longer fresh at `now`.
