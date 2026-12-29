@@ -13,7 +13,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   request, and `Accept-Signature` is written and answered. Failures are
   `ErrorKind::Signature`. With `h1`, `client::Builder::sign_requests` signs
   the client's requests to an origin, and `verify_responses` requires
-  signatures of its responses.
+  signatures of its responses. `server::RequireSignature` requires signatures
+  of requests, each accepted once with `unique_nonces`, and
+  `server::SignResponses` signs the responses of a service.
 - `whitetext`: `integrity::Integrity` is now part of the `digest-fields`
   feature, so that `Content-Digest` and `Repr-Digest` (RFC 9530) can be added
   and checked without `unencoded-digest`. `digest_fields::IntegrityField` of

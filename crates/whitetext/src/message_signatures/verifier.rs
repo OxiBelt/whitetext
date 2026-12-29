@@ -246,6 +246,17 @@ impl MessageVerifier {
         request
     }
 
+    #[cfg(feature = "h1")]
+    pub(crate) fn provider(&self) -> &'static CryptoProvider {
+        self.provider
+    }
+
+    /// How long after its creation a signature passes.
+    #[cfg(feature = "h1")]
+    pub(crate) fn longest_age(&self) -> Duration {
+        self.max_age
+    }
+
     /// What a signature must cover, with the content if there is some.
     fn must_cover(
         &self,

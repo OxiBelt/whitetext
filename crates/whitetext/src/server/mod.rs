@@ -68,6 +68,10 @@
 //! (RFC 9729), without ever asking for credentials, and
 //! [`ForwardConcealed`] lets the server behind a reverse proxy do so.
 //!
+//! With the `signatures` feature, [`RequireSignature`] lets only requests
+//! with a signature that it accepts reach its [`AuthenticatedService`], and
+//! [`SignResponses`] signs the responses of a service (RFC 9421).
+//!
 //! Request and response bodies are never buffered whole: a service reads
 //! the request content as it arrives and can send its response, and
 //! stream it, before the request ends, which is how a message marked
@@ -113,7 +117,8 @@
     feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
-    feature = "scram"
+    feature = "scram",
+    feature = "signatures"
 ))]
 mod auth;
 #[cfg(feature = "basic")]
@@ -162,6 +167,8 @@ mod memento;
 mod mutual;
 #[cfg(feature = "negotiation")]
 mod negotiation;
+#[cfg(feature = "signatures")]
+mod nonces;
 #[cfg(feature = "pre-denied")]
 mod pre_denied;
 #[cfg(feature = "query")]
@@ -171,6 +178,8 @@ mod range;
 #[cfg(feature = "scram")]
 mod scram;
 mod security;
+#[cfg(feature = "signatures")]
+mod signatures;
 #[cfg(feature = "tls")]
 mod tls;
 #[cfg(feature = "resumable-upload")]
@@ -197,7 +206,8 @@ use crate::body::Body;
     feature = "concealed",
     feature = "digest-auth",
     feature = "mutual",
-    feature = "scram"
+    feature = "scram",
+    feature = "signatures"
 ))]
 pub use auth::AuthenticatedService;
 #[cfg(feature = "basic")]
@@ -246,6 +256,8 @@ pub use pre_denied::DeclinePurpose;
 pub use range::{MAX_RANGES, respond_with_ranges};
 #[cfg(feature = "scram")]
 pub use scram::{DEFAULT_MAX_SESSIONS, MAX_CLIENT_FIRST_LEN, RequireScram};
+#[cfg(feature = "signatures")]
+pub use signatures::{RequireSignature, SignResponses};
 #[cfg(feature = "tls")]
 pub use tls::serve_tls_connection;
 #[cfg(feature = "resumable-upload")]

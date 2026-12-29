@@ -234,7 +234,7 @@
 //! | `scram` | `client::ScramAuthenticator` | `server::RequireScram` |
 //! | `mutual` | `client::MutualAuthenticator` | `server::RequireMutual` |
 //! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
-//! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | |
+//! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | `server::RequireSignature`, `server::SignResponses` |
 //!
 //! The authenticators send credentials only to their
 //! `client::ProtectionSpace` (an origin and, optionally, a realm), and
