@@ -1719,9 +1719,8 @@ message by the key ID in its content.
   decryption takes only that one off, so that compressed content under it goes
   on to `decompress`. `Content-Length`, `Content-Digest` and `Repr-Digest` go
   in both directions. Encryption also removes `Unencoded-Digest`, which would
-<<<<<<< HEAD
-  tell what short content is. An encrypted response has a weak `ETag`, since the same
-  content is encrypted differently each time.
+  tell what short content is. An encrypted response has a weak `ETag`, since
+  the same content is encrypted differently each time.
 - **Client.** `client::Builder::decrypt` asks for the coding and decrypts
   responses, above redirects and the cache, which stores the encrypted
   content, and below `decompress`. Requests with `Range` pass unchanged. The
@@ -1732,10 +1731,6 @@ message by the key ID in its content.
   the key that a function gives for the request. It hides `Range` from the
   service and turns a partial response into a 500 rather than let it out in
   cleartext. The order is `SignResponses(Encrypt(Compress(service)))`.
-=======
-  tell what short content is. An encrypted response has a weak `ETag`, since
-  the same content is encrypted differently each time.
->>>>>>> claude/project-thread-flk98j-encryption
 
 ## Open design questions
 
