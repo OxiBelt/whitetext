@@ -80,6 +80,11 @@ fn backs_off(cache: &mut Cache, alt_svc: &AltSvc, now: u64, selector: u8) {
             cache.misdirected(origin, chosen, time);
             assert!(!cache.get(origin, time).any(is_chosen));
         }
+        if round % 3 == 0 {
+            // Left out once, it is remembered.
+            cache.update(origin, &AltSvc::Clear, time, 0);
+            assert_eq!(cache.get(origin, time).count(), 0);
+        }
         cache.update(origin, alt_svc, time, 0);
         // Not before the first step, but after the last one.
         for wait in [0, Cache::FIRST_RETRY - 1] {
