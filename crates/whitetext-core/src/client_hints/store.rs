@@ -418,6 +418,11 @@ mod tests {
         assert_eq!(store.len(), 2);
         assert!(sent(&mut store, &b).is_empty());
         assert_eq!(sent(&mut store, &a), [MODEL]);
+        // An origin that opts in again takes nobody's place.
+        for uri in [&c, &a] {
+            opt_in(&mut store, uri, &["Sec-CH-UA-Model"]).unwrap();
+            assert_eq!(store.len(), 2);
+        }
         let mut store = store.with_max_origins(1);
         assert!(sent(&mut store, &c).is_empty());
         assert_eq!(sent(&mut store, &a), [MODEL]);
