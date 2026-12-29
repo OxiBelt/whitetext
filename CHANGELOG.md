@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: connection scenarios
+  (`tests/e2e/connections.py`) of alternative services (RFC 7838) and of
+  HTTP/2 connections that origins share (RFC 9113, RFC 8336), between
+  whitetext, nginx, curl and Node.js.
 - `whitetext` (`h2` with `tls`): `client::Builder::coalescing` lets `https`
   origins share an HTTP/2 connection (RFC 9113 §9.1.1), off by default, if
   its certificate is valid for the host and the host has its address. With
