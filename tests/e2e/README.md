@@ -314,6 +314,42 @@ The whitetext servers are `whitetext-e2e identity-server <capability>
 and the body. The keys are made for each run
 ([gen-pki.sh](gen-pki.sh)).
 
+## Connection scenarios
+
+[`connections.py`](connections.py) defines the scenarios of which
+connection a client uses: that of an alternative service (RFC 7838), or an
+HTTP/2 connection that several origins share (RFC 9113 §9.1.1) within the
+origins that a server lists (RFC 8336). They run in the jobs of the `nginx`
+suite only, over `http1-tls` and `h2`. Each server answers with its name,
+the HTTP version, the TLS server name of the connection and the `Alt-Used`
+field, so the answers to requests that a client sends one after the other
+tell which connection each of them took.
+
+| Client | Server | Protocols | Cases |
+|---|---|---|---|
+| whitetext | whitetext | `http1-tls`, `h2` | an alternative service, one that takes no connections, one that answers 421, alternatives turned off |
+| whitetext | nginx ([nginx-connections.conf](peer/nginx-connections.conf)) | `http1-tls`, `h2` | an alternative service |
+| curl | nginx | `http1-tls`, `h2` | an alternative service |
+| curl | whitetext | `http1-tls` | an alternative service |
+| whitetext | Node.js | `h2` | an alternative service in an `ALTSVC` frame |
+| whitetext | whitetext, nginx | `h2` | two names of one server, with connections shared and not, and 421 on a shared connection |
+| whitetext | whitetext | `h2` | an `ORIGIN` frame without the other name |
+| whitetext | whitetext, Node.js | `h2` | an `ORIGIN` frame with another name, and with one that has no address |
+| Node.js | whitetext, Node.js | `h2` | the `ORIGIN` and `ALTSVC` frames that arrive |
+
+Node.js is [connections_peer.mjs](peer/connections_peer.mjs), a client and
+server on its `http2` module, which has both frames of nghttp2, in the
+connections image ([connections.Dockerfile](peer/connections.Dockerfile),
+the official `node` image pinned by digest); it needs no package. curl
+reads the `Alt-Svc` field but not the frame, which whitetext sends over
+`h2`.
+
+The whitetext server is `whitetext-e2e connections-server <capability>
+<port> <name> <any | strict | none> <alternative> <origin>...`, and the
+client `connections-client <capability> <off | address | origins>
+<on | off> <url>...`, whose settings are how it shares connections and
+whether it uses alternative services; it prints the answers.
+
 ## Groupware scenarios
 
 [`groupware.py`](groupware.py) defines the scenarios of CalDAV (RFC 4791)

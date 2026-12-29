@@ -21,4 +21,6 @@ COPY nginx-auth.conf /etc/nginx/whitetext-e2e-auth.conf
 COPY htpasswd /etc/nginx/whitetext-e2e.htpasswd
 # The client certificate scenarios.
 COPY nginx-identity.conf /etc/nginx/whitetext-e2e-identity.conf
+# The connection scenarios.
+COPY nginx-connections.conf /etc/nginx/whitetext-e2e-connections.conf
 CMD ["nginx", "-c", "/etc/nginx/whitetext-e2e.conf", "-g", "daemon off;"]
