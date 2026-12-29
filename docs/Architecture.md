@@ -1525,15 +1525,15 @@ With `h1`, `hoba` adds `client::HobaAuthenticator` and `server::RequireHoba`
 - The wrapper finds the key and whose it is by the `kid` with the caller's
   lookup, and checks the signature over the origin that the application names,
   since a request can name any, and that the request went to its host and port
-  (§5.2.2; `any_host` for a proxy that changes `Host`). `HobaChallenges` makes the challenges, with
-  an HMAC (`hoba::ChallengeKey`) instead of a store, so that clients that
-  never answer cost no memory. By default a challenge takes one signature
-  within a minute: the server remembers the used ones until they expire, and
-  if there are too many, it refuses unused ones that are as old as those that
-  it forgot, whose clients then get a new one. A failed signature does not
-  use a challenge up. Several servers with one secret know each other's
-  challenges but not which ones are used: that takes `max_age` or one server.
-  A server that restarts with the same secret has forgotten them too.
+  (§5.2.2; `any_host` for a proxy that changes `Host`). `HobaChallenges` makes
+  the challenges, with an HMAC (`hoba::ChallengeKey`) instead of a store, so
+  that clients that never answer cost no memory. By default a challenge takes
+  one signature within a minute: the server remembers the used ones until they
+  expire, and if there are too many, it refuses unused ones that are as old as
+  those that it forgot, whose clients then get a new one. A failed signature
+  does not use a challenge up. Several servers with one secret know each other's
+  challenges but not which ones are used: that takes `max_age` or one server. A
+  server that restarts with the same secret has forgotten them too.
 
 With `h1`, `mutual` adds `client::MutualAuthenticator` and
 `server::RequireMutual` (RFC 8120, with the KAM3 algorithms of RFC 8121):
