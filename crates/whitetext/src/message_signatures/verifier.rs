@@ -147,8 +147,10 @@ impl MessageVerifier {
     /// Servers need not heed the field, so make sure that yours do.
     ///
     /// This does not tie the response to the content of the request, or to
-    /// who sent it: where that matters, also [require](Self::required)
-    /// `"content-digest";req` or `"signature";req`.
+    /// who sent it. Where that matters, [`required`](Self::required) also
+    /// takes `"signature";req` if requests are signed, or
+    /// `"content-digest";req` if all have content, next to the default
+    /// components, which it replaces.
     pub fn ask_nonce(mut self, ask: bool) -> Self {
         self.ask_nonce = ask;
         self
