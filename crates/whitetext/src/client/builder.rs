@@ -250,8 +250,8 @@ impl Builder {
     /// Answers the challenges of `401 Unauthorized` responses: the request
     /// is sent again with the credentials `authenticator` returns (RFC
     /// 9110 §11.6.2), if its body is held in memory: once, or over as many
-    /// round trips as the authenticator's [`AuthSession`] takes. Off by
-    /// default.
+    /// round trips as the authenticator's
+    /// [`AuthSession`](super::AuthSession) takes. Off by default.
     ///
     /// The authenticator must scope its credentials to the origin and realm
     /// they are for ([`Authenticator`]). With an authenticator, the client
