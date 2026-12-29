@@ -249,12 +249,10 @@ async fn a_request_can_ask_for_its_signature() {
     assert!(covered(signed.headers()).starts_with("mine=("));
     verifier.verify_response(&asked, signed).unwrap();
 
-    // Not for less than the signer would sign, with another key, algorithm
-    // or tag, or with an end that it does not give.
+    // Not with another key, algorithm or tag, or with an end that the
+    // signer does not give.
     let all = r#"("@status" "@method";req "@target-uri";req "content-digest")"#;
     for wanted in [
-        r#"mine=("@status")"#.to_owned(),
-        r#"mine=("@status" "@method";req "@target-uri";req)"#.to_owned(),
         format!(r#"mine={all};keyid="two""#),
         format!(r#"mine={all};alg="hmac-sha256""#),
         format!(r#"mine={all};tag="x""#),
@@ -269,6 +267,13 @@ async fn a_request_can_ask_for_its_signature() {
         assert!(covered(signed.headers()).starts_with("sig1=("), "{wanted}");
         assert_eq!(signed.headers().get_all(SIGNATURE).count(), 1);
     }
+    // Not for less than the signer signs.
+    let less = HeaderValue::from_static(r#"mine=("@status")"#);
+    asked.headers.insert(ACCEPT_SIGNATURE, less);
+    let signed = signer()
+        .sign_response(&asked, response(StatusCode::OK, "three"))
+        .unwrap();
+    assert_eq!(covered(signed.headers()), format!("mine={all}"));
     let more = format!(r#"mine={};nonce="n-1";keyid="one""#, all);
     let value = HeaderValue::from_bytes(more.as_bytes()).unwrap();
     asked.headers.insert(ACCEPT_SIGNATURE, value);
@@ -370,4 +375,82 @@ async fn a_server_behind_a_gateway() {
         .scheme(Scheme::HTTPS)
         .authority(Authority::from_bytes(b"example.com").unwrap());
     verifier.verify_request(Request::new(head, body)).unwrap();
+}
+
+/// The verifier cannot ask for a field that the response may have, but gets
+/// the signer to cover it all the same.
+#[tokio::test]
+async fn a_request_does_not_get_less_covered() {
+    let signer = signer().if_present([ComponentId::field("etag")]);
+    let (mut asked, _) = request(Method::GET, "").into_parts();
+    let wanted = verifier().accept_signature_for_response(&asked.method);
+    asked.headers.insert(ACCEPT_SIGNATURE, wanted.unwrap());
+    let etag = HeaderName::from_static("etag");
+    let kind = HeaderName::CONTENT_TYPE;
+    let mut unsigned = response(StatusCode::OK, "three");
+    for (name, value) in [(&etag, "\"a\""), (&kind, "text/plain")] {
+        let value = HeaderValue::from_static(value);
+        unsigned.headers_mut().insert(name.clone(), value);
+    }
+    let (head, _) = signer.sign_response(&asked, unsigned).unwrap().into_parts();
+    for (name, value) in [(etag, "\"b\""), (kind, "text/html")] {
+        let mut changed = head.clone();
+        changed
+            .headers
+            .insert(name.clone(), HeaderValue::from_static(value));
+        let changed = Response::new(changed, Body::from("three"));
+        let result = verifier().verify_response(&asked, changed);
+        assert_eq!(cause(result), Error::BadSignature, "{name}");
+    }
+    let intact = Response::new(head, Body::from("three"));
+    verifier().verify_response(&asked, intact).unwrap();
+}
+
+/// A response without content cannot have the digest that the request asks
+/// for, and gets the label all the same.
+#[tokio::test]
+async fn empty_responses_have_the_label_asked_for() {
+    let verifier = verifier().label(Key::new("mine").unwrap());
+    for status in [
+        StatusCode::OK,
+        StatusCode::NO_CONTENT,
+        StatusCode::NOT_MODIFIED,
+    ] {
+        let (mut asked, _) = request(Method::GET, "").into_parts();
+        let wanted = verifier.accept_signature_for_response(&asked.method);
+        asked.headers.insert(ACCEPT_SIGNATURE, wanted.unwrap());
+        let signed = signer()
+            .sign_response(&asked, response(status, ""))
+            .unwrap();
+        verifier.verify_response(&asked, signed).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_nonce_ties_a_response_to_one_request() {
+    let verifier = verifier().ask_nonce(true);
+    let ask = || {
+        let (mut asked, _) = request(Method::POST, "").into_parts();
+        let wanted = verifier.accept_signature_for_response(&asked.method);
+        asked.headers.insert(ACCEPT_SIGNATURE, wanted.unwrap());
+        asked
+    };
+    let (first, second) = (ask(), ask());
+    let sign = |asked: &RequestHead| {
+        let signed = signer().sign_response(asked, response(StatusCode::OK, "three"));
+        signed.unwrap()
+    };
+    verifier.verify_response(&first, sign(&first)).unwrap();
+    // The answer to another request, one of a server that does not heed the
+    // field, and one to a request that did not ask.
+    let mut silent = first.clone();
+    silent.headers.remove(&ACCEPT_SIGNATURE);
+    for (asked, response) in [
+        (&second, sign(&first)),
+        (&first, sign(&silent)),
+        (&silent, sign(&silent)),
+    ] {
+        let result = verifier.verify_response(asked, response);
+        assert_eq!(result.err(), Some(MessageSignatureError::OtherNonce));
+    }
 }
