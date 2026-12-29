@@ -1,9 +1,9 @@
 //! Encrypted content (RFC 8188) in the client: asks for it and decrypts it.
 
-use whitetext_core::{HeaderName, HeaderValue, Method, Request, RequestHead, Response, field};
+use whitetext_core::{HeaderName, HeaderValue, Method, RequestHead, Response, field};
 use whitetext_security::ece::CONTENT_CODING;
 
-use super::{Builder, Client, OnInformational};
+use super::{Builder, Client};
 use crate::body::Body;
 use crate::encryption::Decryption;
 use crate::error::Error;
@@ -34,20 +34,23 @@ impl Builder {
 }
 
 impl Client {
-    /// Sends `request`, asking for encrypted content, and decrypts it with
-    /// `decryption`.
-    pub(super) async fn fetch_encrypted(
+    /// Asks for encrypted content in `head`, if the client decrypts it. The
+    /// method is for [`decrypted`](Self::decrypted).
+    pub(super) fn ask_encrypted(&self, head: &mut RequestHead) -> Option<Method> {
+        (self.inner.config.decryption.is_some() && ask(head)).then(|| head.method.clone())
+    }
+
+    /// Decrypts the response to a request with `method`, if there is one
+    /// that asked for it.
+    pub(super) fn decrypted(
         &self,
-        decryption: &Decryption,
-        mut request: Request<Body>,
-        on_informational: Option<&OnInformational>,
+        method: Option<Method>,
+        response: Response<Body>,
     ) -> Result<Response<Body>, Error> {
-        if !ask(&mut request.head) {
-            return self.redirected(request, on_informational).await;
+        match (&self.inner.config.decryption, method) {
+            (Some(decryption), Some(method)) => Ok(decryption.decrypt_response(&method, response)?),
+            _ => Ok(response),
         }
-        let method = request.head.method.clone();
-        let response = self.redirected(request, on_informational).await?;
-        Ok(decryption.decrypt_response(&method, response)?)
     }
 }
 

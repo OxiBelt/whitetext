@@ -43,13 +43,18 @@ impl Client {
         mut request: Request<Body>,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
-        match &self.inner.config.decompress {
-            Some(options) if ask(&mut request.head) => {
-                let method = request.head.method.clone();
-                let response = self.decrypted(request, on_informational).await?;
-                Ok(decode_response(&method, response, options))
-            }
-            _ => self.decrypted(request, on_informational).await,
-        }
+        let options = self.inner.config.decompress.as_ref();
+        let decode = options
+            .filter(|_| ask(&mut request.head))
+            .map(|options| (options, request.head.method.clone()));
+        #[cfg(feature = "ece")]
+        let encrypted = self.ask_encrypted(&mut request.head);
+        let response = self.redirected(request, on_informational).await?;
+        #[cfg(feature = "ece")]
+        let response = self.decrypted(encrypted, response)?;
+        Ok(match decode {
+            Some((options, method)) => decode_response(&method, response, options),
+            None => response,
+        })
     }
 }
