@@ -55,7 +55,8 @@ async fn serve(seen: Seen) -> String {
                 Err(_) => b"unsigned".to_vec(),
             };
             let mut answer = ResponseHead::new(StatusCode::OK);
-            if let Some(to) = path.strip_prefix("/to?") {
+            let to = path.strip_prefix("/to?");
+            if let Some(to) = to.or_else(|| path.strip_prefix("/unsigned-to?")) {
                 answer.status = StatusCode::TEMPORARY_REDIRECT;
                 let to = HeaderValue::from_bytes(to.as_bytes()).unwrap();
                 answer.headers.insert(HeaderName::LOCATION, to);
@@ -66,7 +67,7 @@ async fn serve(seen: Seen) -> String {
             );
             let response = Response::new(answer, Body::from(content));
             match path.as_str() {
-                "/unsigned" => response,
+                path if path.starts_with("/unsigned") => response,
                 "/other-key" => signer(3).sign_response(&head, response).unwrap(),
                 "/other-content" => {
                     let signed = signer(2).sign_response(&head, response).unwrap();
@@ -164,6 +165,12 @@ async fn redirects() {
     assert!(seen.lock().unwrap().iter().all(|(_, signed)| *signed));
     assert_eq!(seen.lock().unwrap().len(), 3);
     assert_eq!(*elsewhere.lock().unwrap(), [("/c".into(), false)]);
+
+    // Not one that somebody else may have put there.
+    let request = post(&format!("{origin}/unsigned-to?{origin}/d"), "two");
+    let error = client.request(request).await.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::Signature(_)));
+    assert_eq!(seen.lock().unwrap().len(), 4);
 }
 
 /// A private cache answers with what was checked when it was stored; a

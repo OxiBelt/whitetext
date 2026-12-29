@@ -11,7 +11,7 @@
 //! | Message | By default |
 //! |---|---|
 //! | Request | `@method`, `@target-uri` |
-//! | Response | `@status`, and `@method` and `@target-uri` of the request (`req`), so that it cannot pass for the answer to another one |
+//! | Response | `@status`, and `@method` and `@target-uri` of the request (`req`), so that it cannot pass for the answer to another method or URI |
 //! | Both, if the message has content | `content-digest` |
 //! | Both, if present | `content-type`, `content-encoding` |
 //!
@@ -19,6 +19,15 @@
 //! path can change it: name the other fields that matter with
 //! [`MessageSigner::if_present`] or [`MessageSigner::components`], and
 //! require them with [`MessageVerifier::required`].
+//!
+//! # Recorded messages
+//!
+//! Whoever is on the path can send a signed message again until the verifier
+//! finds it too old ([`MessageVerifier::max_age`]). Of requests,
+//! `server::RequireSignature` can accept each one once. A recorded response
+//! passes for the answer to a later request with the same method and URI,
+//! also if that has other content, unless [`MessageVerifier::ask_nonce`] is
+//! on.
 //!
 //! # Content
 //!
@@ -72,6 +81,7 @@ use std::fmt;
 
 use whitetext_core::sf::Key;
 use whitetext_core::{Authority, HeaderMap, RequestHead, ResponseHead, Scheme};
+use whitetext_security::crypto::CryptoProvider;
 use whitetext_security::digest_fields;
 use whitetext_security::signatures::{self, ComponentId, Derived, RequestContext};
 
@@ -99,6 +109,9 @@ pub enum MessageSignatureError {
     /// The signature covers a `Content-Digest` without a digest that can be
     /// checked, or one of content that the message does not have.
     ContentNotCovered,
+    /// The signature of a response does not have the nonce that its request
+    /// asked for.
+    OtherNonce,
 }
 
 impl fmt::Display for MessageSignatureError {
@@ -111,6 +124,7 @@ impl fmt::Display for MessageSignatureError {
             Self::ContentNotCovered => {
                 f.write_str("the signed content-digest is not that of the content")
             }
+            Self::OtherNonce => f.write_str("signature without the nonce that was asked for"),
         }
     }
 }
@@ -174,6 +188,16 @@ fn response_components() -> Vec<ComponentId> {
 #[allow(clippy::expect_used)]
 fn default_label() -> Key {
     Key::new("sig1").expect("a valid key")
+}
+
+/// A nonce of 16 random bytes in hexadecimal digits.
+fn random_nonce(provider: &CryptoProvider) -> Result<String, MessageSignatureError> {
+    let mut bytes = [0; 16];
+    provider
+        .random
+        .fill(&mut bytes)
+        .map_err(signatures::Error::from)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// Whether the `head` of a response to `request` rules content out,

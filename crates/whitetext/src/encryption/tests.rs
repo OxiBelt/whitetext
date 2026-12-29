@@ -53,7 +53,7 @@ fn streamed(data: Vec<u8>, size: usize) -> Body {
             tx.send_data(piece).await.unwrap();
         }
         let mut trailers = HeaderMap::new();
-        for name in ["content-digest", "x-sum"] {
+        for name in ["content-digest", "unencoded-digest", "x-sum"] {
             trailers.insert(HeaderName::from_static(name), HeaderValue::from_static("1"));
         }
         tx.send_trailers(trailers).await.unwrap();
@@ -90,7 +90,9 @@ async fn bodies() {
             }
             assert_eq!(out, data);
             let trailers = trailers.unwrap();
-            assert!(trailers.contains("x-sum") && !trailers.contains("content-digest"));
+            // What decrypted content has is right, but nobody else gets it.
+            assert_eq!(trailers.len(), 1, "{trailers:?}");
+            assert!(trailers.contains("x-sum"));
         }
     }
 }
@@ -230,14 +232,46 @@ async fn responses() {
         (Method::HEAD, StatusCode::OK),
         (Method::GET, StatusCode::NOT_MODIFIED),
         (Method::PUT, StatusCode::NO_CONTENT),
+        (Method::POST, StatusCode::RESET_CONTENT),
         (Method::GET, StatusCode::NOT_FOUND),
     ] {
         let plain = response(status, None, Body::empty());
         decryption().decrypt_response(&method, plain).unwrap();
     }
+    // A tunnel is no content.
+    let tunnel = response(StatusCode::OK, None, Body::channel(1).1);
+    let tunnel = encryption().encrypt_response(&Method::CONNECT, tunnel);
+    let tunnel = tunnel.unwrap();
+    assert!(!tunnel.headers().contains("content-encoding"));
+    decryption()
+        .decrypt_response(&Method::CONNECT, tunnel)
+        .unwrap();
+    let reset = response(StatusCode::RESET_CONTENT, None, Body::empty());
+    let reset = encryption().encrypt_response(&get, reset).unwrap();
+    assert!(reset.body.is_empty() && !reset.headers().contains("content-encoding"));
+    let reset = response(StatusCode::RESET_CONTENT, None, Body::from("x"));
+    let result = decryption().decrypt_response(&get, reset);
+    assert_eq!(result.err(), Some(EncryptionError::NotEncrypted));
     let head = response(StatusCode::OK, None, Body::empty());
     let head = encryption().encrypt_response(&Method::HEAD, head).unwrap();
     assert!(head.headers().contains("content-encoding") && head.body.is_empty());
+}
+
+/// The digest of the plaintext does not go out with the encrypted content,
+/// and stays with what was decrypted.
+#[tokio::test]
+async fn digests_of_the_plaintext() {
+    let name = HeaderName::from_static("unencoded-digest");
+    let digest = HeaderValue::from_static("sha-256=:x:");
+    for status in [StatusCode::OK, StatusCode::NOT_MODIFIED] {
+        let mut plain = response(status, None, Body::empty());
+        plain.headers_mut().insert(name.clone(), digest.clone());
+        let mut encrypted = encryption().encrypt_response(&Method::GET, plain).unwrap();
+        assert!(!encrypted.headers().contains(&name), "{status:?}");
+        encrypted.headers_mut().insert(name.clone(), digest.clone());
+        let decrypted = decryption().decrypt_response(&Method::GET, encrypted);
+        assert!(decrypted.unwrap().headers().contains(&name));
+    }
 }
 
 #[test]
