@@ -154,6 +154,8 @@ impl Client {
             Some(length) if length <= RETRY_COPY => body.try_clone().map(|b| (head.clone(), b)),
             _ => None,
         };
+        // Another body may be what failed.
+        let in_memory = body.try_clone().is_some();
         head.headers.insert(HeaderName::ALT_USED, used);
         let result = self
             .dispatch_on(alternative, Some(ready), head, body, on_informational)
@@ -174,7 +176,9 @@ impl Client {
                 true
             }
             Err(error) if is_broken(error) => {
-                known.failed(alternative);
+                if in_memory {
+                    known.failed(alternative);
+                }
                 copy.as_ref()
                     .is_some_and(|(head, _)| head.method.is_idempotent())
             }

@@ -89,12 +89,12 @@ impl Client {
     ) -> Result<Response<Body>, Error> {
         let copy = h2::copy(&head, &body);
         match self
-            .send_negotiated(key, first, head, body, on_informational)
+            .send_negotiated(key, first, head, body, on_informational, false)
             .await
         {
             Err(error) if h2::is_refused(&error) => match copy {
                 Some((head, body)) => {
-                    self.send_negotiated(key, None, head, body, on_informational)
+                    self.send_negotiated(key, None, head, body, on_informational, true)
                         .await
                 }
                 None => Err(error),
@@ -103,6 +103,7 @@ impl Client {
         }
     }
 
+    /// `refused` tells that the request was sent before and not processed.
     async fn send_negotiated(
         &self,
         key: &Key,
@@ -110,14 +111,23 @@ impl Client {
         mut head: RequestHead,
         mut body: Body,
         on_informational: Option<&OnInformational>,
+        mut refused: bool,
     ) -> Result<Response<Body>, Error> {
         let mut pool = true;
         for _ in 0..TRIES {
             let ready = match first.take() {
                 Some(ready) => ready,
                 None => {
-                    self.ready_negotiated(key, head.protocol.is_some(), pool)
-                        .await?
+                    match self
+                        .ready_negotiated(key, head.protocol.is_some(), pool)
+                        .await
+                    {
+                        // The origin can still take it, whatever the method.
+                        Err(_) if refused && key.is_alternative() => {
+                            return Err(h2::refused());
+                        }
+                        ready => ready?,
+                    }
                 }
             };
             let (pooled, reused) = match ready {
@@ -132,6 +142,7 @@ impl Client {
                         Outcome::Done(result) => return result,
                         Outcome::Unsent(unsent_head, unsent_body) => {
                             (head, body) = (unsent_head, unsent_body);
+                            refused = true;
                             continue;
                         }
                     }
@@ -150,6 +161,7 @@ impl Client {
                 (Err(error), Some(retry)) if exchange::is_stale(&error) => {
                     (head, body) = retry;
                     pool = false;
+                    refused = false;
                 }
                 (result, _) => return result,
             }
