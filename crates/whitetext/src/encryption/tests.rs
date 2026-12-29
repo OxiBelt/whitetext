@@ -253,9 +253,11 @@ async fn responses() {
             let digest = HeaderName::from_static("unencoded-digest");
             let value = HeaderValue::from_static("sha-256=:x:");
             empty.headers_mut().insert(digest, value);
+            let six = HeaderValue::from_static("6");
+            empty.headers_mut().insert(HeaderName::CONTENT_LENGTH, six);
             let empty = encryption().encrypt_response(&get, empty).unwrap();
             assert!(empty.body.is_empty());
-            for name in ["content-encoding", "unencoded-digest"] {
+            for name in ["content-encoding", "content-length", "unencoded-digest"] {
                 assert!(!empty.headers().contains(name), "{name}");
             }
         }
