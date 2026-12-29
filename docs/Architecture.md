@@ -1616,7 +1616,7 @@ HMAC-SHA256 key, and `MessageVerifier` checks signatures against the keys of a
 
 - **Covered by default:** `@method` and `@target-uri` of a request; `@status`
   of a response with `@method` and `@target-uri` of its request, so that it
-  cannot pass for the answer to another one; `content-digest` if there is
+  cannot pass for that to another method or URI; `content-digest` if there is
   content, and `content-type` and `content-encoding` if they are there. The
   verifier requires the same, without the two fields, and a signature at most
   5 minutes old. Both sides can be told otherwise.
@@ -1629,11 +1629,19 @@ HMAC-SHA256 key, and `MessageVerifier` checks signatures against the keys of a
   For a response that cannot have content (to `HEAD`, 204, 304), the digest is
   signed if the service gives one, and not compared with anything.
 - **`Accept-Signature`:** the verifier writes the field for either kind of
-  message. A response gets the signature that its request asks for, with the
-  label and the components asked for (§5.2), if the signer has the key,
-  algorithm and tag and would cover no more by itself; otherwise it gets the
-  signer's own. A client therefore cannot obtain signatures over less than the
-  server means to sign.
+  message. A response gets the signature that its request asks for, with that
+  label, if the signer has the key, algorithm and tag; otherwise it gets the
+  signer's own. Either covers what the signer covers by itself, and the first
+  also the components asked for that the response has. §5.2 would have it cover
+  those alone, but then nobody could rely on `content-type` being covered: a
+  verifier cannot ask for a field that a response may lack, and whoever is on
+  the path could add an `Accept-Signature` that asks for less.
+- **Recorded responses** pass for the answer to a later request with the same
+  method and URI until they are too old. `MessageVerifier::ask_nonce` asks for
+  a random nonce and refuses a signature without it. It is off by default,
+  since servers need not heed `Accept-Signature`.
+- **Redirects** to another origin take `Signature` and `Signature-Input` off a
+  request, as they do credentials.
 - **Proxies:** scheme and authority of the target can be set on both sides,
   for servers that see others than the client.
 
@@ -1643,9 +1651,10 @@ signer or a verifier for one origin:
 - A request is signed last, when it goes to the network, so that the signature
   covers what the client added. Each redirect hop within the origin, each
   attempt after a challenge and each revalidation gets its own; a request that
-  leaves the origin gets none. Only a retry on a new connection, after a pooled
-  one turned out to be closed, repeats a signature. A request that cannot be
-  signed is not sent.
+  leaves the origin gets none. Only what the client sends again by itself
+  repeats a signature: on a new connection after a pooled one turned out to be
+  closed, after `REFUSED_STREAM`, and after early data. A request that cannot
+  be signed is not sent.
 - `verify_responses` asks with `Accept-Signature` and fails the request with
   `ErrorKind::Signature` when the response from the network has no good
   signature, before cookies, policies, redirects, challenges or the cache see
@@ -1690,7 +1699,8 @@ message by the key ID in its content.
 - **Fields.** Encryption is the last entry of `Content-Encoding`, and
   decryption takes only that one off, so that compressed content under it goes
   on to `decompress`. `Content-Length`, `Content-Digest` and `Repr-Digest` go
-  in both directions. An encrypted response has a weak `ETag`, since the same
+  in both directions. Encryption also removes `Unencoded-Digest`, which would
+  tell what short content is. An encrypted response has a weak `ETag`, since the same
   content is encrypted differently each time.
 
 ## Open design questions

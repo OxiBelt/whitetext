@@ -85,12 +85,15 @@ const CONTENT_FIELDS: [HeaderName; 10] = [
 
 /// The fields that carry credentials, removed when the origin changes:
 /// the client has no proxy, so `Proxy-Authorization` can only reach the
-/// origin. `Host` is removed too, since it names the old origin.
-const ORIGIN_FIELDS: [HeaderName; 5] = [
+/// origin. So are signatures (RFC 9421), with which the new origin could
+/// repeat the request at the old one, and `Host`, which names that one.
+const ORIGIN_FIELDS: [HeaderName; 7] = [
     HeaderName::AUTHORIZATION,
     HeaderName::PROXY_AUTHORIZATION,
     HeaderName::COOKIE,
     HeaderName::from_static("cookie2"),
+    HeaderName::from_static("signature"),
+    HeaderName::from_static("signature-input"),
     HeaderName::HOST,
 ];
 

@@ -7,9 +7,11 @@ use whitetext::message_signatures::{MessageSigner, MessageVerifier, VerifyKeys};
 use whitetext::security::crypto::rustcrypto::provider;
 use whitetext::security::crypto::{PrivateKeyFormat, SignatureAlgorithm, SigningKey};
 use whitetext::security::signatures::{
-    ACCEPT_SIGNATURE, ComponentId, Derived, SIGNATURE, SIGNATURE_INPUT, Verified,
+    ACCEPT_SIGNATURE, ComponentId, Config, Derived, RequestContext, SIGNATURE, SIGNATURE_INPUT,
+    SignKey, SignatureParams, Verified, sign,
 };
 use whitetext::server::{RequireSignature, Service, SignResponses};
+use whitetext::sf::Key;
 use whitetext::{
     Body, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
     StatusCode, Uri,
@@ -88,6 +90,42 @@ async fn nonces_are_accepted_once() {
         let again = Request::new(signed.head.clone(), Body::empty());
         assert_eq!(service.call(signed).await.status(), StatusCode::OK);
         assert_eq!(service.call(again).await.status(), StatusCode::FORBIDDEN);
+    }
+}
+
+/// The nonces of one signer are not those of another, and mean the same
+/// whatever the time of the signature is.
+#[tokio::test]
+async fn nonces_belong_to_a_key() {
+    let keys = VerifyKeys::new()
+        .with_key("one", key(1).verifying_key())
+        .with_key("two", key(2).verifying_key());
+    let service = RequireSignature::new(MessageVerifier::new(provider(), keys), who);
+    let service = service.unique_nonces(8);
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    let now = i64::try_from(now).unwrap();
+    for (keyid, seed, created, status) in [
+        ("one", 1, now, StatusCode::OK),
+        ("two", 2, now, StatusCode::OK),
+        ("one", 1, now, StatusCode::FORBIDDEN),
+        ("one", 1, now - 1, StatusCode::FORBIDDEN),
+    ] {
+        let mut request = request(Method::GET, "");
+        let components = [Derived::Method, Derived::TargetUri].map(ComponentId::derived);
+        let params = SignatureParams::new(components)
+            .with_created(created)
+            .with_nonce("n")
+            .with_keyid(keyid);
+        let context = RequestContext::new(&request.head);
+        let label = Key::new("sig1").unwrap();
+        let key = key(seed);
+        let key = SignKey::Asymmetric(&*key);
+        let signed = sign(&context.into(), label, params, key, &Config::new()).unwrap();
+        let (input, signature) = (signed.signature_input(), signed.signature());
+        let headers = request.headers_mut();
+        headers.insert(SIGNATURE_INPUT, input.unwrap());
+        headers.insert(SIGNATURE, signature.unwrap());
+        assert_eq!(service.call(request).await.status(), status, "{keyid}");
     }
 }
 
