@@ -129,7 +129,7 @@ async fn refused_signatures() {
 }
 
 /// A signature for one host is of no use at another one behind the same
-/// server (§5.2.2).
+/// server (§3).
 #[tokio::test]
 async fn requests_to_other_hosts() {
     let strict = service(challenges(ORIGIN));
@@ -144,6 +144,7 @@ async fn requests_to_other_hosts() {
     for (host, same) in [
         ("EXAMPLE.com", true),
         ("example.com:80", true),
+        ("example.com:", true),
         ("example.com:443", false),
         ("other.example", false),
     ] {

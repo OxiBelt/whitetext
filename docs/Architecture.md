@@ -1525,7 +1525,7 @@ With `h1`, `hoba` adds `client::HobaAuthenticator` and `server::RequireHoba`
 - The wrapper finds the key and whose it is by the `kid` with the caller's
   lookup, and checks the signature over the origin that the application names,
   since a request can name any, and that the request went to its host and port
-  (§5.2.2; `any_host` for a proxy that changes `Host`). `HobaChallenges` makes
+  (§3; `any_host` for a proxy that changes `Host`). `HobaChallenges` makes
   the challenges, with an HMAC (`hoba::ChallengeKey`) instead of a store, so
   that clients that never answer cost no memory. By default a challenge takes
   one signature within a minute: the server remembers the used ones until they

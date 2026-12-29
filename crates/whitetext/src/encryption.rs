@@ -246,11 +246,14 @@ impl Encryption {
     /// differently each time. Empty content is encrypted too, so that the
     /// recipient knows that it is meant to be empty.
     ///
-    /// Without content (`HEAD`, 1xx, 204, 205, 304) only the fields change.
-    /// The digests of the content are removed, `Unencoded-Digest` above all,
-    /// which would tell what it is. Fails
-    /// with [`EncryptionError::NotEncrypted`] for a part of the content (206),
-    /// which would have to be a part of the encrypted one.
+    /// Nothing is encrypted where there is no content: for `HEAD` and 304
+    /// (Not Modified) only the fields change, 204 (No Content) and 205 (Reset
+    /// Content) lose what content the service gave them, and 1xx and tunnels
+    /// stay as they are. The digests of the content are removed,
+    /// `Unencoded-Digest` above all, which would tell what it is.
+    ///
+    /// Fails with [`EncryptionError::NotEncrypted`] for a part of the content
+    /// (206), which would have to be a part of the encrypted one.
     pub fn encrypt_response(
         &self,
         method: &Method,
@@ -260,8 +263,19 @@ impl Encryption {
         if is_partial(&head) {
             return Err(EncryptionError::NotEncrypted);
         }
-        if head.status.is_informational() || is_empty(head.status) || is_tunnel(method, &head) {
+        if head.status.is_informational() || is_tunnel(method, &head) {
             return Ok(Response::new(head, body));
+        }
+        if matches!(
+            head.status,
+            StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT
+        ) {
+            // They have no content, and what a service gives them all the
+            // same must not go out as it is.
+            remove_digests(&mut head.headers, true);
+            let mut empty = Body::empty();
+            empty.inherit(&body);
+            return Ok(Response::new(head, empty));
         }
         weaken(&mut head.headers);
         if head.status == StatusCode::NOT_MODIFIED {
@@ -395,7 +409,8 @@ impl Decryption {
     /// successful response is not encrypted, empty content included, or is a
     /// part (206). Responses without content (`HEAD`, 1xx, 204, 205, 304) stay
     /// as they are, and so does the content of others, such as error messages,
-    /// if it is not encrypted: it can be from anybody.
+    /// if it is not encrypted: it can be from anybody. A 205 (Reset Content)
+    /// counts as one with content unless its body is known to be empty.
     pub fn decrypt_response(
         &self,
         method: &Method,
@@ -404,8 +419,11 @@ impl Decryption {
         let Response { mut head, mut body } = response;
         if *method == Method::HEAD
             || head.status.is_informational()
-            || head.status == StatusCode::NOT_MODIFIED
-            || is_empty(head.status) && body.is_empty()
+            || matches!(
+                head.status,
+                StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED
+            )
+            || head.status == StatusCode::RESET_CONTENT && body.is_empty()
             || is_tunnel(method, &head)
         {
             return Ok(Response::new(head, body));
@@ -425,12 +443,6 @@ impl Decryption {
 /// Whether the response has only a part of the content.
 fn is_partial(head: &ResponseHead) -> bool {
     head.status == StatusCode::PARTIAL_CONTENT || head.headers.contains(HeaderName::CONTENT_RANGE)
-}
-
-/// Whether a response with `status` has no content of its own: 204 (No
-/// Content) and 205 (Reset Content, RFC 9110 §15.3.6).
-fn is_empty(status: StatusCode) -> bool {
-    matches!(status, StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT)
 }
 
 /// Whether what follows the response is no content but a tunnel.
