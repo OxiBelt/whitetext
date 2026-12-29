@@ -401,9 +401,9 @@ impl Client {
     ) -> Result<Response<Body>, Error> {
         #[cfg(feature = "ece")]
         if let Some(decryption) = &self.inner.config.decryption {
-            return self
-                .fetch_encrypted(decryption, request, on_informational)
-                .await;
+            // Boxed, so that other requests do not carry its state.
+            let fetch = self.fetch_encrypted(decryption, request, on_informational);
+            return Box::pin(fetch).await;
         }
         self.redirected(request, on_informational).await
     }
