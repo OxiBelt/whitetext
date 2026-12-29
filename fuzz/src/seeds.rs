@@ -222,6 +222,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_cookie::cookie_jar,
     ),
     (
+        "hint_store",
+        crate::hint_store,
+        crate::seeds_transport::hint_store,
+    ),
+    (
         "hsts_fields",
         crate::hsts_fields,
         crate::seeds_transport::hsts_fields,

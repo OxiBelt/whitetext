@@ -14,6 +14,8 @@ published crate of the workspace (docs/Maintenance.md#releases).
   (features `client-hints` and `tls`): the client remembers the opt-ins of
   `Accept-CH` responses over `https` and sends the hints that it was given
   to the origins that asked for them (RFC 8942).
+- Fuzzing: the target `hint_store` compares `HintStore` with a model of
+  RFC 8942 §3.1.
 - `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
   (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
   that extension (RFC 7692 §5 and §7.1) in `deflate`:
