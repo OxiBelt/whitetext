@@ -11,7 +11,8 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `MessageSigner` and checks them with `MessageVerifier` (RFC 9421). The
   content is covered through `Content-Digest`, a response is bound to its
   request, and `Accept-Signature` is written and answered. Failures are
-  `ErrorKind::Signature`.
+  `ErrorKind::Signature`. A redirect to another origin takes `Signature` and
+  `Signature-Input` off a request.
 - `whitetext`: `integrity::Integrity` is now part of the `digest-fields`
   feature, so that `Content-Digest` and `Repr-Digest` (RFC 9530) can be added
   and checked without `unencoded-digest`. `digest_fields::IntegrityField` of
