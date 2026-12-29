@@ -184,7 +184,8 @@ carddav = ["webdav", "vcard", "whitetext-core/carddav"]
 # PATCH (RFC 5789): `whitetext::patch`.
 patch = ["whitetext-core/patch"]
 # Early data (RFC 8470): `whitetext::early_data` and, with `h1`,
-# `server::RejectEarlyData`.
+# `server::RejectEarlyData`; with `tls` too, `client::Builder::early_data`,
+# which sends requests in TLS early data.
 early-data = ["whitetext-core/early-data"]
 # Delta encoding negotiation (RFC 3229): `whitetext::delta`.
 delta = ["whitetext-core/delta"]
