@@ -16,6 +16,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   to the origins that asked for them (RFC 8942).
 - Fuzzing: the target `hint_store` compares `HintStore` with a model of
   RFC 8942 §3.1.
+- Docker end-to-end tests: Client Hints scenarios (`tests/e2e/strict.py`)
+  between the whitetext client and whitetext, nginx and httpd over TLS and
+  in cleartext.
 - `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
   (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
   that extension (RFC 7692 §5 and §7.1) in `deflate`:
