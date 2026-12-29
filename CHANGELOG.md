@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `integrity::Integrity` is now part of the `digest-fields`
+  feature, so that `Content-Digest` and `Repr-Digest` (RFC 9530) can be added
+  and checked without `unencoded-digest`. `digest_fields::IntegrityField` of
+  `whitetext-security` moved with it: it is `#[non_exhaustive]`, has
+  `Unencoded` only with `unencoded-digest`, and `IntegrityField::ALL` is now a
+  slice.
 - `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
   (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
   that extension (RFC 7692 §5 and §7.1) in `deflate`:

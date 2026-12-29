@@ -1,6 +1,7 @@
 //! The integrity fields of messages: `Content-Digest` and `Repr-Digest`
-//! (RFC 9530) and `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05),
-//! added to bodies as they are sent and checked as they are read.
+//! (RFC 9530) and, with the feature `unencoded-digest`, `Unencoded-Digest`
+//! (draft-ietf-httpbis-unencoded-digest-05), added to bodies as they are
+//! sent and checked as they are read.
 //!
 //! [`Integrity`] adds the fields to a request or a response
 //! ([`add_to_request`](Integrity::add_to_request),
@@ -26,10 +27,10 @@
 //!   representation: not for a response to `HEAD`, nor a 206 (Partial
 //!   Content), 204 (No Content) or 304 (Not Modified), nor a request with
 //!   `Content-Range`.
-//! - `Unencoded-Digest` covers them when they are the whole representation
-//!   and it has no content coding ([`is_unencoded`]). A message whose
-//!   `Content-Encoding` names a coding does not get it, and it cannot be
-//!   checked before the message is decoded (`whitetext::compression`, which
+//! - `Unencoded-Digest` (feature `unencoded-digest`) covers them when they
+//!   are the whole representation and it has no content coding
+//!   (`digest_fields::is_unencoded`). A message whose `Content-Encoding`
+//!   names a coding does not get it, and it cannot be checked before the message is decoded (`whitetext::compression`, which
 //!   removes the other two fields, as they are then unusable); a sender
 //!   that knows the digest of the decoded representation adds it with
 //!   [`Digests::to_header_value`]. It is never added to an `aes128gcm`
@@ -52,7 +53,6 @@
 //! The wrappers spawn a task on the current Tokio runtime that moves the
 //! data; outside a runtime, the body fails with [`ErrorKind::Integrity`].
 //!
-//! [`is_unencoded`]: whitetext_security::digest_fields::is_unencoded
 //! [`Digests::to_header_value`]: whitetext_security::digest_fields::Digests::to_header_value
 
 use std::fmt;
@@ -61,9 +61,10 @@ use std::future::Future;
 use whitetext_core::{HeaderMap, Method, Request, Response, StatusCode};
 use whitetext_security::crypto::CryptoProvider;
 use whitetext_security::digest_fields::{
-    self, Algorithm, DigestHasher, Digests, IntegrityField, VerifyError, is_unencoded,
-    unencoded_digest_is_sensitive,
+    self, Algorithm, DigestHasher, Digests, IntegrityField, VerifyError,
 };
+#[cfg(feature = "unencoded-digest")]
+use whitetext_security::digest_fields::{is_unencoded, unencoded_digest_is_sensitive};
 
 use crate::body::{Body, Frame};
 use crate::error::{Error, ErrorKind};
@@ -108,8 +109,10 @@ struct Scope {
     /// The content is the whole selected representation.
     whole: bool,
     /// The representation has no content coding.
+    #[cfg(feature = "unencoded-digest")]
     unencoded: bool,
     /// The representation has an encrypting content coding.
+    #[cfg(feature = "unencoded-digest")]
     sensitive: bool,
     /// The message has no content whatever its body: a response to
     /// `HEAD`, a 1xx, 204 or 304 response (RFC 9530 §2, Appendix B.2).
@@ -133,10 +136,13 @@ impl Scope {
         scope
     }
 
+    #[cfg_attr(not(feature = "unencoded-digest"), allow(unused_variables))]
     fn new(whole: bool, headers: &HeaderMap) -> Self {
         Self {
             whole,
+            #[cfg(feature = "unencoded-digest")]
             unencoded: is_unencoded(headers),
+            #[cfg(feature = "unencoded-digest")]
             sensitive: unencoded_digest_is_sensitive(headers),
             no_content: false,
         }
@@ -147,13 +153,20 @@ impl Scope {
         match field {
             IntegrityField::Content => true,
             IntegrityField::Representation => self.whole,
+            #[cfg(feature = "unencoded-digest")]
             IntegrityField::Unencoded => self.whole && self.unencoded,
+            // A field this module does not know.
+            _ => false,
         }
     }
 
     /// Whether the field may be added.
     fn may_add(self, field: IntegrityField) -> bool {
-        self.applies(field) && !(field == IntegrityField::Unencoded && self.sensitive)
+        #[cfg(feature = "unencoded-digest")]
+        if field == IntegrityField::Unencoded && self.sensitive {
+            return false;
+        }
+        self.applies(field)
     }
 }
 
@@ -169,11 +182,11 @@ impl Scope {
 /// use whitetext::security::digest_fields::IntegrityField;
 /// use whitetext::{Body, HeaderName, HeaderValue, Method, Request, RequestHead, Uri};
 ///
-/// let integrity = Integrity::new(provider()).require(IntegrityField::Unencoded);
+/// let integrity = Integrity::new(provider()).require(IntegrityField::Representation);
 /// let uri = Uri::from_bytes(b"http://example.com/report").expect("a valid URI");
 /// let mut head = RequestHead::from_uri(Method::GET, uri);
 /// head.headers.insert(
-///     IntegrityField::Unencoded.preference_name(),
+///     IntegrityField::Representation.preference_name(),
 ///     HeaderValue::from_static("sha-256=10"),
 /// );
 /// let response = Client::new().request(Request::new(head, Body::empty())).await?;
@@ -280,7 +293,7 @@ impl Integrity {
         response: Response<Body>,
     ) -> Response<Body> {
         let scope = Scope::of_response(&request.method, response.status(), response.headers());
-        let wanted = IntegrityField::ALL.into_iter().filter_map(|field| {
+        let wanted = IntegrityField::ALL.iter().filter_map(|&field| {
             let want = field.preference_from_headers(&request.headers)?.ok()?;
             let supported: Vec<Algorithm> = Algorithm::SUPPORTED
                 .iter()
@@ -388,7 +401,7 @@ impl Check {
         computed: Option<Digests>,
         trailers: Option<&HeaderMap>,
     ) -> Result<(), IntegrityError> {
-        for field in IntegrityField::ALL {
+        for &field in IntegrityField::ALL {
             let required = self.required.contains(&field);
             let sections = [Some(&self.headers), trailers];
             let mut usable = false;

@@ -213,10 +213,10 @@ impl Body {
         feature = "compression",
         feature = "pre-denied",
         feature = "resumable-upload",
-        feature = "unencoded-digest"
+        feature = "digest-fields"
     ))]
     #[cfg_attr(
-        not(any(feature = "h1", feature = "compression", feature = "unencoded-digest")),
+        not(any(feature = "h1", feature = "compression", feature = "digest-fields")),
         allow(dead_code)
     )]
     pub(crate) fn inherit(&mut self, from: &Self) {
@@ -287,7 +287,7 @@ impl Body {
     /// The data of a body held in memory and not read yet, or `None` for
     /// a streamed one or one whose data was already taken: what
     /// `integrity` digests and `compression` encodes without streaming.
-    #[cfg(any(feature = "unencoded-digest", feature = "compression"))]
+    #[cfg(any(feature = "digest-fields", feature = "compression"))]
     pub(crate) fn full_data(&self) -> Option<&[u8]> {
         let Inner::Full(data) = &self.inner else {
             return None;
