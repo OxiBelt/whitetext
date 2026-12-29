@@ -65,9 +65,11 @@ impl IpCapsule {
     /// value, an `ADDRESS_REQUEST` without addresses, with Request ID 0 or
     /// with a Request ID twice, and an unordered or overlapping
     /// `ROUTE_ADVERTISEMENT` fail: the receiver must then abort the stream
-    /// (§4.7, RFC 9297 §3.3). Ranges
-    /// with protocol 0 that overlap ranges of another protocol, which
-    /// validating is optional, are not refused.
+    /// (§4.7, RFC 9297 §3.3). Ranges for all protocols that overlap ranges
+    /// of another protocol are left to [`RouteSet::from_ranges`], since
+    /// finding them is optional (§4.7.3).
+    ///
+    /// [`RouteSet::from_ranges`]: super::RouteSet::from_ranges
     pub fn decode(capsule: &Capsule) -> Result<Option<Self>, InvalidIpCapsule> {
         let mut input = capsule.value.as_slice();
         let decoded = match capsule.capsule_type {
@@ -143,7 +145,7 @@ impl IpCapsule {
         Ok(Capsule::new(capsule_type, value))
     }
 
-    fn check(&self) -> Result<(), InvalidIpCapsule> {
+    pub(super) fn check(&self) -> Result<(), InvalidIpCapsule> {
         match self {
             Self::AddressAssign(_) => Ok(()),
             Self::AddressRequest(addresses) => {
@@ -256,7 +258,7 @@ const TRUNCATED: InvalidIpCapsule = InvalidIpCapsule("truncated capsule");
 
 /// Why an IP proxying capsule is malformed (§4.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidIpCapsule(&'static str);
+pub struct InvalidIpCapsule(pub(super) &'static str);
 
 impl InvalidIpCapsule {
     /// What is wrong.

@@ -23,6 +23,23 @@ pub struct PacketInfo {
 /// the version field on). The IPv4 header checksum is not verified, since
 /// the next hop does that.
 pub fn parse_packet(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
+    parse_whole(packet).map(|parsed| parsed.info)
+}
+
+/// What the headers of a packet say.
+pub(super) struct Parsed<'a> {
+    pub(super) info: PacketInfo,
+    /// What follows the IPv4 header or the IPv6 extension headers: the
+    /// upper layer, unless the packet is a later fragment.
+    pub(super) payload: Option<&'a [u8]>,
+    /// Whether the packet names hosts to go to besides its destination: it
+    /// has an IPv6 Routing header with segments left (RFC 8200 §4.4) or a
+    /// source route option of IPv4 (RFC 791).
+    pub(super) source_routed: bool,
+}
+
+/// Like [`parse_packet`], with everything that the headers say.
+pub(super) fn parse_whole(packet: &[u8]) -> Result<Parsed<'_>, InvalidPacket> {
     match packet.first().map(|b| b >> 4) {
         Some(4) => parse_v4(packet),
         Some(6) => parse_v6(packet),
@@ -30,7 +47,7 @@ pub fn parse_packet(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
     }
 }
 
-fn parse_v4(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
+fn parse_v4(packet: &[u8]) -> Result<Parsed<'_>, InvalidPacket> {
     let header: &[u8; 20] = packet
         .first_chunk()
         .ok_or(InvalidPacket("truncated IPv4 header"))?;
@@ -40,7 +57,9 @@ fn parse_v4(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
     if header_len < 20 || total_len < header_len || total_len != packet.len() {
         return Err(InvalidPacket("invalid IPv4 lengths"));
     }
-    Ok(PacketInfo {
+    let fragment_offset = u16::from_be_bytes([header[6], header[7]]) & 0x1fff;
+    let payload = packet.get(header_len..).filter(|_| fragment_offset == 0);
+    let info = PacketInfo {
         source: IpAddr::V4(Ipv4Addr::new(
             header[12], header[13], header[14], header[15],
         )),
@@ -49,10 +68,39 @@ fn parse_v4(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
         )),
         protocol: header[9],
         hop_limit: header[8],
+    };
+    Ok(Parsed {
+        info,
+        payload,
+        source_routed: has_source_route(&packet[20..header_len]),
     })
 }
 
-fn parse_v6(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
+/// Whether the options of an IPv4 header have a loose or strict source
+/// route. Options that cannot be read to their end count as one.
+fn has_source_route(mut options: &[u8]) -> bool {
+    const END: u8 = 0;
+    const NO_OPERATION: u8 = 1;
+    const LOOSE: u8 = 131;
+    const STRICT: u8 = 137;
+    loop {
+        let len = match options.first() {
+            None | Some(&END) => return false,
+            Some(&NO_OPERATION) => 1,
+            Some(&(LOOSE | STRICT)) => return true,
+            Some(_) => match options.get(1) {
+                Some(&len) if len >= 2 => usize::from(len),
+                _ => return true,
+            },
+        };
+        match options.get(len..) {
+            Some(rest) => options = rest,
+            None => return true,
+        }
+    }
+}
+
+fn parse_v6(packet: &[u8]) -> Result<Parsed<'_>, InvalidPacket> {
     let header: &[u8; 40] = packet
         .first_chunk()
         .ok_or(InvalidPacket("truncated IPv6 header"))?;
@@ -69,6 +117,8 @@ fn parse_v6(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
     // Walk the extension headers (RFC 8200 §4) to the upper layer.
     let mut next = header[6];
     let mut rest = &packet[40..40 + payload_len];
+    let mut later_fragment = false;
+    let mut source_routed = false;
     loop {
         let len = match next {
             // Hop-by-Hop, Routing, Destination Options, Mobility, HIP,
@@ -76,6 +126,7 @@ fn parse_v6(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
             // units after the first 8.
             0 | 43 | 60 | 135 | 139 | 140 | 253 | 254 => {
                 let units = *rest.get(1).ok_or(TRUNCATED_EXTENSION)?;
+                source_routed |= next == 43 && rest.get(3) != Some(&0);
                 (usize::from(units) + 1) * 8
             }
             // Fragment. Only the first fragment (offset 0) holds the
@@ -85,6 +136,7 @@ fn parse_v6(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
                 let offset = rest.get(2..4).ok_or(TRUNCATED_EXTENSION)?;
                 if u16::from_be_bytes([offset[0], offset[1]]) >> 3 != 0 {
                     next = *rest.first().ok_or(TRUNCATED_EXTENSION)?;
+                    later_fragment = true;
                     break;
                 }
                 8
@@ -100,11 +152,16 @@ fn parse_v6(packet: &[u8]) -> Result<PacketInfo, InvalidPacket> {
         rest = rest.get(len..).ok_or(TRUNCATED_EXTENSION)?;
         next = following;
     }
-    Ok(PacketInfo {
+    let info = PacketInfo {
         source: IpAddr::V6(Ipv6Addr::from(source)),
         destination: IpAddr::V6(Ipv6Addr::from(destination)),
         protocol: next,
         hop_limit: header[7],
+    };
+    Ok(Parsed {
+        info,
+        payload: (!later_fragment).then_some(rest),
+        source_routed,
     })
 }
 
