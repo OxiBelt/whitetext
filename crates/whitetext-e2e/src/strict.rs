@@ -239,7 +239,8 @@ async fn learned(protocol: &str, cleartext: &str, tls: &str) -> Result<(), Failu
     send(&client, protocol, request, ok, true).await.map(|_| ())
 }
 
-fn print(results: Vec<(&str, Result<(), Failure>)>) -> Result<(), Failure> {
+/// Prints a line per check and names those that failed.
+pub(crate) fn print(results: Vec<(&str, Result<(), Failure>)>) -> Result<(), Failure> {
     let mut failed = Vec::new();
     for (name, result) in results {
         match result {
