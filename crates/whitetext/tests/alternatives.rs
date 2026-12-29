@@ -104,7 +104,6 @@ async fn get(client: &Client, port: u16) -> String {
 
 /// Sends requests until one is answered by `name`, or without content if
 /// that is empty.
-#[cfg(feature = "h2")]
 async fn until(client: &Client, port: u16, name: &str) -> String {
     let requests = async {
         loop {
@@ -548,21 +547,82 @@ async fn an_alternative_that_goes_away_hands_requests_back() {
     }
 }
 
+/// An error of the connection while request content waits for flow control
+/// is one of the alternative, not of the content.
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn an_alternative_that_breaks_an_upload_is_given_up() {
+    use tokio::io::AsyncReadExt;
+    use whitetext::h2::{Config, Connection, Event};
+
+    let config = Pki::new().server_config();
+    let (other, accepted) = listen_tls(config, &["h2"], |mut io| async move {
+        let mut small_window = Config::default();
+        small_window.initial_window_size = 100;
+        let mut conn = Connection::server(small_window);
+        let mut buf = [0; 4096];
+        loop {
+            let mut upload = false;
+            while let Some(event) = conn.poll_event() {
+                let Event::Request {
+                    stream_id, head, ..
+                } = event
+                else {
+                    continue;
+                };
+                if head.method == Method::PUT {
+                    upload = true;
+                } else {
+                    let no_content = ResponseHead::new(StatusCode::NO_CONTENT);
+                    conn.send_response(stream_id, &no_content, true).unwrap();
+                }
+            }
+            let output = conn.pending_transmit().to_vec();
+            io.write_all(&output).await.unwrap();
+            conn.consume_transmit(output.len());
+            if upload {
+                // DATA on stream 0.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                io.write_all(&[0; 9]).await.unwrap();
+            }
+            io.flush().await.unwrap();
+            match io.read(&mut buf).await {
+                Ok(n) if n > 0 && !upload => conn.recv(&buf[..n]).unwrap(),
+                _ => return,
+            }
+        }
+    })
+    .await;
+    let advertised = tls().alt_svc(advertise("h2", None, other));
+    let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
+    let client = builder().build();
+    until(&client, origin, "").await;
+    for _ in 0..3 {
+        let mut upload = request(Method::PUT, origin);
+        upload.body = Body::from(vec![1; 30_000]);
+        let response = client.request(upload).await.unwrap();
+        assert!(text(response).await.starts_with("origin"));
+    }
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn a_request_body_that_fails_is_not_held_against_the_alternative() {
-    let (other, _) = serve("other", StatusCode::OK, tls()).await;
-    let advertised = tls().alt_svc(advertise("http/1.1", None, other));
-    let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
-    let client = http1().build();
-    get(&client, origin).await;
-    assert!(get(&client, origin).await.starts_with("other"));
-    let (sender, body) = Body::channel(1);
-    let mut failing = request(Method::POST, origin);
-    failing.body = body;
-    let (response, ()) = tokio::join!(
-        client.request(failing),
-        sender.abort(std::io::Error::other("gone").into())
-    );
-    assert!(response.is_err());
-    assert!(get(&client, origin).await.starts_with("other"));
+    #[cfg(feature = "h2")]
+    let clients = [("http/1.1", http1().build()), ("h2", builder().build())];
+    #[cfg(not(feature = "h2"))]
+    let clients = [("http/1.1", http1().build())];
+    for (protocol, client) in clients {
+        let (other, _) = serve("other", StatusCode::OK, tls()).await;
+        let advertised = tls().alt_svc(advertise(protocol, None, other));
+        let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
+        until(&client, origin, "other").await;
+        let (sender, body) = Body::channel(1);
+        let mut failing = request(Method::POST, origin);
+        failing.body = body;
+        let gone = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        let (response, ()) = tokio::join!(client.request(failing), sender.abort(gone.into()));
+        assert!(response.is_err());
+        assert!(get(&client, origin).await.starts_with("other"));
+    }
 }
