@@ -63,9 +63,10 @@ impl Builder {
     /// A server that refuses the early data gets the request again after
     /// the handshake, and so does one that answers 425 (Too Early), once:
     /// the second answer goes to the caller. If a connection that opens
-    /// with early data fails before its handshake is done, the client tries
-    /// another one without. In each case the server may see the request
-    /// twice.
+    /// with early data fails before its handshake is done, or turns out not
+    /// to be needed because another HTTP/2 connection to the host opened
+    /// meanwhile, the request goes out on another one, not in early data.
+    /// In each case the server may see the request twice.
     ///
     /// A gateway must not use early data for a request unless that arrived
     /// in early data or with an `Early-Data` field (§4): it should forward

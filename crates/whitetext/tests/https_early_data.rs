@@ -179,7 +179,8 @@ async fn serve(
 }
 
 /// Like [`serve`], over HTTP/2, without content in requests. A request for
-/// `/slow` gets no answer; that the client resets it is noted.
+/// `/slow` gets no answer; that the client resets it is noted. One for
+/// `/refused` is refused in early data.
 #[cfg(feature = "h2")]
 async fn serve_h2(
     mut stream: TlsStream<TcpStream>,
@@ -187,6 +188,7 @@ async fn serve_h2(
     number: usize,
     requests: &Mutex<Vec<Seen>>,
 ) {
+    use whitetext::h2::frame::ErrorCode;
     use whitetext::h2::{Config, Connection, Event};
     use whitetext::{ResponseHead, StatusCode};
 
@@ -218,6 +220,14 @@ async fn serve_h2(
             requests.lock().unwrap().push((number, is_early, line));
             if path == "/slow" {
                 continue;
+            }
+            if path == "/refused" && is_early {
+                conn.reset_stream(id, ErrorCode::REFUSED_STREAM).unwrap();
+                continue;
+            }
+            if path == "/hints" {
+                let hints = ResponseHead::new(StatusCode::EARLY_HINTS);
+                conn.send_response(id, &hints, false).unwrap();
             }
             let status = match mode {
                 Mode::TooEarly if is_early => StatusCode::TOO_EARLY,
@@ -483,19 +493,24 @@ async fn the_connect_timeout_covers_the_handshake() {
     // The same address, now without an answer.
     let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = silent.local_addr().unwrap().port();
-    let proxied = tokio::spawn(async move { silent.accept().await });
-    let client = builder(&tls)
-        .connect_timeout(Some(Duration::from_millis(200)))
-        .build();
     // Sessions are kept by server name, not by port.
     let uri = Uri::from_bytes(format!("https://127.0.0.1:{port}/").as_bytes()).unwrap();
-    let head = RequestHead::from_uri(Method::GET, uri);
-    let error = client
-        .request(Request::new(head, Body::empty()))
-        .await
-        .unwrap_err();
-    assert!(matches!(error.kind(), whitetext::ErrorKind::Timeout));
-    drop(proxied);
+    // The last one negotiates the protocol, if it can.
+    let builders = [
+        builder(&tls),
+        Client::builder().tls(tls.clone()).early_data(true),
+    ];
+    for builder in builders {
+        let client = builder
+            .connect_timeout(Some(Duration::from_millis(200)))
+            .build();
+        let head = RequestHead::from_uri(Method::GET, uri.clone());
+        let error = client
+            .request(Request::new(head, Body::empty()))
+            .await
+            .unwrap_err();
+        assert!(matches!(error.kind(), whitetext::ErrorKind::Timeout));
+    }
 }
 
 #[cfg(feature = "h2")]
@@ -642,4 +657,53 @@ async fn abandoned_early_requests_are_reset() {
     // In whatever order.
     assert!(seen.contains(&(2, false, "reset".to_owned())), "{seen:?}");
     assert!(seen.contains(&(2, false, "GET /b".to_owned())), "{seen:?}");
+}
+
+/// The one that opens a connection goes away while another waits for it.
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn requests_outlive_the_one_that_opened_their_connection() {
+    // Only HTTP/2 lets others use a connection with an open request.
+    for (alpn, connection) in [([H2], 2), ([HTTP1], 3)] {
+        let server = Server::with_alpn(Mode::Slow, Vec::leak(alpn.to_vec())).await;
+        let tls = with_negotiated_session(&server).await;
+        let client = negotiating(&tls);
+        let (first, second) = (client.clone(), client);
+        let first_request = server.get("/slow");
+        let first = tokio::spawn(async move { first.request(first_request).await });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let request = server.request(Method::POST, "/b", Body::empty());
+        let second = tokio::spawn(async move { send(&second, request).await });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+        assert_eq!(second.await.unwrap().status().as_u16(), 200);
+        let seen = server.seen();
+        let b = (connection, false, "POST /b".to_owned());
+        assert!(seen.contains(&b), "{seen:?}");
+    }
+}
+
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn refused_early_requests_are_sent_again() {
+    let server = Server::with_alpn(Mode::Accept, &[H2]).await;
+    let tls = with_negotiated_session(&server).await;
+    send(&negotiating(&tls), server.get("/refused")).await;
+    server.assert_seen(&[
+        (1, false, "GET /first"),
+        (2, true, "GET /refused"),
+        (2, false, "GET /refused"),
+    ]);
+}
+
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn negotiated_early_requests_get_interim_responses() {
+    for alpn in [&[H2], &[HTTP1]] {
+        let server = Server::with_alpn(Mode::Accept, alpn).await;
+        let tls = with_negotiated_session(&server).await;
+        hints(&negotiating(&tls), &server).await;
+        server.assert_seen(&[(1, false, "GET /first"), (2, true, "GET /hints")]);
+    }
 }
