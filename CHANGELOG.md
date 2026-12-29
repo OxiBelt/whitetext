@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: the well-known URIs of HOBA (RFC 7486 §6): the client's
+  `hoba_register`, `hoba_challenge` and `hoba_logout`, and
+  `server::HobaEndpoints` with `server::HobaRegistration`.
 - `whitetext`: HOBA authentication (RFC 7486, feature `hoba`):
   `client::HobaAuthenticator` signs challenges, and `server::RequireHoba`
   with `server::HobaChallenges` requires signatures of known keys, one for
