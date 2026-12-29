@@ -9,6 +9,7 @@
 //! (RFC 9113 §9.1), and with HTTP/1.1 one of them takes it and the others
 //! open their own.
 
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Waker};
@@ -183,7 +184,7 @@ impl TlsIo {
 
     /// The address of the server.
     #[cfg(feature = "h2")]
-    fn remote(&self) -> std::io::Result<std::net::SocketAddr> {
+    fn remote(&self) -> std::io::Result<SocketAddr> {
         self.stream.get_ref().0.peer_addr()
     }
 
@@ -257,13 +258,14 @@ pub(super) fn server_name(key: &Key) -> Result<ServerName<'static>, Error> {
 
 impl Inner {
     /// Opens a TLS connection to `key` that offers every protocol of the
-    /// client, within the connect timeout.
+    /// client, within the connect timeout. It goes to one of `addresses`,
+    /// if the host was looked up before.
     #[cfg(feature = "h2")]
-    async fn connect_tls(&self, key: &Key) -> Result<Box<TlsIo>, Error> {
+    async fn connect_tls(&self, key: &Key, addresses: &[SocketAddr]) -> Result<Box<TlsIo>, Error> {
         let connect = async {
             // Before anything goes to the network.
             server_name(key)?;
-            let tcp = TcpStream::connect(key.address()).await?;
+            let tcp = connect_tcp(key, addresses).await?;
             self.handshake(key, tcp, false).await
         };
         self.within_connect_timeout(key, connect).await
@@ -339,6 +341,15 @@ impl Inner {
             .as_ref()
             .is_some_and(|tls| tls.connector.config().enable_sni)
     }
+}
+
+/// Connects to the server at `key`, whose host has `addresses` if it was
+/// looked up before.
+async fn connect_tcp(key: &Key, addresses: &[SocketAddr]) -> std::io::Result<TcpStream> {
+    if addresses.is_empty() {
+        return TcpStream::connect(key.address()).await;
+    }
+    TcpStream::connect(addresses).await
 }
 
 /// Starts TLS with `connector` for `key` over `tcp`, and completes the

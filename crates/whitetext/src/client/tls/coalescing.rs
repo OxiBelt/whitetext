@@ -341,11 +341,13 @@ impl Inner {
 impl Client {
     /// The connection of another origin that requests for `key` can go out
     /// on, if there is one; it is `key`'s connection from then on. Fails
-    /// when the host is not looked up by `deadline`.
+    /// when the host is not looked up by `deadline`; what was found is left
+    /// in `found` for a new connection.
     pub(super) async fn coalesce(
         &self,
         key: &Key,
         deadline: Option<Instant>,
+        found: &mut Vec<SocketAddr>,
     ) -> Result<Option<Live>, Error> {
         let coalescing = self.inner.config.coalescing;
         if coalescing == Coalescing::Off {
@@ -355,7 +357,7 @@ impl Client {
         if candidates.is_empty() {
             return Ok(None);
         }
-        let found = match candidates.iter().position(|(_, a)| *a == Admitted::Yes) {
+        let live = match candidates.iter().position(|(_, a)| *a == Admitted::Yes) {
             Some(i) => candidates.swap_remove(i).0,
             None => {
                 let addresses = tokio::net::lookup_host(key.address());
@@ -369,10 +371,10 @@ impl Client {
                 let Ok(addresses) = addresses else {
                     return Ok(None);
                 };
-                let addresses: Vec<IpAddr> = addresses.map(|a| a.ip()).collect();
+                *found = addresses.collect();
                 let at = |(live, _): &(Live, Admitted)| {
                     let reach = live.reach.as_ref();
-                    reach.is_some_and(|reach| addresses.contains(&reach.remote.ip()))
+                    reach.is_some_and(|r| found.iter().any(|a| a.ip() == r.remote.ip()))
                 };
                 match candidates.into_iter().find(at) {
                     Some((live, _)) => live,
@@ -380,7 +382,7 @@ impl Client {
                 }
             }
         };
-        Ok(self.join(key, found))
+        Ok(self.join(key, live))
     }
 
     /// The connections that may be used for `key`.

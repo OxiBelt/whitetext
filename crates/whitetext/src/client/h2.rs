@@ -216,8 +216,8 @@ impl Connections {
 
     /// Makes `io`, on which HTTP/2 was negotiated, the connection to `key`,
     /// unless there is one of its own that takes requests: `io` is closed
-    /// then. If it already carries a request, `first`, the outcome of that
-    /// is returned.
+    /// then. If it already carries a request, `first`, the connection and
+    /// the outcome of that are returned.
     #[cfg(feature = "tls")]
     pub(super) fn adopt(
         &self,
@@ -226,7 +226,7 @@ impl Connections {
         connector: Connector,
         reach: Option<Arc<Reach>>,
         first: Option<First>,
-    ) -> Option<oneshot::Receiver<Outcome>> {
+    ) -> Option<(Live, oneshot::Receiver<Outcome>)> {
         let mut map = self.lock();
         let own = |live: &Live| live.takes(key) && !live.is_shared_by(key);
         if map.get(key).is_some_and(own) {
@@ -237,7 +237,8 @@ impl Connections {
         let others = reach
             .clone()
             .map(|reach| (Arc::downgrade(&self.live), reach));
-        map.insert(key.clone(), Live { tx, reach });
+        let live = Live { tx, reach };
+        map.insert(key.clone(), live.clone());
         let (conn, streams, outcome) = match first {
             Some(first) => {
                 let (reply, outcome) = oneshot::channel();
@@ -264,7 +265,7 @@ impl Connections {
         };
         let open = (conn, streams);
         tokio::spawn(drive(key.clone(), connector, io, rx, open, others));
-        outcome
+        outcome.map(|outcome| (live, outcome))
     }
 
     pub(super) fn lock(&self) -> MutexGuard<'_, Map> {

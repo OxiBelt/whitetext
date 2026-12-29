@@ -202,7 +202,7 @@ impl Client {
             return kept
                 && !self.is_connected(alternative, http2)
                 && self.is_connected(key, http2)
-                && self.attempt(alternative, None).is_ok();
+                && self.attempt(alternative, &[], None).is_ok();
         }
         // Without HTTP/2, connecting is up to the requests themselves.
         let _ = (key, alternative, http2);

@@ -2,6 +2,7 @@
 //! open them that requests share.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use tokio::sync::watch;
@@ -167,12 +168,12 @@ impl Client {
             let (pooled, reused) = match ready {
                 Ready::Http1(pooled, reused) => (pooled, reused),
                 Ready::Sent(sent) => {
+                    let live = sent.http2().cloned();
                     let result = self.response(key, &head, sent, on_informational).await;
                     match &result {
                         Ok(response) if is_too_early(&head, response) => {}
                         Ok(response) => {
-                            // On the connection that was opened for it.
-                            if let Some(live) = self.inner.h2.live(key) {
+                            if let Some(live) = live {
                                 self.is_misdirected(key, &live, response);
                             }
                             return result;
@@ -264,10 +265,12 @@ impl Client {
             // One limit for looking the host up here and connecting.
             let timeout = self.inner.connect_timeout(key);
             let deadline = timeout.map(|timeout| Instant::now() + timeout);
-            if shared && let Some(connection) = self.coalesce(key, deadline).await? {
+            let mut addresses = Vec::new();
+            if shared && let Some(connection) = self.coalesce(key, deadline, &mut addresses).await?
+            {
                 return Ok(Ready::Http2(connection));
             }
-            match self.negotiate(key, deadline, first).await? {
+            match self.negotiate(key, &addresses, deadline, first).await? {
                 // The new connection is left to other requests.
                 Opened::Http1(pooled) if http2 => {
                     self.pool_slot(key).put(*pooled);
@@ -300,16 +303,18 @@ impl Client {
     }
 
     /// Waits for the attempt to connect to `key`, starting one when there
-    /// is none, until `deadline`. A new one sends `first`, a request without
+    /// is none, until `deadline`. A new one goes to one of `addresses`, if
+    /// the host was looked up before, and sends `first`, a request without
     /// content, in early data if possible.
     async fn negotiate(
         &self,
         key: &Key,
+        addresses: &[SocketAddr],
         deadline: Option<Instant>,
         first: Option<First<'_>>,
     ) -> Result<Opened, Error> {
         for _ in 0..TRIES {
-            let Some((attempt, started)) = self.attempt(key, first)? else {
+            let Some((attempt, started)) = self.attempt(key, addresses, first)? else {
                 return Ok(Opened::Http2);
             };
             let mut done = attempt.done.clone();
@@ -337,7 +342,7 @@ impl Client {
                     let spare = attempt.spare().take();
                     return match spare {
                         Some(pooled) => Ok(Opened::Http1(Box::new(pooled))),
-                        None => self.inner.open(key).await,
+                        None => self.inner.open(key, addresses).await,
                     };
                 }
                 Some(Ended::Failed(error)) => return Err(h2::copy_error(&error)),
@@ -352,10 +357,12 @@ impl Client {
     /// when the host has an HTTP/2 connection of its own by now. It runs in
     /// a task of its own, so that it goes on for the others when the request
     /// that started it is dropped. Also tells whether the attempt is a new
-    /// one, which then sends `first` in early data if possible.
+    /// one, which then goes to one of `addresses`, if there are any, and
+    /// sends `first` in early data if possible.
     pub(super) fn attempt(
         &self,
         key: &Key,
+        addresses: &[SocketAddr],
         first: Option<First<'_>>,
     ) -> Result<Option<(Arc<Attempt>, bool)>, Error> {
         let Some(tls) = &self.inner.tls else {
@@ -390,9 +397,10 @@ impl Client {
         let timeout = self.inner.connect_timeout(key);
         let kept = timeout.map(|_| Arc::clone(&attempt));
         let first = first.map(|(head, on_informational)| (head.clone(), on_informational.cloned()));
+        let addresses = addresses.to_vec();
         tokio::spawn(async move {
             let opened = tokio::select! {
-                opened = task.open(first) => opened,
+                opened = task.open(&addresses, first) => opened,
                 () = tx.closed() => return,
             };
             let ended = match opened {
@@ -406,7 +414,7 @@ impl Client {
                 Ok(Opened::Sent(sent)) => {
                     let ended = match sent {
                         Sent::Http1(_) => Ended::Http1,
-                        Sent::Http2(_) => Ended::Http2,
+                        Sent::Http2(..) => Ended::Http2,
                     };
                     if let Some(attempt) = task.attempt.upgrade() {
                         *attempt.sent() = Some(sent);
@@ -444,15 +452,16 @@ impl Active {
     /// Opens the connection, with `first` in early data if possible.
     async fn open(
         &self,
+        addresses: &[SocketAddr],
         first: Option<(RequestHead, Option<OnInformational>)>,
     ) -> Result<Opened, Error> {
         match first {
             Some((head, on_informational)) => {
                 self.inner
-                    .open_early(&self.key, &head, on_informational)
+                    .open_early(&self.key, addresses, &head, on_informational)
                     .await
             }
-            None => self.inner.open(&self.key).await,
+            None => self.inner.open(&self.key, addresses).await,
         }
     }
 }
@@ -471,8 +480,8 @@ impl Inner {
 
     /// Opens a connection to `key`. One for HTTP/2 becomes the host's
     /// unless it has one by now.
-    async fn open(&self, key: &Key) -> Result<Opened, Error> {
-        let io = self.connect_tls(key).await?;
+    async fn open(&self, key: &Key, addresses: &[SocketAddr]) -> Result<Opened, Error> {
+        let io = self.connect_tls(key, addresses).await?;
         self.opened(key, io, None, None).await
     }
 
@@ -481,10 +490,11 @@ impl Inner {
     async fn open_early(
         &self,
         key: &Key,
+        addresses: &[SocketAddr],
         head: &RequestHead,
         on_informational: Option<OnInformational>,
     ) -> Result<Opened, Error> {
-        let (io, in_flight) = self.connect_tls_early(key, false, head).await?;
+        let (io, in_flight) = self.connect_tls_early(key, addresses, false, head).await?;
         self.opened(key, io, in_flight, on_informational).await
     }
 
@@ -525,7 +535,9 @@ impl Inner {
                 let sent = self.h2.adopt(key, io, connector, reach, first);
                 // Without an outcome, a request that went out is sent again
                 // on the connection that the host has.
-                Ok(sent.map_or(Opened::Http2, |sent| Opened::Sent(Sent::Http2(sent))))
+                Ok(sent.map_or(Opened::Http2, |(live, sent)| {
+                    Opened::Sent(Sent::Http2(live, sent))
+                }))
             }
             (ApplicationProtocol::Http2, None) => Err(TlsError::UnsupportedProtocol.into()),
         }
