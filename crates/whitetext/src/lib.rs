@@ -116,7 +116,8 @@
 //! reports on the WebDAV client; `patch` adds
 //! `whitetext::patch` (RFC 5789); `early-data` adds
 //! `whitetext::early_data` (RFC 8470) and a
-//! server wrapper that answers 425 (Too Early); `delta` adds
+//! server wrapper that answers 425 (Too Early), and with `tls` lets the
+//! client send requests in TLS early data; `delta` adds
 //! `whitetext::delta`, the negotiation of delta encoding (RFC 3229); `tcn` adds
 //! `whitetext::tcn`, transparent content negotiation (RFC 2295);
 //! `forwarded` adds `whitetext::forwarded`, the `Forwarded` field of

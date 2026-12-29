@@ -440,6 +440,7 @@ fn core_semantics() -> Vec<Vec<u8>> {
         br#"multipart/form-data;boundary="a b""#,
         br#"W/"xyzzy""#,
         br#""a", W/"b,c" ,, "d""#,
+        b"close,\tEarly-Data , x",
     ]
     .iter()
     .map(|s| s.to_vec())

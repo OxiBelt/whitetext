@@ -36,6 +36,21 @@ pub(super) async fn run(
         .map_err(|_| Error::new(ErrorKind::ConnectionClosed))?
 }
 
+/// Like [`run`], for a request with `method` that is already sent, whole, on
+/// `pooled`: only its response is missing.
+#[cfg(feature = "tls")]
+pub(super) async fn resume(
+    pooled: Pooled,
+    method: Method,
+    slot: Slot,
+    on_informational: Option<OnInformational>,
+) -> Result<Response<Body>, Error> {
+    let (tx, rx) = oneshot::channel();
+    tokio::spawn(follow(pooled, method, None, slot, tx, on_informational));
+    rx.await
+        .map_err(|_| Error::new(ErrorKind::ConnectionClosed))?
+}
+
 /// Whether `error` means that a pooled connection was closed by the server
 /// before it answered, so that the request can be sent again.
 pub(super) fn is_stale(error: &Error) -> bool {
@@ -169,6 +184,27 @@ async fn drive(
     } else {
         Some(body)
     };
+    follow(
+        pooled,
+        method,
+        request_body,
+        slot,
+        head_tx,
+        on_informational,
+    )
+    .await;
+}
+
+/// Drives an exchange whose request head went to the connection: sends
+/// `request_body`, if there is one, and takes the response.
+async fn follow(
+    pooled: Pooled,
+    method: Method,
+    request_body: Option<Body>,
+    slot: Slot,
+    head_tx: HeadSender,
+    on_informational: Option<OnInformational>,
+) {
     let mut exchange = Exchange {
         pooled,
         method,

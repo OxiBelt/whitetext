@@ -205,7 +205,7 @@ impl Client {
             return kept
                 && !self.is_connected(alternative, http2)
                 && self.is_connected(key, http2)
-                && self.attempt(alternative).is_ok();
+                && self.attempt(alternative, None).is_ok();
         }
         // Without HTTP/2, connecting is up to the requests themselves.
         let _ = (key, alternative, http2);
@@ -223,7 +223,7 @@ impl Client {
     async fn ready(&self, key: &Key, http2: bool) -> Result<Ready, Error> {
         #[cfg(feature = "h2")]
         if self.inner.config.https_http2.is_some() {
-            return self.ready_negotiated(key, http2, true, true).await;
+            return self.ready_negotiated(key, http2, true, true, None).await;
         }
         let _ = http2;
         match self.inner.pool.take(key) {
