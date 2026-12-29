@@ -139,12 +139,16 @@ impl MessageVerifier {
         self
     }
 
-    /// Whether responses must be signed for the very request that they
-    /// answer (default no), so that none of an earlier one passes. The
-    /// `Accept-Signature` for them then asks for a random nonce, and
-    /// [`verify_response`](Self::verify_response) refuses a signature
-    /// without the one that the request asks for (RFC 9421 §7.2.2). Servers
-    /// need not heed the field, so make sure that yours do.
+    /// Whether responses must be signed with a nonce of their request
+    /// (default no), so that no recorded one passes. The `Accept-Signature`
+    /// for them then asks for a random nonce, and
+    /// [`verify_response`](Self::verify_response) accepts only the signature
+    /// with the label asked for, and with that nonce (RFC 9421 §7.2.2).
+    /// Servers need not heed the field, so make sure that yours do.
+    ///
+    /// This does not tie the response to the content of the request, or to
+    /// who sent it: where that matters, also [require](Self::required)
+    /// `"content-digest";req` or `"signature";req`.
     pub fn ask_nonce(mut self, ask: bool) -> Self {
         self.ask_nonce = ask;
         self
@@ -187,12 +191,15 @@ impl MessageVerifier {
         request: &RequestHead,
         response: Response<Body>,
     ) -> Result<(Response<Body>, Verified), MessageSignatureError> {
-        let (response, verified) = self.check_response(request, response)?;
-        if self.ask_nonce {
-            let nonce = verified.params().nonce();
-            if nonce.is_none() || nonce != self.asked_nonce(request).as_deref() {
-                return Err(MessageSignatureError::OtherNonce);
-            }
+        if !self.ask_nonce {
+            return self.check_response(request, response);
+        }
+        // Other signatures that the response may have are of no interest.
+        let asked = self.clone().label(self.asked_label());
+        let (response, verified) = asked.check_response(request, response)?;
+        let nonce = verified.params().nonce();
+        if nonce.is_none() || nonce != self.asked_nonce(request).as_deref() {
+            return Err(MessageSignatureError::OtherNonce);
         }
         Ok((response, verified))
     }

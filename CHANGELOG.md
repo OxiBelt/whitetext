@@ -15,17 +15,17 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `Encryption`, `Decryption` and `EncryptionKey`. Content that should be
   encrypted and is not is refused. Failures are `ErrorKind::Encryption`.
 - `whitetext`: `message_signatures` (feature `signatures`, which now turns
-  `digest-fields` on) signs requests and responses with
-  `MessageSigner` and checks them with `MessageVerifier` (RFC 9421). The
-  content is covered through `Content-Digest`, a response is bound to its
-  request, and `Accept-Signature` is written and answered. Failures are
+  `digest-fields` on) signs requests and responses with `MessageSigner` and
+  checks them with `MessageVerifier` (RFC 9421). The content is covered through
+  `Content-Digest`, a response is bound to the method and URI of its request,
+  and `Accept-Signature` is written and answered, with the components asked for
+  and also those that the signer covers by itself. Failures are
   `ErrorKind::Signature`. A redirect to another origin takes `Signature` and
-  `Signature-Input` off a request. With `h1`,
-  `client::Builder::sign_requests` signs the client's requests to an origin,
-  and `verify_responses` requires signatures of its responses.
-  `server::RequireSignature` requires signatures of requests, each accepted
-  once with `unique_nonces`, and `server::SignResponses` signs the responses
-  of a service.
+  `Signature-Input` off a request. With `h1`, `client::Builder::sign_requests`
+  signs the client's requests to an origin, and `verify_responses` requires
+  signatures of its responses. `server::RequireSignature` requires signatures
+  of requests, each accepted once with `unique_nonces`, and
+  `server::SignResponses` signs the responses of a service.
 - `whitetext`: `integrity::Integrity` is now part of the `digest-fields`
   feature, so that `Content-Digest` and `Repr-Digest` (RFC 9530) can be added
   and checked without `unencoded-digest`. `digest_fields::IntegrityField` of
