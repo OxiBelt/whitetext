@@ -47,7 +47,19 @@ pub(super) struct Command {
     on_informational: Option<OnInformational>,
 }
 
+/// A request without content that a new connection was opened with.
+#[cfg(feature = "tls")]
+pub(super) struct First {
+    /// The connection, whose output so far was sent.
+    pub(super) conn: Connection,
+    pub(super) id: StreamId,
+    /// Whether the response has no content whatever it says.
+    pub(super) no_content: bool,
+    pub(super) on_informational: Option<OnInformational>,
+}
+
 /// What became of a request.
+#[cfg_attr(feature = "tls", derive(Debug))]
 pub(super) enum Outcome {
     Done(Result<Response<Body>, Error>),
     /// The connection closed before the request went out: it can go to
@@ -162,17 +174,47 @@ impl Connections {
     }
 
     /// Makes `io`, on which HTTP/2 was negotiated, the connection to `key`,
-    /// unless there is one that takes requests: `io` is closed then.
+    /// unless there is one that takes requests: `io` is closed then. If it
+    /// already carries a request, `first`, the outcome of that is returned.
     #[cfg(feature = "tls")]
-    pub(super) fn adopt(&self, key: &Key, io: Stream, connector: Connector) {
+    pub(super) fn adopt(
+        &self,
+        key: &Key,
+        io: Stream,
+        connector: Connector,
+        first: Option<First>,
+    ) -> Option<oneshot::Receiver<Outcome>> {
         let mut live = self.lock();
         if live.get(key).is_some_and(|tx| !tx.is_closed()) {
-            return;
+            return None;
         }
         live.retain(|_, tx| !tx.is_closed());
         let (tx, rx) = mpsc::channel(COMMANDS);
         live.insert(key.clone(), tx);
-        tokio::spawn(drive(key.clone(), connector, io, rx));
+        let (conn, streams, outcome) = match first {
+            Some(first) => {
+                let (reply, outcome) = oneshot::channel();
+                let exchange = Exchange {
+                    reply: Some(reply),
+                    response: None,
+                    body: None,
+                    pump: None,
+                    no_content: first.no_content,
+                    connect: false,
+                    failed: None,
+                    on_informational: first.on_informational,
+                };
+                let streams = BTreeMap::from([(first.id, exchange)]);
+                (first.conn, streams, Some(outcome))
+            }
+            None => (
+                Connection::client(connector.config.clone()),
+                BTreeMap::new(),
+                None,
+            ),
+        };
+        tokio::spawn(drive(key.clone(), connector, io, rx, conn, streams));
+        outcome
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, mpsc::Sender<Command>>> {
@@ -227,21 +269,30 @@ async fn start(key: Key, connector: Connector, mut commands: mpsc::Receiver<Comm
         }
     };
     let _ = io.set_nodelay(true);
-    drive(key, connector, Stream::Tcp(io), commands).await;
+    let conn = Connection::client(connector.config.clone());
+    let io = Stream::Tcp(io);
+    drive(key, connector, io, commands, conn, BTreeMap::new()).await;
 }
 
-/// Drives a connection.
-async fn drive(key: Key, connector: Connector, io: Stream, commands: mpsc::Receiver<Command>) {
+/// Drives a connection, on which `streams` are open.
+async fn drive(
+    key: Key,
+    connector: Connector,
+    io: Stream,
+    commands: mpsc::Receiver<Command>,
+    conn: Connection,
+    streams: BTreeMap<StreamId, Exchange>,
+) {
     #[cfg(not(feature = "alt-svc"))]
     let _ = key;
     let mut driver = Driver {
         #[cfg(feature = "alt-svc")]
         alt_svc: (connector.alt_svc, super::alt_svc::origin_of(&key)),
         transport: Transport::new(io),
-        conn: Connection::client(connector.config),
+        conn,
         commands,
         waiting: VecDeque::new(),
-        streams: BTreeMap::new(),
+        streams,
         idle_timeout: connector.idle_timeout,
         idle: None,
         closing: false,
