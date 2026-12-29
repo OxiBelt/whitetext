@@ -453,4 +453,12 @@ async fn a_nonce_ties_a_response_to_one_request() {
         let result = verifier.verify_response(asked, response);
         assert_eq!(result.err(), Some(MessageSignatureError::OtherNonce));
     }
+    // Next to a signature that comes first and has no nonce.
+    let app = signer().label(Key::new("app").unwrap());
+    let signed = app
+        .sign_response(&silent, response(StatusCode::OK, "three"))
+        .unwrap();
+    let signed = signer().sign_response(&first, signed).unwrap();
+    assert!(covered(signed.headers()).starts_with("app="));
+    verifier.verify_response(&first, signed).unwrap();
 }
