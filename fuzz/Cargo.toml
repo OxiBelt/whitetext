@@ -43,6 +43,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "credential-protection",
   "delta",
   "deprecation",
+  "early-data",
   "form-data",
   "forwarded",
   "hsts",
