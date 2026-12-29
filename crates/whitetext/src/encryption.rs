@@ -273,6 +273,7 @@ impl Encryption {
             // They have no content, and what a service gives them all the
             // same must not go out as it is.
             remove_digests(&mut head.headers, true);
+            head.headers.remove(HeaderName::CONTENT_LENGTH);
             let mut empty = Body::empty();
             empty.inherit(&body);
             return Ok(Response::new(head, empty));
