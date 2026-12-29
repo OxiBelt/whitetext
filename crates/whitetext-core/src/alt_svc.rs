@@ -380,8 +380,9 @@ impl Cached {
 ///
 /// An alternative that does not work ([`failed`](Self::failed)) is not
 /// [`usable`](Self::usable) for a while, also when it is advertised again,
-/// unless a full cache dropped it: for [`FIRST_RETRY`](Self::FIRST_RETRY) seconds, and twice as long each
-/// time it fails again, up to [`LAST_RETRY`](Self::LAST_RETRY).
+/// unless a full cache dropped it: for
+/// [`FIRST_RETRY`](Self::FIRST_RETRY) seconds, and twice as long each time
+/// it fails again, up to [`LAST_RETRY`](Self::LAST_RETRY).
 #[derive(Clone, Debug)]
 pub struct Cache {
     origins: BTreeMap<String, Vec<Cached>>,
