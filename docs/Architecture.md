@@ -639,7 +639,8 @@ In the client:
   connection (RFC 8446 §D.3). The TLS session tells which protocol the
   request goes out in, HTTP/1.1 or HTTP/2 with the client's preface before
   it. Of the requests that share an attempt to connect, only the one that
-  started it goes out early.
+  started it goes out early. Alternative services (RFC 7838) get no early
+  data: they may be other servers than the one that the session is from.
 - The certificate must be valid for the host of the request
   (`ServerIdentity`), a name or an IP address. A host that no certificate can
   name fails before anything is sent.

@@ -1,7 +1,7 @@
 //! The client sends the requests of an origin to its alternative services
 //! (RFC 7838 §2.4), over TLS on loopback.
 
-#![cfg(all(feature = "h1", feature = "h2", feature = "tls", feature = "alt-svc"))]
+#![cfg(all(feature = "h1", feature = "tls", feature = "alt-svc"))]
 // Test helpers outside `#[test]` functions fail loudly too.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -17,9 +17,11 @@ use tokio::net::{TcpListener, TcpStream};
 use whitetext::alt_svc::{AltSvc, Alternative};
 use whitetext::client::{Builder, Client};
 use whitetext::server::{Builder as ServerBuilder, Server};
+#[cfg(feature = "h2")]
+use whitetext::tls::ApplicationProtocol;
+use whitetext::tls::TlsInfo;
 use whitetext::tls::browntls::ServerConfig;
 use whitetext::tls::browntls::tokio::{TlsAcceptor, server::TlsStream};
-use whitetext::tls::{ApplicationProtocol, TlsInfo};
 use whitetext::{Body, HeaderName, Method, Request, RequestHead, Response, ResponseHead};
 use whitetext::{StatusCode, Uri};
 
@@ -65,6 +67,14 @@ fn builder() -> Builder {
         .use_alternatives(true)
 }
 
+/// A client that uses HTTP/1.1 only.
+fn http1() -> Builder {
+    #[cfg(feature = "h2")]
+    return builder().https_http2(false);
+    #[cfg(not(feature = "h2"))]
+    builder()
+}
+
 fn advertise(protocol: &str, host: Option<&str>, port: u16) -> Option<AltSvc> {
     let alternative = Alternative::new(protocol, host, port).unwrap();
     // One that no client here speaks comes first.
@@ -92,12 +102,14 @@ async fn get(client: &Client, port: u16) -> String {
     text(response).await
 }
 
-/// Sends requests until one is answered by `name`.
+/// Sends requests until one is answered by `name`, or without content if
+/// that is empty.
+#[cfg(feature = "h2")]
 async fn until(client: &Client, port: u16, name: &str) -> String {
     let requests = async {
         loop {
             let answer = get(client, port).await;
-            if answer.starts_with(name) {
+            if answer.starts_with(name) && answer.is_empty() == name.is_empty() {
                 return answer;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -107,6 +119,7 @@ async fn until(client: &Client, port: u16, name: &str) -> String {
 }
 
 /// Waits for the first connection.
+#[cfg(feature = "h2")]
 async fn connected(accepted: &AtomicUsize) {
     let wait = async {
         while accepted.load(Ordering::SeqCst) == 0 {
@@ -160,6 +173,7 @@ where
     .await
 }
 
+#[cfg(feature = "h2")]
 #[tokio::test]
 async fn requests_move_to_the_alternative() {
     for protocol in ["h2", "http/1.1"] {
@@ -189,6 +203,7 @@ async fn requests_move_to_the_alternative() {
     }
 }
 
+#[cfg(feature = "h2")]
 #[tokio::test]
 async fn the_server_name_is_that_of_the_origin() {
     let (other, _) = serve("other", StatusCode::OK, tls()).await;
@@ -209,6 +224,7 @@ async fn the_server_name_is_that_of_the_origin() {
     assert_eq!(moved, format!("other localhost:{origin} {used}"));
 }
 
+#[cfg(feature = "h2")]
 #[tokio::test]
 async fn alternatives_are_not_used_unless_asked_for() {
     let (other, requests) = serve("other", StatusCode::OK, tls()).await;
@@ -221,7 +237,7 @@ async fn alternatives_are_not_used_unless_asked_for() {
         // Without a server name they must not be (§2.3).
         builder().tls(without_sni).build(),
         // HTTP/2 is not on offer.
-        builder().https_http2(false).build(),
+        http1().build(),
     ] {
         for _ in 0..3 {
             assert!(get(&client, origin).await.starts_with("origin"));
@@ -245,13 +261,14 @@ async fn without_http2_the_next_request_uses_the_alternative() {
     let (other, _) = serve("other", StatusCode::OK, tls()).await;
     let advertised = tls().alt_svc(advertise("http/1.1", None, other));
     let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
-    let client = builder().https_http2(false).build();
+    let client = http1().build();
     assert!(get(&client, origin).await.starts_with("origin"));
     for _ in 0..3 {
         assert!(get(&client, origin).await.starts_with("other"));
     }
 }
 
+#[cfg(feature = "h2")]
 #[tokio::test]
 async fn an_alternative_at_the_origin_itself_changes_nothing() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -277,6 +294,7 @@ async fn an_alternative_at_the_origin_itself_changes_nothing() {
 
 /// Alternatives that no request may go to: the client falls back to the
 /// origin and does not try them again soon.
+#[cfg(feature = "h2")]
 #[tokio::test]
 async fn alternatives_that_cannot_be_used() {
     let pki = Pki::new();
@@ -331,6 +349,7 @@ async fn alternatives_that_cannot_be_used() {
     }
 }
 
+#[cfg(feature = "h2")]
 #[tokio::test]
 async fn a_misdirected_request_goes_to_the_origin() {
     for protocol in ["h2", "http/1.1"] {
@@ -356,7 +375,7 @@ async fn a_misdirected_request_goes_to_the_origin() {
     let (other, _) = serve("other", StatusCode::MISDIRECTED_REQUEST, tls()).await;
     let advertised = tls().alt_svc(advertise("http/1.1", None, other));
     let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
-    let client = builder().https_http2(false).build();
+    let client = http1().build();
     get(&client, origin).await;
     let mut large = request(Method::POST, origin);
     large.body = Body::from(vec![0; 64 * 1024 + 1]);
@@ -381,7 +400,7 @@ async fn a_connection_that_breaks_is_not_used_again() {
     .await;
     let advertised = tls().alt_svc(advertise("http/1.1", None, other));
     let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
-    let client = || builder().https_http2(false).build();
+    let client = || http1().build();
 
     // An idempotent request goes to the origin instead.
     let first = client();
@@ -398,8 +417,27 @@ async fn a_connection_that_breaks_is_not_used_again() {
     let answered = second.request(request(Method::POST, origin)).await;
     assert!(text(answered.unwrap()).await.starts_with("origin"));
     assert_eq!(accepted.load(Ordering::SeqCst), 2);
+
+    // Nor is one that is streamed, which cannot be sent again.
+    let third = client();
+    get(&third, origin).await;
+    let streamed = || async {
+        let (mut sender, body) = Body::channel(1);
+        let mut streamed = request(Method::PUT, origin);
+        streamed.body = body;
+        let send = async move {
+            let _ = sender.send_data("content").await;
+            sender.finish();
+        };
+        tokio::join!(third.request(streamed), send).0
+    };
+    assert!(streamed().await.is_err());
+    let answered = streamed().await.unwrap();
+    assert!(text(answered).await.starts_with("origin"));
+    assert_eq!(accepted.load(Ordering::SeqCst), 3);
 }
 
+#[cfg(feature = "h2")]
 #[tokio::test]
 async fn an_alternative_that_hangs_up_is_given_up() {
     // Completes the handshake and closes the connection at once.
@@ -434,8 +472,7 @@ async fn an_alternative_that_does_not_answer_is_given_up() {
     .await;
     let advertised = tls().alt_svc(advertise("http/1.1", None, other));
     let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
-    let client = builder()
-        .https_http2(false)
+    let client = http1()
         .connect_timeout(Some(Duration::from_millis(500)))
         .build();
     for _ in 0..4 {
@@ -447,6 +484,7 @@ async fn an_alternative_that_does_not_answer_is_given_up() {
 /// A request that an alternative did not process goes to the origin when
 /// there is no way back to the alternative, whatever its method (RFC 9113
 /// §8.7).
+#[cfg(feature = "h2")]
 #[tokio::test]
 async fn an_alternative_that_goes_away_hands_requests_back() {
     use tokio::io::AsyncReadExt;
@@ -455,29 +493,40 @@ async fn an_alternative_that_goes_away_hands_requests_back() {
     for method in [Method::GET, Method::POST] {
         let mut config = Pki::new().server_config();
         config.alpn_protocols = vec![b"h2".to_vec()];
+        let mut one_stream = Config::default();
+        one_stream.max_concurrent_streams = 1;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let other = listener.local_addr().unwrap().port();
-        let (seen, was_seen) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
             let acceptor = TlsAcceptor::from(Arc::new(config));
             let mut io = acceptor.accept(tcp).await.unwrap();
             drop(listener);
-            let mut conn = Connection::server(Config::default());
+            let mut conn = Connection::server(one_stream);
             let mut buf = [0; 4096];
+            let mut answered = false;
             loop {
+                let request = std::iter::from_fn(|| conn.poll_event()).find_map(|e| match e {
+                    Event::Request { stream_id, .. } => Some(stream_id),
+                    _ => None,
+                });
+                if let Some(id) = request {
+                    if answered {
+                        break;
+                    }
+                    let no_content = ResponseHead::new(StatusCode::NO_CONTENT);
+                    conn.send_response(id, &no_content, true).unwrap();
+                    answered = true;
+                }
                 let output = conn.pending_transmit().to_vec();
                 io.write_all(&output).await.unwrap();
                 io.flush().await.unwrap();
                 conn.consume_transmit(output.len());
-                let mut events = std::iter::from_fn(|| conn.poll_event());
-                if events.any(|event| matches!(event, Event::Request { .. })) {
-                    break;
-                }
                 let n = io.read(&mut buf).await.unwrap();
                 conn.recv(&buf[..n]).unwrap();
             }
-            seen.send(()).unwrap();
+            // The other request waits for this one to end.
+            tokio::time::sleep(Duration::from_millis(100)).await;
             // GOAWAY with the last stream 0 and NO_ERROR.
             let goaway = [0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
             io.write_all(&goaway).await.unwrap();
@@ -487,17 +536,15 @@ async fn an_alternative_that_goes_away_hands_requests_back() {
         let advertised = tls().alt_svc(advertise("h2", None, other));
         let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
         let client = builder().build();
-        get(&client, origin).await;
-        let mut was_seen = was_seen;
-        let taken = async {
-            while was_seen.try_recv().is_err() {
-                let response = client.request(request(method.clone(), origin)).await;
-                let answer = text(response.unwrap()).await;
-                assert!(answer.starts_with("origin"), "{method:?}: {answer}");
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        };
-        tokio::time::timeout(LIMIT, taken).await.unwrap();
+        // Until the alternative answers, without content.
+        until(&client, origin, "").await;
+        let send = || client.request(request(method.clone(), origin));
+        let both = async { tokio::join!(send(), send()) };
+        let (first, second) = tokio::time::timeout(LIMIT, both).await.unwrap();
+        for response in [first, second] {
+            let answer = text(response.unwrap()).await;
+            assert!(answer.starts_with("origin"), "{method:?}: {answer}");
+        }
     }
 }
 
@@ -506,7 +553,7 @@ async fn a_request_body_that_fails_is_not_held_against_the_alternative() {
     let (other, _) = serve("other", StatusCode::OK, tls()).await;
     let advertised = tls().alt_svc(advertise("http/1.1", None, other));
     let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
-    let client = builder().https_http2(false).build();
+    let client = http1().build();
     get(&client, origin).await;
     assert!(get(&client, origin).await.starts_with("other"));
     let (sender, body) = Body::channel(1);
