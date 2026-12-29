@@ -192,7 +192,10 @@ bhttp = []
 resumable-upload = ["sf", "problem-details"]
 # The `No-Vary-Search` response field (draft-ietf-httpbis-no-vary-search-11):
 # `whitetext_core::no_vary_search`.
-no-vary-search = ["sf"]
+no-vary-search = ["sf", "urlencoded"]
+# The `application/x-www-form-urlencoded` format (WHATWG URL Standard):
+# `whitetext_core::urlencoded`.
+urlencoded = []
 # The 419 (Purpose Declined) status code (draft-ietf-httpbis-pre-denied-01)
 # and the `Sec-Purpose` field it answers: `whitetext_core::pre_denied`.
 pre-denied = ["sf"]

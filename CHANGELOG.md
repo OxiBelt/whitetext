@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-security`: `hoba::Registration` writes and reads the form that
+  registers a HOBA key (RFC 7486 §6.1), with `hashed_kid` and `KidType` for
+  its identifier, and `hoba::ChallengeKey` makes challenges that a server
+  knows again without keeping them.
+- `whitetext-core`: `urlencoded` (feature `urlencoded`) reads and writes
+  `application/x-www-form-urlencoded`.
 - `whitetext`: the client decrypts responses in the `aes128gcm` coding (RFC
   8188) with `client::Builder::decrypt`. On the server, `server::Decrypt`
   requires it of request content and `server::Encrypt` applies it to

@@ -55,11 +55,10 @@ use alloc::vec::Vec;
 
 use crate::sf::{BareItem, Dictionary, InnerList, Item, Key, ListEntry, SerializeError};
 use crate::uri::Reference;
-use crate::{HeaderMap, HeaderName, HeaderValue};
+use crate::{HeaderMap, HeaderName, HeaderValue, urlencoded};
 
 #[cfg(test)]
 mod tests;
-mod urlencoded;
 
 /// Query parameter names, or every parameter (§4).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
