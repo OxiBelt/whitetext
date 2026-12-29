@@ -141,6 +141,8 @@ async fn ranges() {
     let mut get = request(Method::GET, &origin, "");
     let range = HeaderValue::from_static("bytes=0-1");
     get.headers_mut().insert(HeaderName::RANGE, range);
+    let tag = HeaderValue::from_static("\"1\"");
+    get.headers_mut().insert(HeaderName::IF_RANGE, tag);
     let response = client.request(get).await.unwrap();
     // As it came: the client did not ask for encrypted content.
     let coding = response.headers().get("content-encoding").unwrap();
@@ -149,7 +151,9 @@ async fn ranges() {
     let content = decrypted.unwrap().body.collect().await.unwrap();
     assert_eq!(content, b"0123456789");
     let seen = seen.lock().unwrap();
-    assert!(!seen[0].contains("range") && !seen[0].contains("accept-encoding"));
+    for name in ["range", "if-range", "accept-encoding"] {
+        assert!(!seen[0].contains(name), "{name}");
+    }
 }
 
 #[tokio::test]

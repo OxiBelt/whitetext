@@ -1,7 +1,8 @@
 //! The nonces of the signatures that a server accepted.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 /// A nonce, hashed: its length is up to the signer.
 pub(super) type Nonce = [u8; 32];
@@ -15,104 +16,124 @@ pub(super) type Nonce = [u8; 32];
 /// harms itself.
 #[derive(Debug)]
 pub(super) struct Nonces {
-    keys: HashMap<Vec<u8>, Seen>,
+    keys: HashMap<Arc<[u8]>, Seen>,
+    /// Every key by the number of its nonces and the time of its oldest one,
+    /// the one that gives way last.
+    ranks: BTreeSet<(usize, Reverse<i64>, Arc<[u8]>)>,
     /// The nonces of all keys.
     len: usize,
     max: usize,
     /// Signatures of a key without nonces must be younger.
     floor: i64,
+    /// The nonces of all keys from before then were forgotten.
+    swept: i64,
 }
 
 /// The nonces of one key.
 #[derive(Debug)]
 struct Seen {
-    /// By the time of the signature.
-    nonces: BTreeSet<(i64, Nonce)>,
+    nonces: HashSet<Nonce>,
+    /// The same by the time of the signature.
+    times: BTreeSet<(i64, Nonce)>,
     /// Signatures must be younger.
     floor: i64,
+}
+
+impl Seen {
+    fn oldest(&self) -> Option<i64> {
+        self.times.first().map(|(created, _)| *created)
+    }
+
+    fn insert(&mut self, nonce: Nonce, created: i64) -> bool {
+        self.nonces.insert(nonce) && self.times.insert((created, nonce))
+    }
+
+    fn forget_oldest(&mut self) {
+        if let Some((created, nonce)) = self.times.pop_first() {
+            self.nonces.remove(&nonce);
+            self.floor = self.floor.max(created);
+        }
+    }
+
+    fn forget_old(&mut self, oldest: i64) {
+        while self.oldest().is_some_and(|created| created < oldest) {
+            self.forget_oldest();
+        }
+    }
 }
 
 impl Nonces {
     pub(super) fn new(max: usize) -> Self {
         Self {
             keys: HashMap::new(),
+            ranks: BTreeSet::new(),
             len: 0,
             max: max.max(1),
             floor: i64::MIN,
+            swept: i64::MIN,
         }
     }
 
     /// Takes note of a signature by the key `keyid`, `created` then with
-    /// `nonce`; `false` if it may have been there before. Signatures created
-    /// before `oldest` are not accepted any more.
+    /// `nonce`; `false` if the key may have used the nonce before.
+    /// Signatures created before `oldest` are not accepted any more.
     pub(super) fn insert(&mut self, keyid: &[u8], nonce: Nonce, created: i64, oldest: i64) -> bool {
+        let keyid: Arc<[u8]> = keyid.into();
         // Whatever the clock says, what was forgotten stays refused.
-        self.forget_old(keyid, oldest);
-        let floor = self.keys.get(keyid).map_or(self.floor, |seen| seen.floor);
+        self.change(&keyid, |seen| seen.forget_old(oldest));
+        let floor = self.keys.get(&keyid).map_or(self.floor, |seen| seen.floor);
         if created <= floor {
             return false;
         }
-        let seen = self.keys.entry(keyid.to_vec()).or_insert_with(|| Seen {
-            nonces: BTreeSet::new(),
+        self.keys.entry(Arc::clone(&keyid)).or_insert_with(|| Seen {
+            nonces: HashSet::new(),
+            times: BTreeSet::new(),
             floor,
         });
-        if !seen.nonces.insert((created, nonce)) {
+        if self.change(&keyid, |seen| seen.insert(nonce, created)) != Some(true) {
             return false;
         }
-        self.len += 1;
-        if self.len > self.max {
-            let keys: Vec<Vec<u8>> = self.keys.keys().cloned().collect();
+        // Once for each `oldest`, since it looks at every key.
+        if self.len > self.max && self.swept < oldest {
+            self.swept = oldest;
+            let keys: Vec<Arc<[u8]>> = self.keys.keys().cloned().collect();
             for keyid in keys {
-                self.forget_old(&keyid, oldest);
+                self.change(&keyid, |seen| seen.forget_old(oldest));
             }
         }
-        while self.len > self.max && self.forget_one() {}
-        true
-    }
-
-    /// Forgets the nonces of `keyid` from before `oldest`.
-    fn forget_old(&mut self, keyid: &[u8], oldest: i64) {
-        let Some(seen) = self.keys.get_mut(keyid) else {
-            return;
-        };
-        while let Some(&(created, _)) = seen.nonces.first()
-            && created < oldest
+        while self.len > self.max
+            && let Some((_, _, keyid)) = self.ranks.last()
         {
-            seen.nonces.pop_first();
-            seen.floor = seen.floor.max(created);
-            self.len -= 1;
+            let keyid = Arc::clone(keyid);
+            self.change(&keyid, Seen::forget_oldest);
         }
-        self.forget_empty(keyid);
-    }
-
-    /// Forgets the oldest nonce of the key with the most.
-    fn forget_one(&mut self) -> bool {
-        let most = self.keys.iter_mut().max_by_key(|(_, seen)| {
-            let oldest = seen.nonces.first().map(|(created, _)| *created);
-            (seen.nonces.len(), Reverse(oldest))
-        });
-        let Some((keyid, seen)) = most else {
-            return false;
-        };
-        let Some((created, _)) = seen.nonces.pop_first() else {
-            return false;
-        };
-        seen.floor = seen.floor.max(created);
-        self.len -= 1;
-        let keyid = keyid.clone();
-        self.forget_empty(&keyid);
         true
     }
 
-    /// Forgets `keyid` if it has no nonces, so that there are never more keys
-    /// than nonces. Its floor becomes that of all keys without.
-    fn forget_empty(&mut self, keyid: &[u8]) {
-        if let Some(seen) = self.keys.get(keyid)
-            && seen.nonces.is_empty()
-        {
+    /// Changes the nonces of `keyid`, if it has an entry, and what depends
+    /// on them. A key without nonces goes, so that there are never more keys
+    /// than nonces, and its floor becomes that of all keys without.
+    fn change<T>(&mut self, keyid: &Arc<[u8]>, change: impl FnOnce(&mut Seen) -> T) -> Option<T> {
+        let seen = self.keys.get_mut(keyid)?;
+        let before = (seen.times.len(), seen.oldest());
+        let result = change(seen);
+        let after = (seen.times.len(), seen.oldest());
+        if before != after {
+            self.len = self.len - before.0 + after.0;
+            if let (len, Some(oldest)) = before {
+                let rank = (len, Reverse(oldest), Arc::clone(keyid));
+                self.ranks.remove(&rank);
+            }
+            if let (len, Some(oldest)) = after {
+                let rank = (len, Reverse(oldest), Arc::clone(keyid));
+                self.ranks.insert(rank);
+            }
+        }
+        if after.0 == 0 {
             self.floor = self.floor.max(seen.floor);
             self.keys.remove(keyid);
         }
+        Some(result)
     }
 }
 
@@ -133,6 +154,17 @@ mod tests {
         assert!(nonces.insert(b"b", nonce(1), 100, 0));
         assert!(!nonces.insert(b"b", nonce(1), 100, 0));
         assert_eq!(nonces.len, 3);
+    }
+
+    /// A signer that repeats its nonces is refused, whatever the time is.
+    #[test]
+    fn a_nonce_is_new_for_its_key() {
+        let mut nonces = Nonces::new(8);
+        assert!(nonces.insert(b"a", nonce(1), 100, 0));
+        assert!(!nonces.insert(b"a", nonce(1), 101, 0));
+        assert!(!nonces.insert(b"a", nonce(1), 99, 0));
+        assert!(nonces.insert(b"a", nonce(2), 99, 0));
+        assert_eq!((nonces.len, nonces.ranks.len()), (2, 1));
     }
 
     #[test]
@@ -169,8 +201,26 @@ mod tests {
             assert!(nonces.insert(&[n], nonce(n), 100 + i64::from(n), 0));
         }
         assert_eq!((nonces.len, nonces.keys.len()), (2, 2));
+        assert_eq!(nonces.ranks.len(), 2);
         for n in 0..5u8 {
             assert!(!nonces.insert(&[n], nonce(n), 100 + i64::from(n), 0));
         }
+    }
+
+    /// Without room, what is too old goes first, of whatever key.
+    #[test]
+    fn old_nonces_of_other_keys_make_room() {
+        let mut nonces = Nonces::new(3);
+        assert!(nonces.insert(b"a", nonce(1), 100, 0));
+        assert!(nonces.insert(b"b", nonce(1), 200, 0));
+        assert!(nonces.insert(b"b", nonce(2), 201, 0));
+        assert!(nonces.insert(b"b", nonce(3), 202, 150));
+        assert_eq!((nonces.len, nonces.keys.len()), (3, 1));
+        assert!(!nonces.insert(b"b", nonce(1), 200, 150));
+        // With no room among those that are not too old, the key with the
+        // most gives way.
+        assert!(nonces.insert(b"c", nonce(1), 203, 150));
+        assert_eq!(nonces.keys[&b"b"[..]].floor, 200);
+        assert_eq!(nonces.keys[&b"c"[..]].times.len(), 1);
     }
 }
