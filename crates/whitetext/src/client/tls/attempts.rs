@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use tokio::sync::watch;
+use tokio::time::Instant;
 use whitetext_core::{Request, RequestHead, Response};
 
 use crate::body::Body;
@@ -195,8 +196,8 @@ impl Client {
 
     /// A connection to `key` for a request: its HTTP/2 connection, an idle
     /// HTTP/1.1 one with `pool`, the HTTP/2 connection of another origin
-    /// with `shared`, or a new one. With `http2`, for an extended `CONNECT`,
-    /// it must be HTTP/2.
+    /// only with `shared`, or a new one. With `http2`, for an extended
+    /// `CONNECT`, it must be HTTP/2.
     pub(super) async fn ready_negotiated(
         &self,
         key: &Key,
@@ -205,7 +206,8 @@ impl Client {
         shared: bool,
     ) -> Result<Ready, Error> {
         for _ in 0..TRIES {
-            if let Some(connection) = self.inner.h2.live(key) {
+            let live = self.inner.h2.live(key);
+            if let Some(connection) = live.filter(|l| shared || !l.is_shared_by(key)) {
                 return Ok(Ready::Http2(connection));
             }
             // An idle HTTP/1.1 connection says nothing of what the server
@@ -216,10 +218,13 @@ impl Client {
             {
                 return Ok(Ready::Http1(pooled, true));
             }
-            if shared && let Some(connection) = self.coalesce(key).await {
+            // One limit for looking the host up here and connecting.
+            let timeout = self.inner.connect_timeout(key);
+            let deadline = timeout.map(|timeout| Instant::now() + timeout);
+            if shared && let Some(connection) = self.coalesce(key, deadline).await? {
                 return Ok(Ready::Http2(connection));
             }
-            match self.negotiate(key).await? {
+            match self.negotiate(key, deadline).await? {
                 // The new connection is left to other requests.
                 Some(pooled) if http2 => {
                     self.pool_slot(key).put(pooled);
@@ -251,9 +256,13 @@ impl Client {
     }
 
     /// Waits for the attempt to connect to `key`, starting one when there
-    /// is none. Returns an HTTP/1.1 connection, or `None` when the host
-    /// has an HTTP/2 connection now.
-    async fn negotiate(&self, key: &Key) -> Result<Option<Pooled>, Error> {
+    /// is none, until `deadline`. Returns an HTTP/1.1 connection, or `None`
+    /// when the host has an HTTP/2 connection of its own now.
+    async fn negotiate(
+        &self,
+        key: &Key,
+        deadline: Option<Instant>,
+    ) -> Result<Option<Pooled>, Error> {
         for _ in 0..TRIES {
             let Some(attempt) = self.attempt(key)? else {
                 return Ok(None);
@@ -266,8 +275,8 @@ impl Client {
             };
             // The attempt has the same limit, but its timer stops with the
             // runtime of the request that started it.
-            let ended = match self.inner.connect_timeout(key) {
-                Some(timeout) => tokio::time::timeout(timeout, ended).await,
+            let ended = match deadline {
+                Some(deadline) => tokio::time::timeout_at(deadline, ended).await,
                 None => Ok(ended.await),
             };
             let Ok(ended) = ended else {
@@ -292,9 +301,9 @@ impl Client {
     }
 
     /// The attempt in progress to connect to `key`, or a new one; `None`
-    /// when the host has an HTTP/2 connection by now. It runs in a task of
-    /// its own, so that it goes on for the others when the request that
-    /// started it is dropped.
+    /// when the host has an HTTP/2 connection of its own by now. It runs in
+    /// a task of its own, so that it goes on for the others when the request
+    /// that started it is dropped.
     pub(super) fn attempt(&self, key: &Key) -> Result<Option<Arc<Attempt>>, Error> {
         let Some(tls) = &self.inner.tls else {
             return Err(ErrorKind::UnsupportedScheme.into());
@@ -304,7 +313,8 @@ impl Client {
             return Ok(Some(attempt));
         }
         // An attempt leaves its connection before it is forgotten.
-        if self.inner.h2.live(key).is_some() {
+        let live = self.inner.h2.live(key);
+        if live.is_some_and(|live| !live.is_shared_by(key)) {
             return Ok(None);
         }
         let (tx, done) = watch::channel(None);

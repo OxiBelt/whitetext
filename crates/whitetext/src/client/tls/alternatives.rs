@@ -131,11 +131,6 @@ impl Client {
     ) -> Result<Response<Body>, Error> {
         let http2 = head.protocol.is_some();
         let known = &self.inner.alt_svc;
-        #[cfg(feature = "h2")]
-        if !self.is_connected(alternative, http2) {
-            // Several origins may share an alternative and its connection.
-            self.coalesce(alternative).await;
-        }
         let used = match (&alternative.via, &head.authority) {
             (Some(via), Some(authority)) => via.alt_used(authority).ok(),
             _ => None,

@@ -203,7 +203,8 @@ impl Connections {
     }
 
     /// Makes `io`, on which HTTP/2 was negotiated, the connection to `key`,
-    /// unless there is one that takes requests: `io` is closed then.
+    /// unless there is one of its own that takes requests: `io` is closed
+    /// then.
     #[cfg(feature = "tls")]
     pub(super) fn adopt(
         &self,
@@ -213,7 +214,8 @@ impl Connections {
         reach: Option<Arc<Reach>>,
     ) {
         let mut map = self.lock();
-        if map.get(key).is_some_and(|live| live.takes(key)) {
+        let own = |live: &Live| live.takes(key) && !live.is_shared_by(key);
+        if map.get(key).is_some_and(own) {
             return;
         }
         map.retain(|_, live| !live.is_closed());
