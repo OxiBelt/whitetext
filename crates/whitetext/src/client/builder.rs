@@ -282,6 +282,9 @@ impl Builder {
     /// request) do not. Binary requests (`send_binary`) do, as they
     /// use the client's other settings: a gateway that relays requests of
     /// several parties should send them with a client without a jar.
+    ///
+    /// Who clears the jar must forget the opt-ins to Client Hints too, if
+    /// the client has any (`Builder::client_hints`, RFC 8942 §4.1).
     #[cfg(feature = "cookie")]
     pub fn cookie_jar(mut self, jar: CookieJar) -> Self {
         self.config.cookie_jar = Some(jar);
