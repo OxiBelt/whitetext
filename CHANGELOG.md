@@ -16,6 +16,7 @@ published crate of the workspace (docs/Maintenance.md#releases).
   in the jobs of the nginx suite) over HTTPS and h2. `whitetext-e2e
   early-data-client` sends requests in early data to an nginx that accepts
   it, one that declines it, and a resource that answers 425 (Too Early).
+- Fuzzing: the target `core_semantics` covers `whitetext_core::early_data`.
 - `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
   (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
   that extension (RFC 7692 §5 and §7.1) in `deflate`:

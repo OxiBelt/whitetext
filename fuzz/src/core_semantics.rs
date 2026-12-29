@@ -1,22 +1,57 @@
 //! `core_semantics`: the field value types of `whitetext-core`: `HttpDate`,
-//! `RetryAfter`, `MediaType` and `EntityTag`.
+//! `RetryAfter`, `MediaType` and `EntityTag`; and the checks of `early_data`
+//! (RFC 8470).
 //!
 //! The whole input is given to every parser. A date that parses formats as
 //! an IMF-fixdate that parses to the same time, and reading two-digit years
 //! relative to a fuzzed time lands within the century that ends 50 years
 //! after it. A
 //! media type or entity tag that parses writes a field value that parses
-//! to an equal one, and entity tag lists agree with parsing each element.
+//! to an equal one, and entity tag lists agree with parsing each element. A
+//! `Connection` value names `Early-Data` exactly where a search finds it with
+//! nothing but white space up to the commas around it, and a request with any
+//! `Early-Data` value is marked until the field is removed.
 
 use whitetext_core::date::{HttpDate, RetryAfter};
+use whitetext_core::early_data;
 use whitetext_core::etag::EntityTag;
 use whitetext_core::media_type::MediaType;
+use whitetext_core::{HeaderMap, HeaderName, HeaderValue, Method};
 
 /// The `core_semantics` fuzz target.
 pub fn core_semantics(data: &[u8]) {
     date(data);
     media_type(data);
     entity_tag(data);
+    early(data);
+}
+
+fn early(data: &[u8]) {
+    const NAME: &[u8] = b"early-data";
+    // The first byte that is not white space, if any, ends the option.
+    let ends = |mut bytes: Box<dyn Iterator<Item = &u8> + '_>| {
+        let next = bytes.find(|b| !b.is_ascii_whitespace());
+        next.is_none_or(|&b| b == b',')
+    };
+    let named = data.windows(NAME.len()).enumerate().any(|(at, window)| {
+        window.eq_ignore_ascii_case(NAME)
+            && ends(Box::new(data[..at].iter().rev()))
+            && ends(Box::new(data[at + NAME.len()..].iter()))
+    });
+    assert_eq!(early_data::in_connection(data), named);
+
+    let Ok(value) = HeaderValue::from_bytes(data) else {
+        return;
+    };
+    let mut headers = HeaderMap::new();
+    headers.append(HeaderName::EARLY_DATA, value.clone());
+    headers.append(HeaderName::EARLY_DATA, value);
+    assert!(early_data::must_reject(&Method::POST, &headers));
+    assert!(!early_data::must_reject(&Method::GET, &headers));
+    early_data::mark(&mut headers);
+    assert_eq!(headers.get_all(HeaderName::EARLY_DATA).count(), 1);
+    assert!(early_data::remove(&mut headers));
+    assert!(!early_data::is_marked(&headers));
 }
 
 fn date(data: &[u8]) {
