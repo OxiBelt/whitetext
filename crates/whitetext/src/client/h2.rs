@@ -694,6 +694,11 @@ impl Driver {
                             exchange.body = None;
                             break;
                         }
+                        // The connection failed, which `finish` tells.
+                        Err(_) if self.conn.is_closed() => {
+                            exchange.body = None;
+                            break;
+                        }
                         Err(error) => {
                             exchange.failed = Some(error);
                             break;
@@ -710,7 +715,7 @@ impl Driver {
                 exchange.body = None;
                 exchange.pump = None;
                 if !complete {
-                    fail_exchange(exchange, error.of_request_body());
+                    fail_exchange(exchange, error);
                     over.push(id);
                     continue;
                 }
@@ -778,7 +783,7 @@ impl Driver {
                 match outbox.poll_next(cx) {
                     Ok(moved) => progress |= moved,
                     Err(error) => {
-                        exchange.failed = Some(error);
+                        exchange.failed = Some(error.of_request_body());
                         progress = true;
                     }
                 }
