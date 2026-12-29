@@ -83,7 +83,9 @@
 //! - `strict-client <protocol> <cleartext base> <TLS base> <file>`,
 //!   `strict-server <protocol> <cleartext port> <TLS port>` and
 //!   `hsts-client <protocol> <cleartext base> <TLS base>`: HTTP Strict
-//!   Transport Security and credentials in cleartext ([`strict`]).
+//!   Transport Security and credentials in cleartext ([`strict`]);
+//! - `early-data-client <protocol> <base> <declining base>`: requests in TLS
+//!   early data ([`early_data`]).
 //!
 //! `capabilities` also names the extensions of [`FEATURES`] after the
 //! protocols; the harness runs them over cleartext `http/1.1` and `h2c`.
@@ -105,6 +107,7 @@ mod connections;
 mod cookies;
 mod data;
 mod drafts;
+mod early_data;
 mod fields;
 mod forms;
 mod groupware;
@@ -207,7 +210,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      drafts-server <protocol> <port> | \
                      strict-client <protocol> <cleartext base> <TLS base> <file> | \
                      strict-server <protocol> <cleartext port> <TLS port> | \
-                     hsts-client <protocol> <cleartext base> <TLS base>>";
+                     hsts-client <protocol> <cleartext base> <TLS base> | \
+                     early-data-client <protocol> <base> <declining base>>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -492,6 +496,10 @@ fn main() -> ExitCode {
         }
         ["hsts-client", protocol, base, tls_base] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(strict::hsts_client(protocol, base, tls_base))),
+            Err(code) => code,
+        },
+        ["early-data-client", protocol, base, declining] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(early_data::client(protocol, base, declining))),
             Err(code) => code,
         },
         _ => {

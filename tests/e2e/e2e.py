@@ -37,8 +37,9 @@ defines their requests and checks. The proxy and tunnel scenarios
 (Forwarded, Proxy-Status, CDN-Loop, well-known URIs, UDP and TCP proxying,
 binary HTTP) are `proxy.py`'s. The scenarios of Internet-Drafts (resumable
 uploads, 419, `Unencoded-Digest`, `No-Vary-Search`) are `drafts.py`'s and
-run after the authentication ones, and then those of transport security
-(HSTS, credentials in cleartext), `strict.py`'s.
+run after the authentication ones, then those of transport security (HSTS,
+credentials in cleartext), `strict.py`'s, and then those of TLS early data
+(`early_data.py`, in the jobs of one suite).
 
 The WebSocket protocols have no server among the peers: the suite's server
 is a proxy to a `whitetext-e2e` server, so their curl scenario through the
@@ -79,6 +80,7 @@ import connections
 import cookies
 import data
 import drafts
+import early_data
 import extensions
 import forms
 import groupware
@@ -1085,6 +1087,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
             failures += strict.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += early_data.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )

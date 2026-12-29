@@ -105,6 +105,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     # The transport security scenarios (src/strict.rs).
     "credential-protection",
     "hsts",
+    # The TLS early data scenarios (src/early_data.rs).
+    "early-data",
     # The Internet-Draft scenarios (src/drafts.rs).
     "no-vary-search",
     "pre-denied",

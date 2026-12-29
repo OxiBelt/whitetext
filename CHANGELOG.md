@@ -35,6 +35,17 @@ published crate of the workspace (docs/Maintenance.md#releases).
   doubles up to a day, and `Cache::misdirected`, which replaces
   `Cache::remove`, for a 421 (§6). `Cache::clear` forgets everything, and
   `Alternative::alt_used` makes the `Alt-Used` field (§5).
+- `whitetext` (`early-data` with `tls`): `client::Builder::early_data` lets
+  the client send requests in TLS early data (0-RTT, RFC 8470), off by
+  default. The request that opens a connection to a server with a known TLS
+  session goes out in it if its method is safe and it has no content; it is
+  sent again if the server declines the early data or answers 425 (Too
+  Early). Over HTTP/1.1 and HTTP/2, whichever the session was used with.
+- Docker end-to-end tests: early data scenarios (`tests/e2e/early_data.py`,
+  in the jobs of the nginx suite) over HTTPS and h2. `whitetext-e2e
+  early-data-client` sends requests in early data to an nginx that accepts
+  it, one that declines it, and a resource that answers 425 (Too Early).
+- Fuzzing: the target `core_semantics` covers `whitetext_core::early_data`.
 - `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
   (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
   that extension (RFC 7692 §5 and §7.1) in `deflate`:

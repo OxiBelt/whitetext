@@ -11,6 +11,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use browntls::client::verify_server_name;
+#[cfg(feature = "origin-frame")]
+use browntls::pki_types::ServerName;
 use browntls::server::ParsedCertificate;
 use tokio::time::Instant;
 use whitetext_core::{Response, StatusCode};
@@ -292,28 +294,47 @@ impl Inner {
         io: &TlsIo,
         config: &mut whitetext_h2::Config,
     ) -> Option<Arc<Reach>> {
-        let tls = self.tls.as_ref()?.connector.config();
-        if self.config.coalescing == Coalescing::Off || tls.client_auth_cert_resolver.has_certs() {
-            return None;
-        }
         let remote = io.remote().ok()?;
+        self.set_initial_origin(key, remote, config).then(|| {
+            Arc::new(Reach {
+                own: key.clone(),
+                remote,
+                tls: Arc::clone(io.info()),
+                state: Mutex::default(),
+            })
+        })
+    }
+
+    /// Whether origins share connections. If they do, puts the initial
+    /// origin (RFC 8336 §2.3) of one to `key`, which goes to `remote`, in
+    /// `config`.
+    pub(super) fn set_initial_origin(
+        &self,
+        key: &Key,
+        remote: SocketAddr,
+        config: &mut whitetext_h2::Config,
+    ) -> bool {
+        let Some(tls) = &self.tls else {
+            return false;
+        };
+        let tls = tls.connector.config();
+        if self.config.coalescing == Coalescing::Off || tls.client_auth_cert_resolver.has_certs() {
+            return false;
+        }
         #[cfg(feature = "origin-frame")]
         {
             // The server name that was sent, if one was.
-            let host = match io.info().server_name() {
-                Some(name) if tls.enable_sni => name.to_owned(),
+            let host = match server_name(key) {
+                Ok(ServerName::DnsName(name)) if self.sends_server_name() => {
+                    name.as_ref().to_owned()
+                }
                 _ => remote.ip().to_string(),
             };
             config.initial_origin = Some(Key::new(true, host, remote.port()).origin());
         }
         #[cfg(not(feature = "origin-frame"))]
-        let _ = config;
-        Some(Arc::new(Reach {
-            own: key.clone(),
-            remote,
-            tls: Arc::clone(io.info()),
-            state: Mutex::default(),
-        }))
+        let _ = (key, remote, config);
+        true
     }
 }
 
