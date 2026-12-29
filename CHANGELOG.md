@@ -17,7 +17,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   and checked without `unencoded-digest`. `digest_fields::IntegrityField` of
   `whitetext-security` moved with it: it is `#[non_exhaustive]`, has
   `Unencoded` only with `unencoded-digest`, and `IntegrityField::ALL` is now a
-  slice.
+  slice. `Integrity` digests a body as it is read instead of in a task:
+  dropping the body of a stalled connection closes it, `Expect: 100-continue`
+  works as without it, and `IntegrityError::NoRuntime` is gone.
 - `whitetext` (`early-data` with `tls`): `client::Builder::early_data` lets
   the client send requests in TLS early data (0-RTT, RFC 8470), off by
   default. The request that opens a connection to a server with a known TLS
