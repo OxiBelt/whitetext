@@ -72,8 +72,9 @@
 //!
 //! A sender leaves `Unencoded-Digest` out of an `aes128gcm` message, whose
 //! digest would leak information about the plaintext
-//! ([`unencoded_digest_is_sensitive`], §7). Decoding to verify feeds attacker-controlled data to a decoder: a
-//! recipient can verify `Content-Digest` or `Repr-Digest` first (§7).
+//! ([`unencoded_digest_is_sensitive`], §7). Decoding to verify feeds
+//! attacker-controlled data to a decoder: a recipient can verify
+//! `Content-Digest` or `Repr-Digest` first (§7).
 //!
 //! ```
 //! # #[cfg(all(feature = "rustcrypto", feature = "unencoded-digest"))] {

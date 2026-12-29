@@ -30,9 +30,10 @@
 //! - `Unencoded-Digest` (feature `unencoded-digest`) covers them when they
 //!   are the whole representation and it has no content coding
 //!   (`digest_fields::is_unencoded`). A message whose `Content-Encoding`
-//!   names a coding does not get it, and it cannot be checked before the message is decoded (`whitetext::compression`, which
-//!   removes the other two fields, as they are then unusable); a sender
-//!   that knows the digest of the decoded representation adds it with
+//!   names a coding does not get it, and it cannot be checked before the
+//!   message is decoded (`whitetext::compression`, which removes the other
+//!   two fields, as they are then unusable); a sender that knows the digest
+//!   of the decoded representation adds it with
 //!   [`Digests::to_header_value`]. It is never added to an `aes128gcm`
 //!   message, where it would reveal information about the plaintext (draft
 //!   §7).
