@@ -174,6 +174,8 @@ struct HobaSession<'a> {
     /// When the request was made.
     started: Instant,
     answered: bool,
+    /// What went out before the server asked.
+    kept: Option<Credentials>,
     /// The answer, if it is good for more than one request.
     answer: Option<Kept>,
 }
@@ -184,6 +186,7 @@ impl<'a> HobaSession<'a> {
             authenticator,
             started: Instant::now(),
             answered: false,
+            kept: None,
             answer: None,
         }
     }
@@ -200,7 +203,8 @@ impl AuthSession for HobaSession<'_> {
         }
         let kept = auth.kept();
         let kept = kept.as_ref().filter(|kept| self.started < kept.until)?;
-        Some(kept.credentials.clone())
+        self.kept = Some(kept.credentials.clone());
+        self.kept.clone()
     }
 
     fn respond(&mut self, unauthorized: &Unauthorized<'_>) -> Option<Credentials> {
@@ -234,10 +238,17 @@ impl AuthSession for HobaSession<'_> {
     fn finish(&mut self, completed: &Completed<'_>) -> Result<(), AuthError> {
         let refused = completed.response.status == StatusCode::UNAUTHORIZED;
         let from_server = !completed.from_cache || completed.revalidated.is_some();
-        if self.answered && from_server {
+        if !from_server {
+            return Ok(());
+        }
+        let mut kept = self.authenticator.kept();
+        if self.answered {
             // `None` if the server refused what was kept, and gave nothing
             // to keep instead.
-            *self.authenticator.kept() = self.answer.take().filter(|_| !refused);
+            *kept = self.answer.take().filter(|_| !refused);
+        } else if refused && kept.as_ref().map(|kept| &kept.credentials) == self.kept.as_ref() {
+            // The challenge could not be answered: the body is streamed.
+            *kept = None;
         }
         Ok(())
     }
