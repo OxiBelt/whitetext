@@ -60,7 +60,7 @@
 //! | `link` (default) | `whitetext::link` | The `Link` field (RFC 8288) |
 //! | `uri-template` (default) | `whitetext::uri_template` | URI Templates (RFC 6570) |
 //! | `link-template` (default) | `whitetext::link_template` | The `Link-Template` field (RFC 9652) |
-//! | `client-hints` (default) | `whitetext::client_hints` | The `Accept-CH` field (RFC 8942) |
+//! | `client-hints` (default) | `whitetext::client_hints` | HTTP Client Hints (RFC 8942): the `Accept-CH` field and the opt-ins of a user agent; with `h1` and `tls`, `client::ClientHints` |
 //! | `deprecation` (default) | `whitetext::deprecation` | The `Deprecation` field (RFC 9745) |
 //! | `sunset` (default) | `whitetext::sunset` | The `Sunset` field (RFC 8594) |
 //! | `json` (default) | `whitetext::json` | JSON (RFC 8259), and reading and writing it as message content |

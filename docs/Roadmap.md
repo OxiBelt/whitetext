@@ -109,6 +109,7 @@ use in `whitetext` where one is needed:
 | `Link-Template` | RFC 9652 (`link-template`) | Done |
 | IRIs and origins | RFC 3987 (`iri`), RFC 6454 (`origin`), on the RFC 3986 parser; no IDNA | Done |
 | Client Hints | RFC 8942 (`client-hints`): `Accept-CH`, and the opt-ins of a user agent by origin, `HintStore` (sans-I/O) | Done |
+| Client Hints in the client | RFC 8942 §2.1 and §3.1: `client::ClientHints` and `client::Builder::client_hints` send hints to the origins that opted in to them over `https`, for each hop and before the cache selects a response | Done |
 | Deprecation and sunset | RFC 9745 (`deprecation`), RFC 8594 (`sunset`) | Done |
 | Problem details | RFC 9457 (`problem-details`), JSON format | Done |
 | Link sets | RFC 9264 (`linkset`) | Done |

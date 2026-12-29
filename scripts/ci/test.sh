@@ -51,6 +51,7 @@ run -p whitetext --no-default-features --features h1,resumable-upload --locked
 run -p whitetext --no-default-features --features h1,cookie --locked
 run -p whitetext --no-default-features --features h1,hsts --locked
 run -p whitetext --no-default-features --features h1,credential-protection --locked
+run -p whitetext --no-default-features --features h1,client-hints,tls --locked
 run -p whitetext --no-default-features --features h1,json,cbor --locked
 run -p whitetext --no-default-features --features h1,json-patch,json-merge-patch --locked
 run -p whitetext --no-default-features --features h1,tls --locked

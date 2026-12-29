@@ -167,6 +167,7 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,cook
 cargo clippy -p whitetext --all-targets --no-default-features --features hsts --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,hsts --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,credential-protection --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,client-hints,tls --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features json --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features json-pointer --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features json-patch --locked -- -D warnings
