@@ -195,9 +195,10 @@ fn now() -> u64 {
 /// challenge; malformed credentials get 400 (Bad Request).
 ///
 /// A request whose host and port are not those of the origin that the
-/// signature covers gets 401 with a new challenge too (§3), unless [`any_host`](Self::any_host) is
-/// on: a server of several origins needs one wrapper for each. The scheme
-/// is not compared, since a proxy in front may have taken the TLS off.
+/// signature covers gets 401 with a new challenge too (§3), unless
+/// [`any_host`](Self::any_host) is on: a server of several origins needs one
+/// wrapper for each. The scheme is not compared, since a proxy in front may
+/// have taken the TLS off.
 ///
 /// A client that gets 425 (Too Early) sends the same request again
 /// (RFC 8470 §5.2), with the same signature, whose challenge is used then:
