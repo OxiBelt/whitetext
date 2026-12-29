@@ -60,6 +60,9 @@
 //!   `concealed-client <protocol> <url> <algorithm> <key ID>`: client
 //!   certificates behind a reverse proxy and `Concealed` authentication
 //!   ([`identity`]);
+//! - `protection-server <protocol> <port> <host>` and
+//!   `protection-client <protocol> <base> <case>`: message signatures,
+//!   encrypted content and HOBA ([`protection`]);
 //! - `cookie-client <protocol> <base>` and
 //!   `cookie-server <protocol> <port>`: cookies ([`cookies`]);
 //! - `compression-client <protocol> <base> <codings>` and
@@ -106,6 +109,7 @@ mod groupware;
 mod hints;
 mod identity;
 mod patches;
+mod protection;
 mod proxy;
 mod schedule;
 mod semantics;
@@ -183,6 +187,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      auth-server <protocol> <port> <host> | \
                      identity-server <protocol> <port> | \
                      identity-frontend <protocol> <port> <backend protocol> <backend> | \
+                     protection-server <protocol> <port> <host> | \
+                     protection-client <protocol> <base> <case> | \
                      concealed-client <protocol> <url> <algorithm> <key ID> | \
                      cookie-client <protocol> <base> | \
                      cookie-server <protocol> <port> | \
@@ -377,6 +383,16 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        ["protection-server", protocol, port, host] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(protection::server(protocol, port, host))),
+                Err(code) => code,
+            }
+        }
+        ["protection-client", protocol, base, case] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(show(protection::client(protocol, base, case))),
+            Err(code) => code,
+        },
         ["cookie-client", protocol, base] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(cookies::client(protocol, base))),
             Err(code) => code,
