@@ -1,5 +1,6 @@
 //! HTTP Client Hints (RFC 8942): the `Accept-CH` response field, with which
-//! a server asks for request fields that describe the client.
+//! a server asks for request fields that describe the client, and
+//! [`HintStore`], with which a user agent remembers who asked and answers.
 //!
 //! ```
 //! use whitetext_core::HeaderName;
@@ -17,8 +18,7 @@
 //! in `Vary` (§2.2, §3.2), and must ignore hints it does not support.
 //! A user agent honours `Accept-CH` only from a response received over a
 //! secure transport (§3.1), binds the opt-in to the response's origin and
-//! replaces any earlier opt-in of that origin with it; this module only
-//! parses and builds the field.
+//! replaces any earlier opt-in of that origin with it: see [`HintStore`].
 //!
 //! RFC 8942 refers to RFC 8941; the field is parsed with RFC 9651, which
 //! obsoletes it, so a parameter with a Date or Display String is accepted
@@ -30,6 +30,10 @@ use core::fmt;
 
 use crate::header::{HeaderName, HeaderValue};
 use crate::sf::{self, BareItem, Item, List, Token};
+
+mod store;
+
+pub use store::{DEFAULT_MAX_ORIGINS, HintStore, MAX_HINT_NAME, MAX_HINTS};
 
 /// An `Accept-CH` field value (RFC 8942 §3.1): the request fields a server
 /// asks for, in order and without duplicates.
@@ -127,14 +131,15 @@ impl Builder {
     }
 }
 
-/// A field name that cannot be sent in `Accept-CH`: it does not start with
-/// a letter or `*`, so it is not a Structured Field Token.
+/// A field name that cannot be used as a hint: it does not start with a
+/// letter or `*`, so it is not a Structured Field Token, or it is too long
+/// for a [`HintStore`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidHint;
 
 impl fmt::Display for InvalidHint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("client hint name is not a structured field token")
+        f.write_str("client hint name is not a structured field token or too long")
     }
 }
 

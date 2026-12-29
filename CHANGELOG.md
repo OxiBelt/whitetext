@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: `client_hints::HintStore` (RFC 8942) remembers which
+  `https` origins opted in to which Client Hints with `Accept-CH` and adds
+  the hints that have a value to requests of those origins. `client-hints`
+  now enables `origin` too.
 - `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
   (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
   that extension (RFC 7692 §5 and §7.1) in `deflate`:
