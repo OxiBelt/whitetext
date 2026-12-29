@@ -15,9 +15,10 @@ use crate::client::{Client, Inner, OnInformational, exchange};
 use crate::error::{Error, ErrorKind};
 use crate::tls::{ApplicationProtocol, TlsError};
 
+use super::Ready;
+
 /// How many connections a request tries when they close before taking it.
-/// Opening one for HTTP/2 and sending on it count separately.
-const TRIES: usize = 6;
+const TRIES: usize = 3;
 
 /// The connection attempts in progress, one per host.
 #[derive(Debug, Default)]
@@ -33,7 +34,7 @@ impl Attempts {
 
 /// An attempt, for the requests that wait for it.
 #[derive(Debug)]
-struct Attempt {
+pub(super) struct Attempt {
     done: watch::Receiver<Option<Ended>>,
     /// The HTTP/1.1 connection it opened, for the first that takes it.
     spare: Mutex<Option<Pooled>>,
@@ -81,18 +82,19 @@ impl Client {
     pub(super) async fn dispatch_negotiated(
         &self,
         key: &Key,
+        first: Option<Ready>,
         head: RequestHead,
         body: Body,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
         let copy = h2::copy(&head, &body);
         match self
-            .send_negotiated(key, head, body, on_informational)
+            .send_negotiated(key, first, head, body, on_informational)
             .await
         {
             Err(error) if h2::is_refused(&error) => match copy {
                 Some((head, body)) => {
-                    self.send_negotiated(key, head, body, on_informational)
+                    self.send_negotiated(key, None, head, body, on_informational)
                         .await
                 }
                 None => Err(error),
@@ -104,46 +106,37 @@ impl Client {
     async fn send_negotiated(
         &self,
         key: &Key,
+        mut first: Option<Ready>,
         mut head: RequestHead,
         mut body: Body,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
         let mut pool = true;
         for _ in 0..TRIES {
-            if let Some(connection) = self.inner.h2.live(key) {
-                match self
-                    .inner
-                    .h2
-                    .send_on(key, &connection, head, body, on_informational.cloned())
-                    .await
-                {
-                    Outcome::Done(result) => return result,
-                    Outcome::Unsent(unsent_head, unsent_body) => {
-                        (head, body) = (unsent_head, unsent_body);
-                        continue;
+            let ready = match first.take() {
+                Some(ready) => ready,
+                None => {
+                    self.ready_negotiated(key, head.protocol.is_some(), pool)
+                        .await?
+                }
+            };
+            let (pooled, reused) = match ready {
+                Ready::Http1(pooled, reused) => (pooled, reused),
+                Ready::Http2(connection) => {
+                    match self
+                        .inner
+                        .h2
+                        .send_on(key, &connection, head, body, on_informational.cloned())
+                        .await
+                    {
+                        Outcome::Done(result) => return result,
+                        Outcome::Unsent(unsent_head, unsent_body) => {
+                            (head, body) = (unsent_head, unsent_body);
+                            continue;
+                        }
                     }
                 }
-            }
-            // An idle HTTP/1.1 connection says nothing of what the server
-            // selects now, and an extended CONNECT needs HTTP/2.
-            let idle = if pool && head.protocol.is_none() {
-                self.inner.pool.take(key)
-            } else {
-                None
             };
-            let reused = idle.is_some();
-            let pooled = match idle {
-                Some(pooled) => pooled,
-                None => match self.negotiate(key).await? {
-                    Some(pooled) => pooled,
-                    None => continue,
-                },
-            };
-            // The new connection is left to other requests.
-            if head.protocol.is_some() {
-                self.pool_slot(key).put(pooled);
-                return Err(TlsError::UnsupportedProtocol.into());
-            }
             let retry = if reused && head.method.is_idempotent() {
                 body.try_clone().map(|body| (head.clone(), body))
             } else {
@@ -159,6 +152,40 @@ impl Client {
                     pool = false;
                 }
                 (result, _) => return result,
+            }
+        }
+        Err(h2::refused())
+    }
+
+    /// A connection to `key` for a request: its HTTP/2 connection, an idle
+    /// HTTP/1.1 one with `pool`, or a new one. With `http2`, for an
+    /// extended `CONNECT`, it must be HTTP/2.
+    pub(super) async fn ready_negotiated(
+        &self,
+        key: &Key,
+        http2: bool,
+        pool: bool,
+    ) -> Result<Ready, Error> {
+        for _ in 0..TRIES {
+            if let Some(connection) = self.inner.h2.live(key) {
+                return Ok(Ready::Http2(connection));
+            }
+            // An idle HTTP/1.1 connection says nothing of what the server
+            // selects now.
+            if pool
+                && !http2
+                && let Some(pooled) = self.inner.pool.take(key)
+            {
+                return Ok(Ready::Http1(pooled, true));
+            }
+            match self.negotiate(key).await? {
+                // The new connection is left to other requests.
+                Some(pooled) if http2 => {
+                    self.pool_slot(key).put(pooled);
+                    return Err(TlsError::UnsupportedProtocol.into());
+                }
+                Some(pooled) => return Ok(Ready::Http1(pooled, false)),
+                None => {}
             }
         }
         Err(h2::refused())
@@ -198,7 +225,7 @@ impl Client {
             };
             // The attempt has the same limit, but its timer stops with the
             // runtime of the request that started it.
-            let ended = match self.inner.config.connect_timeout {
+            let ended = match self.inner.connect_timeout(key) {
                 Some(timeout) => tokio::time::timeout(timeout, ended).await,
                 None => Ok(ended.await),
             };
@@ -227,7 +254,7 @@ impl Client {
     /// when the host has an HTTP/2 connection by now. It runs in a task of
     /// its own, so that it goes on for the others when the request that
     /// started it is dropped.
-    fn attempt(&self, key: &Key) -> Result<Option<Arc<Attempt>>, Error> {
+    pub(super) fn attempt(&self, key: &Key) -> Result<Option<Arc<Attempt>>, Error> {
         let Some(tls) = &self.inner.tls else {
             return Err(ErrorKind::UnsupportedScheme.into());
         };
@@ -255,7 +282,7 @@ impl Client {
         };
         // Within the connect timeout, an attempt goes on without requests,
         // for later ones; else it ends with the last one that waits.
-        let timeout = self.inner.config.connect_timeout;
+        let timeout = self.inner.connect_timeout(key);
         let kept = timeout.map(|_| Arc::clone(&attempt));
         tokio::spawn(async move {
             let opened = tokio::select! {
@@ -270,7 +297,12 @@ impl Client {
                     }
                     Ended::Http1
                 }
-                Err(error) => Ended::Failed(Arc::new(error)),
+                Err(error) => {
+                    // Maybe no request waits to hear of it.
+                    #[cfg(feature = "alt-svc")]
+                    task.inner.alt_svc.failed(&task.key);
+                    Ended::Failed(Arc::new(error))
+                }
             };
             // Requests that find no attempt from here on find what it
             // left: the HTTP/2 connection.

@@ -12,6 +12,7 @@
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Waker};
+use std::time::Duration;
 
 use browntls::ClientConfig;
 use browntls::pki_types::ServerName;
@@ -28,6 +29,8 @@ use crate::body::Body;
 use crate::error::{Error, ErrorKind};
 use crate::tls::{ApplicationProtocol, ServerIdentity, TlsError, TlsInfo};
 
+#[cfg(feature = "alt-svc")]
+mod alternatives;
 #[cfg(feature = "h2")]
 mod attempts;
 
@@ -187,7 +190,19 @@ impl Drop for TlsIo {
     }
 }
 
-/// The name that the certificate of the server at `key` must be valid for.
+/// A connection that a request can go out on.
+// It only passes from one function to the next.
+#[allow(clippy::large_enum_variant)]
+#[cfg_attr(not(any(feature = "alt-svc", feature = "h2")), allow(dead_code))]
+pub(super) enum Ready {
+    /// One for HTTP/1.1, with whether it was used before.
+    Http1(Pooled, bool),
+    #[cfg(feature = "h2")]
+    Http2(super::h2::Sender),
+}
+
+/// The name that the certificate of the server at `key` must be valid for:
+/// that of the origin, also for an alternative service (RFC 7838 §2.1).
 pub(super) fn server_name(key: &Key) -> Result<ServerName<'static>, Error> {
     let invalid = || Error::new(ErrorKind::InvalidUri);
     let host = if key.host.contains(':') {
@@ -210,18 +225,32 @@ impl Inner {
         let connect = async {
             // Before anything goes to the network.
             server_name(key)?;
-            let tcp = TcpStream::connect((key.host.as_str(), key.port)).await?;
+            let tcp = TcpStream::connect(key.address()).await?;
             self.handshake(key, tcp, false).await
         };
-        self.within_connect_timeout(connect).await
+        self.within_connect_timeout(key, connect).await
     }
 
-    /// Runs `connect` within the connect timeout.
+    /// How long connecting to `key` may take. An alternative service that
+    /// does not answer must not hold up requests for ever, since the origin
+    /// may (RFC 7838 §2.4).
+    fn connect_timeout(&self, key: &Key) -> Option<Duration> {
+        #[cfg(feature = "alt-svc")]
+        if key.via.is_some() {
+            let limit = self.config.connect_timeout;
+            return limit.or(Some(alternatives::CONNECT_TIMEOUT));
+        }
+        let _ = key;
+        self.config.connect_timeout
+    }
+
+    /// Runs `connect` within the connect timeout of `key`.
     async fn within_connect_timeout<T>(
         &self,
+        key: &Key,
         connect: impl Future<Output = Result<T, Error>>,
     ) -> Result<T, Error> {
-        match self.config.connect_timeout {
+        match self.connect_timeout(key) {
             Some(timeout) => tokio::time::timeout(timeout, connect)
                 .await
                 .map_err(|_| ErrorKind::Timeout)?,
@@ -230,7 +259,8 @@ impl Inner {
     }
 
     /// Runs the TLS handshake for `key` over `tcp`. With `http1`, only
-    /// HTTP/1.1 is on offer.
+    /// HTTP/1.1 is on offer, and for an alternative service only its
+    /// protocol, which the server must then select (RFC 7838 §2.4).
     async fn handshake(&self, key: &Key, tcp: TcpStream, http1: bool) -> Result<Box<TlsIo>, Error> {
         let Some(tls) = &self.tls else {
             return Err(ErrorKind::UnsupportedScheme.into());
@@ -243,14 +273,18 @@ impl Inner {
             _ => None,
         };
         let _ = tcp.set_nodelay(true);
-        let stream = if http1 {
-            let alpn = vec![ApplicationProtocol::Http11.id().to_vec()];
-            tls.connector.with_alpn(alpn).connect(name, tcp).await?
-        } else {
-            tls.connector.connect(name, tcp).await?
+        let only = http1.then_some(ApplicationProtocol::Http11);
+        #[cfg(feature = "alt-svc")]
+        let only = only.or(alternatives::protocol(key));
+        let stream = match only {
+            Some(protocol) => {
+                let alpn = vec![protocol.id().to_vec()];
+                tls.connector.with_alpn(alpn).connect(name, tcp).await?
+            }
+            None => tls.connector.connect(name, tcp).await?,
         };
         let info = Arc::new(TlsInfo::of_client(stream.get_ref().1, asked)?);
-        if http1 && info.protocol() != ApplicationProtocol::Http11 {
+        if only.is_some_and(|only| info.protocol() != only) {
             return Err(TlsError::UnsupportedProtocol.into());
         }
         Ok(Box::new(TlsIo {
@@ -264,7 +298,8 @@ impl Inner {
 }
 
 impl Client {
-    /// Sends a prepared `https` request to the server.
+    /// Sends a prepared `https` request to the server, or to an
+    /// alternative service of the origin.
     pub(super) async fn dispatch_tls(
         &self,
         key: &Key,
@@ -272,17 +307,42 @@ impl Client {
         body: Body,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
+        #[cfg(feature = "alt-svc")]
+        if let Some(alternative) = self.alternative(key, &head) {
+            return self
+                .dispatch_alternative(key, &alternative, head, body, on_informational)
+                .await;
+        }
+        self.dispatch_on(key, None, head, body, on_informational)
+            .await
+    }
+
+    /// Sends a prepared request to the server at `key`, on `first` if there
+    /// is one.
+    async fn dispatch_on(
+        &self,
+        key: &Key,
+        first: Option<Ready>,
+        head: RequestHead,
+        body: Body,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
         #[cfg(feature = "h2")]
         if self.inner.config.https_http2.is_some() {
             return self
-                .dispatch_negotiated(key, head, body, on_informational)
+                .dispatch_negotiated(key, first, head, body, on_informational)
                 .await;
         }
         // An extended CONNECT needs HTTP/2.
         if head.protocol.is_some() {
             return Err(TlsError::UnsupportedProtocol.into());
         }
-        self.dispatch_http1(key, head, body, on_informational).await
+        let first = match first {
+            Some(Ready::Http1(pooled, reused)) => Some((pooled, reused)),
+            _ => None,
+        };
+        self.dispatch_http1(key, first, head, body, on_informational)
+            .await
     }
 
     /// Opens a TLS connection for HTTP/1.1 only.
@@ -290,10 +350,10 @@ impl Client {
         let connect = async {
             // Before anything goes to the network.
             server_name(key)?;
-            let tcp = TcpStream::connect((key.host.as_str(), key.port)).await?;
+            let tcp = TcpStream::connect(key.address()).await?;
             self.secure(key, tcp).await
         };
-        self.inner.within_connect_timeout(connect).await
+        self.inner.within_connect_timeout(key, connect).await
     }
 
     /// Makes `tcp`, a connection to `key`, one for HTTP/1.1 over TLS.
@@ -326,11 +386,7 @@ mod tests {
 
     #[test]
     fn server_names() {
-        let key = |host: &str| Key {
-            secure: true,
-            host: host.into(),
-            port: 443,
-        };
+        let key = |host: &str| Key::new(true, host.into(), 443);
         let dns = ServerName::try_from("example.com").unwrap();
         assert_eq!(server_name(&key("example.com")).unwrap(), dns);
         assert_eq!(server_name(&key("example.com.")).unwrap(), dns);

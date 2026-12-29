@@ -143,7 +143,8 @@ api-catalog = ["linkset", "whitetext-core/api-catalog"]
 # field and a cache of advertised alternatives, and with `h2` the `ALTSVC`
 # frame in `whitetext::h2`. With `h1`, the client keeps what servers
 # advertise (`Client::alternatives`) and the server advertises
-# (`server::Builder::alt_svc`); nothing connects to alternatives.
+# (`server::Builder::alt_svc`), and with `tls` the client sends requests to
+# them (`client::Builder::use_alternatives`).
 alt-svc = ["whitetext-core/alt-svc", "whitetext-h2?/alt-svc"]
 
 # Extensions, passed on to `whitetext-core`; see its manifest.

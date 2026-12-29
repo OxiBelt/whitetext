@@ -28,6 +28,9 @@ use crate::body::Body;
 use crate::error::{Error, ErrorKind};
 use crate::http2::{self, BODY_CHANNEL, Inbox, Outbox, Pushed, Transport};
 
+/// Takes requests to a connection task.
+pub(super) type Sender = mpsc::Sender<Command>;
+
 type Reply = oneshot::Sender<Outcome>;
 type Pump = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -69,7 +72,7 @@ pub(super) struct Connector {
 /// The HTTP/2 connections of a client, one per host.
 #[derive(Debug, Default)]
 pub(super) struct Connections {
-    live: Mutex<HashMap<Key, mpsc::Sender<Command>>>,
+    live: Mutex<HashMap<Key, Sender>>,
 }
 
 impl Connections {
@@ -129,7 +132,7 @@ impl Connections {
     pub(super) async fn send_on(
         &self,
         key: &Key,
-        tx: &mpsc::Sender<Command>,
+        tx: &Sender,
         head: RequestHead,
         body: Body,
         on_informational: Option<OnInformational>,
@@ -157,7 +160,7 @@ impl Connections {
 
     /// The connection to `key` that takes requests, if there is one.
     #[cfg(feature = "tls")]
-    pub(super) fn live(&self, key: &Key) -> Option<mpsc::Sender<Command>> {
+    pub(super) fn live(&self, key: &Key) -> Option<Sender> {
         self.lock().get(key).filter(|tx| !tx.is_closed()).cloned()
     }
 
@@ -175,14 +178,14 @@ impl Connections {
         tokio::spawn(drive(key.clone(), connector, io, rx));
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, mpsc::Sender<Command>>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, Sender>> {
         self.live.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The connection to `key` that takes requests, started when there is
     /// none: requests sent meanwhile wait for it to connect, so there is
     /// one connection per host (RFC 9113 §9.1).
-    fn connection(&self, key: &Key, connector: &Connector) -> mpsc::Sender<Command> {
+    fn connection(&self, key: &Key, connector: &Connector) -> Sender {
         let mut live = self.lock();
         if let Some(tx) = live.get(key)
             && !tx.is_closed()
@@ -197,7 +200,7 @@ impl Connections {
     }
 
     /// Forgets the connection to `key` if it is still `tx`.
-    fn forget(&self, key: &Key, tx: &mpsc::Sender<Command>) {
+    fn forget(&self, key: &Key, tx: &Sender) {
         let mut live = self.lock();
         if live.get(key).is_some_and(|live| live.same_channel(tx)) {
             live.remove(key);
@@ -208,7 +211,7 @@ impl Connections {
 /// Connects, then drives the connection; requests that came meanwhile
 /// fail with the connection error.
 async fn start(key: Key, connector: Connector, mut commands: mpsc::Receiver<Command>) {
-    let connect = TcpStream::connect((key.host.as_str(), key.port));
+    let connect = TcpStream::connect(key.address());
     let io = match connector.connect_timeout {
         Some(timeout) => match tokio::time::timeout(timeout, connect).await {
             Ok(io) => io.map_err(Error::from),
@@ -232,8 +235,8 @@ async fn start(key: Key, connector: Connector, mut commands: mpsc::Receiver<Comm
 
 /// Drives a connection.
 async fn drive(key: Key, connector: Connector, io: Stream, commands: mpsc::Receiver<Command>) {
-    #[cfg(not(feature = "alt-svc"))]
-    let _ = key;
+    #[cfg(all(feature = "alt-svc", feature = "tls"))]
+    let known = std::sync::Arc::clone(&connector.alt_svc);
     let mut driver = Driver {
         #[cfg(feature = "alt-svc")]
         alt_svc: (connector.alt_svc, super::alt_svc::origin_of(&key)),
@@ -245,8 +248,17 @@ async fn drive(key: Key, connector: Connector, io: Stream, commands: mpsc::Recei
         idle_timeout: connector.idle_timeout,
         idle: None,
         closing: false,
+        useless: true,
     };
     driver.run().await;
+    // An alternative service that ends its connections before they answer
+    // anything does not work, whether a request was waiting or not.
+    #[cfg(all(feature = "alt-svc", feature = "tls"))]
+    if driver.useless {
+        known.failed(&key);
+    }
+    #[cfg(not(all(feature = "alt-svc", feature = "tls")))]
+    let _ = (key, driver.useless);
 }
 
 /// Closes a connection whose TLS parameters HTTP/2 prohibits, telling the
@@ -327,6 +339,9 @@ struct Driver {
     idle: Option<Pin<Box<Sleep>>>,
     /// Whether new requests are refused: the connection is closing.
     closing: bool,
+    /// Whether the server answered no request, and it was not this side
+    /// that closed the connection.
+    useless: bool,
     /// The client's alternative services, and the origin of this
     /// connection.
     #[cfg(feature = "alt-svc")]
@@ -481,6 +496,7 @@ impl Driver {
     }
 
     fn on_response(&mut self, id: StreamId, head: ResponseHead, end_stream: bool) {
+        self.useless = false;
         let Some(exchange) = self.streams.get_mut(&id) else {
             return;
         };
@@ -691,6 +707,7 @@ impl Driver {
                 }
                 Poll::Ready(None) => {
                     // The client is gone.
+                    self.useless = false;
                     self.closing = true;
                     progress = true;
                 }
@@ -733,6 +750,7 @@ impl Driver {
         {
             // Idle: new requests go to a new connection.
             self.idle = None;
+            self.useless = false;
             self.stop_taking();
             progress = true;
         }

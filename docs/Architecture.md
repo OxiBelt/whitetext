@@ -294,7 +294,7 @@ as RFC 9113 alone says.
 |---|---|---|---|---|
 | Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
-| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, without using alternatives |
+| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | waits for `h2` | Sans-I/O done; unused over `h2c` |
 
 #### Extended CONNECT (RFC 8441)
@@ -452,8 +452,35 @@ authoritative for. `Client::alternatives` returns the fresh ones and
 `Client::network_changed` drops those without `persist`.
 
 A client may use an alternative only with reasonable assurance that it
-speaks for the origin, such as a TLS certificate (§2.1). The client does not
-connect to alternatives yet.
+speaks for the origin, such as a TLS certificate (§2.1). With `tls` and
+`client::Builder::use_alternatives` (off by default, since it lets servers
+name hosts to connect to), the client sends `https` requests to them:
+
+- it takes the first alternative that is fresh, did not fail lately and
+  has a protocol it offers over TLS, `h2` or `http/1.1`; one at the
+  origin's own host and port means the origin. `http` requests, plain
+  `CONNECT`, WebSocket connections and tunnels over HTTP/1.1 go to the
+  origin, and so does everything without SNI (§2.3);
+- a connection to an alternative is one to the origin over another route:
+  the pool, the HTTP/2 connections and the shared attempts keep it under
+  the origin's key with the alternative in it. The server name, the
+  certificate check and `Host` are the origin's, ALPN offers only the
+  advertised protocol, which the server has to select (§2.4), and requests
+  carry `Alt-Used` (§5);
+- while the origin has a connection, requests use it until the one to the
+  alternative is there (§2.4). With `https_http2` off, the request that
+  finds no connection to the alternative makes it;
+- when connecting fails, requests go to the origin, and
+  `alt_svc::Cache::failed` keeps the alternative out for a while. Without
+  a connect timeout, an alternative has 10 seconds. A connection that ends
+  before it answered anything counts as failed too. A request whose
+  connection broke goes to the origin if it is idempotent, and one that
+  got a 421 or was refused unprocessed whatever its method (§6), if the
+  body is in memory and at most 64 KiB;
+- the origin is reached with the same checks, so falling back to it gives
+  up no security. A server can make the client open connections to any
+  host and port, which carry a TLS handshake only, unless the certificate
+  is valid for the origin.
 
 #### The `ORIGIN` frame (RFC 8336)
 

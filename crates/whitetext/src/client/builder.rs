@@ -77,6 +77,9 @@ pub(super) struct Config {
     /// How many origins the cache of alternative services holds.
     #[cfg(feature = "alt-svc")]
     pub(super) alt_svc_origins: usize,
+    /// Whether requests go to alternative services.
+    #[cfg(all(feature = "alt-svc", feature = "tls"))]
+    pub(super) use_alternatives: bool,
     /// Stores the cookies of responses and adds them to requests.
     #[cfg(feature = "cookie")]
     pub(super) cookie_jar: Option<CookieJar>,
@@ -123,6 +126,8 @@ impl Default for Config {
             cache: None,
             #[cfg(feature = "alt-svc")]
             alt_svc_origins: 256,
+            #[cfg(all(feature = "alt-svc", feature = "tls"))]
+            use_alternatives: false,
             #[cfg(feature = "cookie")]
             cookie_jar: None,
             #[cfg(feature = "hsts")]

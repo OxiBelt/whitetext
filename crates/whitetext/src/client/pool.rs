@@ -1,9 +1,13 @@
 //! The pool of idle persistent connections.
 
 use std::collections::HashMap;
+#[cfg(all(feature = "alt-svc", feature = "tls"))]
+use std::sync::Arc;
 use std::sync::{Mutex, Weak};
 use std::time::{Duration, Instant};
 
+#[cfg(all(feature = "alt-svc", feature = "tls"))]
+use whitetext_core::alt_svc::Alternative;
 use whitetext_h1::conn::ClientConnection;
 
 use super::stream::Stream;
@@ -15,6 +19,39 @@ pub(super) struct Key {
     pub(super) secure: bool,
     pub(super) host: String,
     pub(super) port: u16,
+    /// The alternative service to reach it through (RFC 7838), with the
+    /// parameters that do not name it at their defaults.
+    #[cfg(all(feature = "alt-svc", feature = "tls"))]
+    pub(super) via: Option<Arc<Alternative>>,
+}
+
+impl Key {
+    pub(super) fn new(secure: bool, host: String, port: u16) -> Self {
+        Self {
+            secure,
+            host,
+            port,
+            #[cfg(all(feature = "alt-svc", feature = "tls"))]
+            via: None,
+        }
+    }
+
+    /// The host and port to connect to.
+    pub(super) fn address(&self) -> (&str, u16) {
+        #[cfg(all(feature = "alt-svc", feature = "tls"))]
+        if let Some(via) = &self.via {
+            let host = via.host().map_or(self.host.as_str(), unbracketed);
+            return (host, via.port());
+        }
+        (&self.host, self.port)
+    }
+}
+
+/// A URI host without the brackets of an IP literal.
+pub(super) fn unbracketed(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host)
 }
 
 /// A connection with its transport.
@@ -51,6 +88,14 @@ impl Pool {
             idle.remove(key);
         }
         found
+    }
+
+    /// Whether [`take`](Self::take) has a connection to `key`.
+    #[cfg(all(feature = "alt-svc", feature = "h2", feature = "tls"))]
+    pub(super) fn has(&self, key: &Key) -> bool {
+        let idle = self.idle.lock().unwrap_or_else(|e| e.into_inner());
+        idle.get(key)
+            .is_some_and(|list| list.iter().any(|(_, since)| since.elapsed() < self.timeout))
     }
 
     fn put(&self, key: Key, pooled: Pooled) {

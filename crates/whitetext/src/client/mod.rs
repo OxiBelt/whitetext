@@ -38,7 +38,8 @@
 //!
 //! With the `alt-svc` feature, the client keeps the alternative services
 //! that servers advertise (RFC 7838), which [`Client::alternatives`]
-//! returns; it does not connect to them.
+//! returns. With `tls` too, `Builder::use_alternatives` makes it send the
+//! `https` requests of an origin to them.
 //!
 //! With the `extended-connect` feature and HTTP/2, a `CONNECT` request
 //! with a [`RequestHead::protocol`], such as `websocket`, is an extended
@@ -523,14 +524,16 @@ impl Client {
                 .send(key, head, body, &connector, on_informational.cloned())
                 .await;
         }
-        self.dispatch_http1(key, head, body, on_informational).await
+        self.dispatch_http1(key, None, head, body, on_informational)
+            .await
     }
 
-    /// Sends a prepared request over HTTP/1.1, on an idle connection if
-    /// there is one.
+    /// Sends a prepared request over HTTP/1.1, on `first`, with whether it
+    /// was used before, or on an idle connection if there is one.
     async fn dispatch_http1(
         &self,
         key: &Key,
+        first: Option<(pool::Pooled, bool)>,
         head: RequestHead,
         body: Body,
         on_informational: Option<&OnInformational>,
@@ -540,8 +543,9 @@ impl Client {
         } else {
             None
         };
-        let (pooled, reused) = match self.inner.pool.take(key) {
-            Some(pooled) => (pooled, true),
+        let idle = || Some((self.inner.pool.take(key)?, true));
+        let (pooled, reused) = match first.or_else(idle) {
+            Some(first) => first,
             None => (self.connect(key).await?, false),
         };
         let retry_head = retry.as_ref().map(|_| head.clone());
@@ -580,17 +584,10 @@ impl Client {
         }
         let secure = *scheme == Scheme::HTTPS;
         let authority = head.authority.as_ref().ok_or(ErrorKind::InvalidUri)?;
-        let host = authority.host();
-        let host = host
-            .strip_prefix('[')
-            .and_then(|h| h.strip_suffix(']'))
-            .unwrap_or(host);
+        let host = pool::unbracketed(authority.host());
         let default_port = if secure { 443 } else { 80 };
-        let key = Key {
-            secure,
-            host: host.to_ascii_lowercase(),
-            port: authority.port().unwrap_or(default_port),
-        };
+        let port = authority.port().unwrap_or(default_port);
+        let key = Key::new(secure, host.to_ascii_lowercase(), port);
         head.version = Version::Http11;
         if let Some(agent) = &self.inner.config.user_agent
             && !head.headers.contains(HeaderName::USER_AGENT)
@@ -673,7 +670,7 @@ impl Client {
         if key.secure {
             return self.connect_tls(key).await;
         }
-        let connect = TcpStream::connect((key.host.as_str(), key.port));
+        let connect = TcpStream::connect(key.address());
         let stream = match self.inner.config.connect_timeout {
             Some(timeout) => tokio::time::timeout(timeout, connect)
                 .await
