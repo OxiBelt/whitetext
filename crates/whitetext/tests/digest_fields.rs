@@ -4,9 +4,11 @@
 #![cfg(all(feature = "digest-fields", feature = "rustcrypto"))]
 #![allow(clippy::unwrap_used)]
 
+use std::time::Duration;
+
 use whitetext::integrity::{Integrity, IntegrityError};
 use whitetext::security::crypto::rustcrypto::provider;
-use whitetext::security::digest_fields::IntegrityField;
+use whitetext::security::digest_fields::{CONTENT_DIGEST, IntegrityField};
 use whitetext::{Body, ErrorKind, Method, Request, RequestHead, Uri};
 
 /// The example of RFC 9530 Appendix B.1.
@@ -43,4 +45,33 @@ async fn other_content_does_not_match() {
         error.unwrap_err().kind(),
         ErrorKind::Integrity(IntegrityError::Mismatch(IntegrityField::Content))
     ));
+}
+
+/// Nothing is read ahead, and dropping the body drops what it reads from,
+/// which closes a connection whose peer stalls.
+#[tokio::test]
+async fn bodies_are_digested_as_they_are_read() {
+    let integrity = Integrity::new(provider());
+    for add in [false, true] {
+        let (mut sender, body) = Body::channel(1);
+        let mut head = request("").into_parts().0;
+        let request = if add {
+            let request = Request::new(head, body);
+            integrity.add_to_request(request, &[IntegrityField::Content])
+        } else {
+            head.headers.insert(CONTENT_DIGEST, DIGEST.parse().unwrap());
+            integrity.verify_request(Request::new(head, body))
+        };
+        let mut body = request.body;
+        let ahead = tokio::time::timeout(Duration::from_millis(50), sender.demanded()).await;
+        assert!(ahead.is_err(), "read before its reader (add: {add})");
+        sender.send_data("{\"he").await.unwrap();
+        assert_eq!(body.data().await.unwrap().unwrap(), b"{\"he");
+        // The reader waits for more, gives up and drops the body.
+        let more = tokio::time::timeout(Duration::from_millis(50), body.data()).await;
+        assert!(more.is_err());
+        assert!(!sender.is_closed());
+        drop(body);
+        assert!(sender.is_closed(), "add: {add}");
+    }
 }

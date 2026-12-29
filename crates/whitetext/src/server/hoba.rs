@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use whitetext_core::auth::Challenge;
-use whitetext_core::{Request, Response, ResponseHead, StatusCode};
+use whitetext_core::origin::Origin;
+use whitetext_core::{Request, RequestHead, Response, ResponseHead, StatusCode};
 use whitetext_security::crypto::{CryptoError, CryptoProvider, HashAlgorithm, VerifyingKey};
 use whitetext_security::hoba::{
     Algorithm, ChallengeKey, ClientResult, Error, HobaChallenge, IssuedChallenge, to_be_signed,
@@ -31,7 +32,10 @@ const DEFAULT_MAX_USED: usize = 65_536;
 /// nobody used yet: their clients get a new one.
 ///
 /// Servers that share the secret and the settings accept the challenges of
-/// each other, but each only knows which ones it has seen used itself.
+/// each other, but each only knows which ones it has seen used itself. So
+/// does a server that starts again with the same secret: a signature from
+/// before is accepted once more until its challenge expires. A new secret at
+/// each start avoids that.
 pub struct HobaChallenges {
     provider: &'static CryptoProvider,
     key: ChallengeKey,
@@ -48,8 +52,9 @@ impl HobaChallenges {
     /// one made for another server is of no use here.
     ///
     /// `secret` is at least 32 random octets, which make challenges that
-    /// others cannot. With a new one at each start, clients that were about
-    /// to answer get a new challenge.
+    /// others cannot. With a new one at each start, which is best for a
+    /// server of its own, clients that were about to answer get a new
+    /// challenge.
     ///
     /// Fails if the origin or the secret is not that, and if the provider
     /// lacks SHA-256.
@@ -99,10 +104,22 @@ impl HobaChallenges {
     }
 
     /// How many used challenges are remembered (default 65,536, at least
-    /// one), of about 100 octets each.
+    /// one), of about 150 octets each.
     pub fn max_used(mut self, max: usize) -> Self {
         self.used = Mutex::new(Nonces::new(max));
         self
+    }
+
+    /// Whether the request went to the host and port of the origin.
+    fn is_for(&self, head: &RequestHead) -> bool {
+        let Ok(own) = Origin::parse(self.origin.as_bytes()) else {
+            return false;
+        };
+        let (Some(scheme), Some(authority)) = (own.scheme(), &head.authority) else {
+            return false;
+        };
+        let asked = format!("{}://{}", scheme.as_str(), authority.as_str());
+        Origin::parse(asked.as_bytes()).is_ok_and(|asked| asked.same_origin(&own))
     }
 
     /// A new challenge.
@@ -176,6 +193,16 @@ fn now() -> u64 {
 /// is not known or did not sign it gets 401 (Unauthorized) with a new
 /// challenge; malformed credentials get 400 (Bad Request).
 ///
+/// So does a request whose host and port are not those of the origin that
+/// the signature covers (§5.2.2), unless [`any_host`](Self::any_host) is
+/// on: a server of several origins needs one wrapper for each. The scheme
+/// is not compared, since a proxy in front may have taken the TLS off.
+///
+/// A client that gets 425 (Too Early) sends the same request again
+/// (RFC 8470 §5.2), with the same signature, whose challenge is used then:
+/// a [`RejectEarlyData`](super::RejectEarlyData) goes around this wrapper,
+/// not into it.
+///
 /// Use it over TLS: the identifier of a key is the same each time, and the
 /// signature covers neither the method and target nor the content (§8.1).
 /// Keys are registered before (§6.1), as the application sees fit.
@@ -208,6 +235,7 @@ pub struct RequireHoba<S, F> {
     inner: S,
     lookup: F,
     challenges: Arc<HobaChallenges>,
+    any_host: bool,
 }
 
 impl<S, F> RequireHoba<S, F> {
@@ -218,7 +246,17 @@ impl<S, F> RequireHoba<S, F> {
             inner,
             lookup,
             challenges: challenges.into(),
+            any_host: false,
         }
+    }
+
+    /// Whether requests to any host are accepted with a signature for the
+    /// origin of the challenges (default no). This is for a proxy in front
+    /// that changes `Host`, which then has to see to it that only requests
+    /// to that origin come here.
+    pub fn any_host(mut self, any: bool) -> Self {
+        self.any_host = any;
+        self
     }
 
     /// The wrapped service.
@@ -259,6 +297,9 @@ where
             Err(Error::NotHoba) => return self.challenge(),
             Err(_) => return status(StatusCode::BAD_REQUEST),
         };
+        if !self.any_host && !self.challenges.is_for(&request.head) {
+            return self.challenge();
+        }
         let Some((identity, key)) = (self.lookup)(result.kid()) else {
             return self.challenge();
         };
