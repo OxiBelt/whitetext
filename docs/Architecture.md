@@ -1700,8 +1700,8 @@ message by the key ID in its content.
   decryption takes only that one off, so that compressed content under it goes
   on to `decompress`. `Content-Length`, `Content-Digest` and `Repr-Digest` go
   in both directions. Encryption also removes `Unencoded-Digest`, which would
-  tell what short content is. An encrypted response has a weak `ETag`, since the same
-  content is encrypted differently each time.
+  tell what short content is. An encrypted response has a weak `ETag`, since
+  the same content is encrypted differently each time.
 
 ## Open design questions
 
