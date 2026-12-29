@@ -37,7 +37,7 @@ impl Key {
     }
 
     /// Whether it is an alternative service of its origin.
-    #[cfg(all(feature = "h2", feature = "tls"))]
+    #[cfg(feature = "tls")]
     pub(super) fn is_alternative(&self) -> bool {
         #[cfg(feature = "alt-svc")]
         return self.via.is_some();
@@ -99,8 +99,8 @@ impl Pool {
         found
     }
 
-    /// Whether [`take`](Self::take) has a connection to `key`.
-    #[cfg(all(feature = "alt-svc", feature = "h2", feature = "tls"))]
+    /// Whether there is an idle connection to `key` that is still fresh.
+    #[cfg(feature = "tls")]
     pub(super) fn has(&self, key: &Key) -> bool {
         let idle = self.idle.lock().unwrap_or_else(|e| e.into_inner());
         idle.get(key)
@@ -117,6 +117,13 @@ impl Pool {
             list.remove(0);
         }
         list.push((pooled, Instant::now()));
+    }
+}
+
+impl super::Inner {
+    /// The state of a new HTTP/1.1 connection.
+    pub(super) fn http1(&self) -> ClientConnection {
+        ClientConnection::with_options(self.config.limits, whitetext_h1::write::TargetForm::Origin)
     }
 }
 

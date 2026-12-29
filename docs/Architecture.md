@@ -596,8 +596,24 @@ In the client:
 
 - `client::Builder::tls` takes a browntls `ClientConfig`, which decides what
   certificates are trusted; without one, `https` is refused. The client sets
-  the ALPN list and turns off early data and client authentication after the
-  handshake.
+  the ALPN list and turns off client authentication after the handshake, and
+  early data unless `early_data` turns it on.
+- `client::Builder::early_data` (feature `early-data`, off by default) sends
+  requests in TLS early data (RFC 8470, `client/tls/early.rs`). Only the
+  request that a connection is opened for goes out in it, whole, and only if
+  its method is safe, it has no content, a TLS session of the server allows
+  that much early data, and its credentials do not depend on the handshake
+  (`ConcealedKeys`). The client completes the handshake before it sends or
+  reads anything else, within the connect timeout. If the server declines
+  the early data, the connection starts anew with the protocol that ALPN
+  selected, and the request goes out again; a 425 (Too Early) makes the
+  client repeat the request once after the handshake, unless the request has
+  an `Early-Data` field, whose 425 a gateway must forward; and a handshake
+  that fails after early data is tried once more without, on a new
+  connection (RFC 8446 §D.3). The TLS session tells which protocol the
+  request goes out in, HTTP/1.1 or HTTP/2 with the client's preface before
+  it. Of the requests that share an attempt to connect, only the one that
+  started it goes out early.
 - The certificate must be valid for the host of the request
   (`ServerIdentity`), a name or an IP address. A host that no certificate can
   name fails before anything is sent.
@@ -1172,7 +1188,7 @@ the `whitetext` crate re-exports:
 | Methods, status codes and field names | none | RFC 5789, 6585, 7725, 8297, 8470, 4918, 5842, 3229, 2295 | Done |
 | 103 Early Hints: `server::Informational`, `Client::request_with_informational` | none | RFC 8297 | Done |
 | `patch::AcceptPatch`: `Accept-Patch` parsing and writing, media type matching, the 415 answer | `patch` | RFC 5789 | Done |
-| `early_data`: marking, the default 425 policy for unsafe methods, removal from responses, `Connection` check; `server::RejectEarlyData` (Tokio) | `early-data` | RFC 8470 | Done |
+| `early_data`: marking, the default 425 policy for unsafe methods, removal from responses, `Connection` check; `server::RejectEarlyData` and, with `tls`, `client::Builder::early_data` ([in the client](#tls)) (Tokio); the server accepts no early data in its own TLS | `early-data` | RFC 8470 | Done |
 | `legal`: 451 answers with a `blocked-by` link | none | RFC 7725 | Done |
 | `delta`: `A-IM` with weights, `IM`, `Delta-Base`, a server's view of a delta request (`A-IM` with a delta coding and `If-None-Match` entity tags), the 226 and 406 heads, the `retain` hint (with `cache`); no delta or compression formats, and the cache never stores a 226 | `delta` | RFC 3229 | Done |
 | `tcn`: `Negotiate`, `TCN`, `Variant-Vary`, structured entity tags, list and choice responses with the 506 check; feature tags, sets, predicates and features attributes, `Accept-Features` with three-valued truth; `Alternates` with variant descriptions; no remote variant selection algorithm (RFC 2295 defines none) | `tcn` | RFC 2295 | Done |
