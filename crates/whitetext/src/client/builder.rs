@@ -52,9 +52,9 @@ pub(super) struct Config {
     /// The HTTP/2 settings, when requests use `h2c` with prior knowledge.
     #[cfg(feature = "h2")]
     pub(super) http2: Option<whitetext_h2::Config>,
-    /// The TLS configuration, when `https` is supported.
+    /// The TLS settings, with a configuration when `https` is supported.
     #[cfg(feature = "tls")]
-    pub(super) tls: Option<Arc<browntls::ClientConfig>>,
+    pub(super) tls: tls::Settings,
     /// The HTTP/2 settings of `https` connections, when they offer it.
     #[cfg(all(feature = "h2", feature = "tls"))]
     pub(super) https_http2: Option<whitetext_h2::Config>,
@@ -111,7 +111,7 @@ impl Default for Config {
             #[cfg(feature = "h2")]
             http2: None,
             #[cfg(feature = "tls")]
-            tls: None,
+            tls: tls::Settings::default(),
             #[cfg(all(feature = "h2", feature = "tls"))]
             https_http2: Some(tls::http2_config(Default::default())),
             #[cfg(all(feature = "extended-connect", feature = "tls"))]

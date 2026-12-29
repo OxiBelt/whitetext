@@ -55,17 +55,27 @@ pub(crate) fn version(protocol: &str) -> &'static str {
 /// are extended `CONNECT` streams.
 pub(crate) fn client(protocol: &str) -> Result<client::Builder, String> {
     let Transport { tls, http2 } = transport(protocol);
-    let builder = Client::builder();
     if !tls {
-        return Ok(builder.http2_prior_knowledge(http2));
+        return Ok(Client::builder().http2_prior_knowledge(http2));
     }
-    let config = ClientConfig::builder()
-        .with_root_certificates(roots()?)
-        .with_no_client_auth();
-    Ok(builder
+    Ok(tls_client(protocol, client_config()?))
+}
+
+/// A client of `protocol`, one over TLS. Clients with clones of one
+/// configuration share the TLS sessions but no connections.
+pub(crate) fn tls_client(protocol: &str, config: ClientConfig) -> client::Builder {
+    let Transport { http2, .. } = transport(protocol);
+    Client::builder()
         .tls(config)
         .https_http2(http2)
-        .https_extended_connect(http2))
+        .https_extended_connect(http2)
+}
+
+/// The TLS configuration of the clients.
+pub(crate) fn client_config() -> Result<ClientConfig, String> {
+    Ok(ClientConfig::builder()
+        .with_root_certificates(roots()?)
+        .with_no_client_auth())
 }
 
 /// A server of `protocol`: with HTTP/2 it also speaks HTTP/1.1, and

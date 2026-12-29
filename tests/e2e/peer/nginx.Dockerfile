@@ -21,4 +21,8 @@ COPY nginx-auth.conf /etc/nginx/whitetext-e2e-auth.conf
 COPY htpasswd /etc/nginx/whitetext-e2e.htpasswd
 # The client certificate scenarios.
 COPY nginx-identity.conf /etc/nginx/whitetext-e2e-identity.conf
+# The early data scenarios: two servers share the key of their session
+# tickets, which is new in every build.
+COPY nginx-early-data.conf /etc/nginx/whitetext-e2e-early-data.conf
+RUN umask 077 && head -c 80 /dev/urandom > /etc/nginx/whitetext-e2e-ticket.key
 CMD ["nginx", "-c", "/etc/nginx/whitetext-e2e.conf", "-g", "daemon off;"]

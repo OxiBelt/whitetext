@@ -315,7 +315,8 @@ async fn hints_over_both(protocol: &str, cleartext: &str, tls: &str) -> Result<(
     hint(&client, cleartext, false, "").await
 }
 
-fn print(results: Vec<(&str, Result<(), Failure>)>) -> Result<(), Failure> {
+/// Prints a line per check and names those that failed.
+pub(crate) fn print(results: Vec<(&str, Result<(), Failure>)>) -> Result<(), Failure> {
     let mut failed = Vec::new();
     for (name, result) in results {
         match result {
