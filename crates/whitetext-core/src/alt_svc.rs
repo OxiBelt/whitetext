@@ -379,8 +379,8 @@ impl Cached {
 /// pass over it.
 ///
 /// An alternative that does not work ([`failed`](Self::failed)) is not
-/// [`usable`](Self::usable) for a while, also when it is advertised again:
-/// for [`FIRST_RETRY`](Self::FIRST_RETRY) seconds, and twice as long each
+/// [`usable`](Self::usable) for a while, also when it is advertised again,
+/// unless a full cache dropped it: for [`FIRST_RETRY`](Self::FIRST_RETRY) seconds, and twice as long each
 /// time it fails again, up to [`LAST_RETRY`](Self::LAST_RETRY).
 #[derive(Clone, Debug)]
 pub struct Cache {
@@ -412,11 +412,12 @@ impl Cache {
     /// seconds old (its `Age` field, RFC 9111 §5.1) when it came at `now`:
     /// it replaces what the origin advertised before (§3.1), and `clear`
     /// removes it. An alternative that failed and is advertised again is
-    /// still not tried before its time.
+    /// still not tried before its time: one that is left out meanwhile is
+    /// remembered until then as no longer fresh, if there is room.
     pub fn update(&mut self, origin: &str, value: &AltSvc, now: u64, age: u64) {
-        let AltSvc::Alternatives(list) = value else {
-            self.origins.remove(origin);
-            return;
+        let list = match value {
+            AltSvc::Alternatives(list) => list.as_slice(),
+            AltSvc::Clear => &[],
         };
         // At most 16 comparisons per element of the value, which was
         // parsed already: linear in its size.
@@ -433,6 +434,18 @@ impl Cache {
                     expires: now.saturating_add(a.max_age - age),
                     failures: known.map_or(0, |e| e.failures),
                     retry_at: known.map_or(0, |e| e.retry_at),
+                });
+            }
+        }
+        for failed in known.iter().filter(|e| e.retry_at > now) {
+            if entries.len() == Self::MAX_ALTERNATIVES {
+                break;
+            }
+            let same = |e: &Cached| e.alternative.same_service(&failed.alternative);
+            if !entries.iter().any(same) {
+                entries.push(Cached {
+                    expires: failed.expires.min(now),
+                    ..failed.clone()
                 });
             }
         }
