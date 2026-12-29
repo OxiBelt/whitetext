@@ -164,7 +164,6 @@ use whitetext_core::{
     Version,
 };
 use whitetext_h1::Limits;
-use whitetext_h1::conn::ClientConnection;
 
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
@@ -233,9 +232,9 @@ struct Config {
     /// The HTTP/2 settings, when requests use `h2c` with prior knowledge.
     #[cfg(feature = "h2")]
     http2: Option<whitetext_h2::Config>,
-    /// The TLS configuration, when `https` is supported.
+    /// The TLS settings, with a configuration when `https` is supported.
     #[cfg(feature = "tls")]
-    tls: Option<Arc<browntls::ClientConfig>>,
+    tls: tls::Settings,
     /// The HTTP/2 settings of `https` connections, when they offer it.
     #[cfg(all(feature = "h2", feature = "tls"))]
     https_http2: Option<whitetext_h2::Config>,
@@ -289,7 +288,7 @@ impl Default for Config {
             #[cfg(feature = "h2")]
             http2: None,
             #[cfg(feature = "tls")]
-            tls: None,
+            tls: tls::Settings::default(),
             #[cfg(all(feature = "h2", feature = "tls"))]
             https_http2: Some(tls::http2_config(Default::default())),
             #[cfg(all(feature = "extended-connect", feature = "tls"))]
@@ -972,10 +971,7 @@ impl Inner {
     fn pooled(&self, io: Stream) -> pool::Pooled {
         pool::Pooled {
             io,
-            conn: ClientConnection::with_options(
-                self.config.limits,
-                whitetext_h1::write::TargetForm::Origin,
-            ),
+            conn: self.http1(),
         }
     }
 
