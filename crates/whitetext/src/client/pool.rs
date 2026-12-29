@@ -53,6 +53,14 @@ impl Pool {
         found
     }
 
+    /// Whether there is an idle connection to `key` that is still fresh.
+    #[cfg(feature = "tls")]
+    pub(super) fn has(&self, key: &Key) -> bool {
+        let idle = self.idle.lock().unwrap_or_else(|e| e.into_inner());
+        idle.get(key)
+            .is_some_and(|list| list.iter().any(|(_, since)| since.elapsed() < self.timeout))
+    }
+
     fn put(&self, key: Key, pooled: Pooled) {
         if self.max_per_host == 0 {
             return;
@@ -63,6 +71,13 @@ impl Pool {
             list.remove(0);
         }
         list.push((pooled, Instant::now()));
+    }
+}
+
+impl super::Inner {
+    /// The state of a new HTTP/1.1 connection.
+    pub(super) fn http1(&self) -> ClientConnection {
+        ClientConnection::with_options(self.config.limits, whitetext_h1::write::TargetForm::Origin)
     }
 }
 
