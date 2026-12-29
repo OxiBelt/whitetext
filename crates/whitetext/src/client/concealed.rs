@@ -97,6 +97,11 @@ impl ConcealedKeys {
         Ok(self)
     }
 
+    /// Whether there is a key for `request`.
+    pub(super) fn covers(&self, request: &RequestHead) -> bool {
+        self.find(request).is_some()
+    }
+
     /// The key for `request`, with its number.
     fn find(&self, request: &RequestHead) -> Option<(usize, &ProtectionSpace, &ClientKey)> {
         self.keys
@@ -130,7 +135,7 @@ impl Client {
     /// Whether `request` will carry credentials that it does not have yet.
     #[cfg(feature = "cache")]
     pub(super) fn will_authenticate(&self, request: &RequestHead) -> bool {
-        self.inner.config.concealed.find(request).is_some()
+        self.inner.config.concealed.covers(request)
     }
 }
 

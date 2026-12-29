@@ -585,6 +585,27 @@ port>`, `strict-client <capability> <cleartext base> <TLS base> <file>` and
 `hsts-client <capability> <cleartext base> <TLS base>`; the clients print
 `PASS <check>` or `FAIL <check>: <why>` per check.
 
+## Early data scenarios
+
+[`early_data.py`](early_data.py) defines the scenarios of requests in TLS
+early data (0-RTT, RFC 8470), for `http1-tls` and `h2`. Their servers are two
+of nginx ([nginx-early-data.conf](peer/nginx-early-data.conf)) that share the
+key of their session tickets: the one on port 8447 accepts early data, the
+one on port 8448 declines it. They answer with `$ssl_early_data` and
+`$ssl_session_reused`. httpd has no early data and the whitetext server does
+not accept it, so the scenarios run in the jobs of the nginx suite only.
+
+- **curl** checks the server with its own early data (`--tls-earlydata`),
+  over HTTP/1.1: the first request is not early, the second is, and the third
+  gets 425 (Too Early).
+- **whitetext** sends the `GET` that opens a connection early, but no `POST`
+  and nothing that follows on the connection. A 425 makes it send the request
+  again after the handshake, unless the request has an `Early-Data` field. It
+  also sends the request again if the server declines the early data.
+
+The peer's command is `early-data-client <capability> <base> <declining
+base>`, which prints `PASS <check>` or `FAIL <check>: <why>` per check.
+
 The httpd suite uses the Debian image of httpd: mod_dav_fs keeps dead
 properties in a database of APR's default DBM driver, which the Alpine
 image lacks.

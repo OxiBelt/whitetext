@@ -99,9 +99,6 @@ pub enum MessageSignatureError {
     /// The signature covers a `Content-Digest` without a digest that can be
     /// checked, or one of content that the message does not have.
     ContentNotCovered,
-    /// The signature was used before, or its nonce is missing where one is
-    /// required.
-    Replayed,
 }
 
 impl fmt::Display for MessageSignatureError {
@@ -114,7 +111,6 @@ impl fmt::Display for MessageSignatureError {
             Self::ContentNotCovered => {
                 f.write_str("the signed content-digest is not that of the content")
             }
-            Self::Replayed => f.write_str("signature without a fresh nonce"),
         }
     }
 }

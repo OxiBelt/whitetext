@@ -170,7 +170,6 @@ use whitetext_core::{
     HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead, Scheme, Uri,
     Version,
 };
-use whitetext_h1::conn::ClientConnection;
 
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
@@ -715,10 +714,7 @@ impl Inner {
     fn pooled(&self, io: Stream) -> pool::Pooled {
         pool::Pooled {
             io,
-            conn: ClientConnection::with_options(
-                self.config.limits,
-                whitetext_h1::write::TargetForm::Origin,
-            ),
+            conn: self.http1(),
         }
     }
 
