@@ -58,6 +58,15 @@ impl Key {
         origin
     }
 
+    /// Whether it is an alternative service of its origin.
+    #[cfg(all(feature = "h2", feature = "tls"))]
+    pub(super) fn is_alternative(&self) -> bool {
+        #[cfg(feature = "alt-svc")]
+        return self.via.is_some();
+        #[cfg(not(feature = "alt-svc"))]
+        false
+    }
+
     /// The host and port to connect to.
     pub(super) fn address(&self) -> (&str, u16) {
         #[cfg(all(feature = "alt-svc", feature = "tls"))]

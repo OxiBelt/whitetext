@@ -113,6 +113,8 @@ impl Client {
         }
     }
 
+    /// `again` is why the request is sent again, and becomes whether it can
+    /// be once more.
     async fn send_negotiated(
         &self,
         key: &Key,
@@ -125,12 +127,21 @@ impl Client {
         let mut pool = true;
         // A request that was misdirected stays off shared connections.
         let shared = *again != Again::Alone;
+        let mut refused = *again == Again::Refused;
         for _ in 0..TRIES {
             let ready = match first.take() {
                 Some(ready) => ready,
                 None => {
-                    self.ready_negotiated(key, head.protocol.is_some(), pool, shared)
-                        .await?
+                    match self
+                        .ready_negotiated(key, head.protocol.is_some(), pool, shared)
+                        .await
+                    {
+                        // The origin can still take it, whatever the method.
+                        Err(_) if refused && key.is_alternative() => {
+                            return Err(h2::refused());
+                        }
+                        ready => ready?,
+                    }
                 }
             };
             let (pooled, reused) = match ready {
@@ -154,6 +165,7 @@ impl Client {
                         }
                         Outcome::Unsent(unsent_head, unsent_body) => {
                             (head, body) = (unsent_head, unsent_body);
+                            refused = true;
                             continue;
                         }
                     }
@@ -172,6 +184,7 @@ impl Client {
                 (Err(error), Some(retry)) if exchange::is_stale(&error) => {
                     (head, body) = retry;
                     pool = false;
+                    refused = false;
                 }
                 (result, _) => return result,
             }
