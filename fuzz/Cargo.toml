@@ -570,6 +570,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "connect_ip_link"
+path = "fuzz_targets/connect_ip_link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "connect_ip_routes"
+path = "fuzz_targets/connect_ip_routes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "bhttp_message"
 path = "fuzz_targets/bhttp_message.rs"
 test = false

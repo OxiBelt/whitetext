@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the targets `connect_ip_link`, two ends of an IP tunnel (RFC
+  9484) that exchange capsules and packets, and `connect_ip_routes`, route
+  sets and address pools against simple models.
 - `whitetext`: with `h1` and the `connect-ip` feature, which now enables
   `proxy-status` too, IP tunnels (RFC 9484) in the server.
   `server::IpProxy` serves `connect-ip` requests that come over TLS on a
