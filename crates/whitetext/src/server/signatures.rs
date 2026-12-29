@@ -87,15 +87,16 @@ impl<S> RequireSignature<S> {
     /// Accepts each signature once: it must have a `nonce`
     /// ([`MessageSigner::nonce`]), which must be new for its `keyid`.
     ///
-    /// The server keeps up to `max` nonces, of about 100 bytes each, for as
-    /// long as their signatures could be accepted. `max` should be more than
-    /// the requests that come in that time. If it is not enough, the key with
-    /// the most nonces loses its oldest one, and its signatures that are not
-    /// younger than that are refused. The nonces are those of this value:
-    /// servers that share the load do not know each other's, and a server
-    /// that restarts forgets them, so a signature is accepted once by each.
-    /// Naming the server's authority in the signature (`@target-uri`, as by
-    /// default) helps with servers of different names.
+    /// The server keeps up to `max` nonces, of about 150 bytes each and up
+    /// to 1 KiB for each key that has some, for as long as their signatures
+    /// could be accepted. `max` should be more than the requests that come
+    /// in that time. If it is not enough, the key with the most nonces loses
+    /// its oldest one, and its signatures that are not younger than that are
+    /// refused. The nonces are those of this value: servers that share the
+    /// load do not know each other's, and a server that restarts forgets
+    /// them, so a signature is accepted once by each. Naming the server's
+    /// authority in the signature (`@target-uri`, as by default) helps with
+    /// servers of different names.
     ///
     /// The nonce is spent before the content is read.
     pub fn unique_nonces(mut self, max: usize) -> Self {

@@ -6,6 +6,7 @@
 
 mod hoba_key;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use whitetext::security::crypto::rustcrypto::provider;
 use whitetext::security::hoba::{ClientResult, Error, HobaChallenge, hashed_kid};
 use whitetext::server::{HobaChallenges, RequireHoba, Server, Service};
 use whitetext::{
-    Body, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
+    Authority, Body, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
     StatusCode, Uri,
 };
 
@@ -127,6 +128,43 @@ async fn refused_signatures() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
+/// A signature for one host is of no use at another one behind the same
+/// server (§5.2.2).
+#[tokio::test]
+async fn requests_to_other_hosts() {
+    let strict = service(challenges(ORIGIN));
+    let any = |challenges| {
+        let key = verifying_key();
+        let ok = |_: Request<Body>, _: ()| async {
+            Response::new(ResponseHead::new(StatusCode::OK), Body::empty())
+        };
+        RequireHoba::new(challenges, move |_: &str| Some(((), Arc::clone(&key))), ok).any_host(true)
+    };
+    let any = any(challenges(ORIGIN));
+    for (host, same) in [
+        ("EXAMPLE.com", true),
+        ("example.com:80", true),
+        ("example.com:443", false),
+        ("other.example", false),
+    ] {
+        let to = |credentials: &Credentials| {
+            let mut request = request(Some(credentials));
+            request.head.authority = Some(Authority::from_bytes(host.as_bytes()).unwrap());
+            request
+        };
+        let fresh = challenge(&strict.call(request(None)).await);
+        let response = strict.call(to(&sign(ORIGIN, &fresh))).await;
+        assert_eq!(response.status() == StatusCode::OK, same, "{host}");
+        let fresh = challenge(&any.call(request(None)).await);
+        let response = any.call(to(&sign(ORIGIN, &fresh))).await;
+        assert_eq!(response.status(), StatusCode::OK, "{host}");
+    }
+    let fresh = challenge(&strict.call(request(None)).await);
+    let mut nowhere = request(Some(&sign(ORIGIN, &fresh)));
+    nowhere.head.authority = None;
+    challenge(&strict.call(nowhere).await);
+}
+
 #[tokio::test]
 async fn times_and_limits() {
     let expired = service(challenges(ORIGIN).lifetime(Duration::ZERO));
@@ -134,21 +172,25 @@ async fn times_and_limits() {
     tokio::time::sleep(Duration::from_millis(1100)).await;
     challenge(&expired.call(request(Some(&sign(ORIGIN, &first)))).await);
 
-    // With room for one, a challenge as old as a forgotten one is refused.
-    let full = service(challenges(ORIGIN).max_used(1));
-    let mut open = Vec::new();
-    for _ in 0..3 {
-        open.push(challenge(&full.call(request(None)).await));
-    }
-    let mut accepted = 0;
-    for challenge in &open {
-        let response = full.call(request(Some(&sign(ORIGIN, challenge)))).await;
-        accepted += usize::from(response.status() == StatusCode::OK);
-    }
-    assert!((1..=3).contains(&accepted), "{accepted}");
-    for challenge in &open {
-        let response = full.call(request(Some(&sign(ORIGIN, challenge)))).await;
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    // With room for one, an unused challenge that is not younger than a
+    // forgotten one is refused.
+    for (max, status) in [(1, StatusCode::UNAUTHORIZED), (2, StatusCode::OK)] {
+        let server = service(challenges(ORIGIN).max_used(max));
+        let unused = challenge(&server.call(request(None)).await);
+        let forgotten = challenge(&server.call(request(None)).await);
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        let younger = challenge(&server.call(request(None)).await);
+        for (challenge, expected) in [
+            (&forgotten, StatusCode::OK),
+            (&younger, StatusCode::OK),
+            (&unused, status),
+            (&forgotten, StatusCode::UNAUTHORIZED),
+            (&younger, StatusCode::UNAUTHORIZED),
+        ] {
+            let request = request(Some(&sign(ORIGIN, challenge)));
+            let response = server.call(request).await;
+            assert_eq!(response.status(), expected, "room for {max}");
+        }
     }
 
     let error = HobaChallenges::new(provider(), &SECRET, "https://example.com");
@@ -162,14 +204,25 @@ type Seen = Arc<Mutex<Vec<Option<HeaderValue>>>>;
 
 /// A server on loopback, whose origin the challenges have.
 async fn serve(settings: impl FnOnce(HobaChallenges) -> HobaChallenges) -> (String, Seen) {
+    serve_as(Arc::default(), settings).await
+}
+
+/// The same, which knows none of its challenges while it is `forgetful`.
+async fn serve_as(
+    forgetful: Arc<AtomicBool>,
+    settings: impl FnOnce(HobaChallenges) -> HobaChallenges,
+) -> (String, Seen) {
     let server = Server::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", server.local_addr().unwrap());
     let service = Arc::new(service(settings(challenges(&origin))));
     let seen = Seen::default();
     let log = Arc::clone(&seen);
-    tokio::spawn(server.serve(move |request: Request<Body>| {
+    tokio::spawn(server.serve(move |mut request: Request<Body>| {
         let value = request.headers().get(HeaderName::AUTHORIZATION).cloned();
         log.lock().unwrap().push(value);
+        if forgetful.load(Ordering::Relaxed) {
+            request.headers_mut().remove(HeaderName::AUTHORIZATION);
+        }
         let service = Arc::clone(&service);
         async move { service.call(request).await }
     }));
@@ -200,6 +253,7 @@ async fn the_client_answers() {
         let response = post(&client, &origin).await;
         assert_eq!(response.body.collect().await.unwrap(), b"ada note");
     }
+    let log = Arc::clone(&seen);
     let seen = std::mem::take(&mut *seen.lock().unwrap());
     let sent: Vec<bool> = seen.iter().map(Option::is_some).collect();
     assert_eq!(sent, [false, true, false, true]);
@@ -210,10 +264,11 @@ async fn the_client_answers() {
     // Of another realm, or only over TLS.
     let realm = authenticator(space.clone().with_realm("mail"));
     let secure = authenticator(space).allow_insecure_http(false);
-    for authenticator in [unknown, realm, secure] {
+    for (authenticator, requests) in [(unknown, 2), (realm, 1), (secure, 1)] {
         let client = Client::builder().authenticator(authenticator).build();
         let response = post(&client, &origin).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(log.lock().unwrap().drain(..).count(), requests);
     }
 }
 
@@ -241,6 +296,43 @@ async fn preemptive() {
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(post(&client, &origin).await.status(), StatusCode::OK);
     assert_eq!(seen.lock().unwrap().len(), 4);
+}
+
+/// What the server refuses is not sent again before it asks.
+#[tokio::test]
+async fn refused_credentials_are_dropped() {
+    let forgetful = Arc::new(AtomicBool::new(false));
+    let (origin, seen) = serve_as(Arc::clone(&forgetful), |c| c.max_age(60)).await;
+    let space = ProtectionSpace::new(&origin).unwrap();
+    let sent = || -> Vec<bool> {
+        let seen = std::mem::take(&mut *seen.lock().unwrap());
+        seen.iter().map(Option::is_some).collect()
+    };
+    // The answer is refused.
+    let unknown = authenticator(space.clone()).with_kid("b3RoZXI").unwrap();
+    let client = Client::builder()
+        .authenticator(unknown.preemptive(true))
+        .build();
+    for _ in 0..2 {
+        let response = post(&client, &origin).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(sent(), [false, true, false, true]);
+
+    // What was kept is refused, and the request cannot be sent again.
+    let kept = authenticator(space).preemptive(true);
+    let client = Client::builder().authenticator(kept).build();
+    assert_eq!(post(&client, &origin).await.status(), StatusCode::OK);
+    forgetful.store(true, Ordering::Relaxed);
+    for _ in 0..2 {
+        let (tx, body) = Body::channel(1);
+        tx.finish();
+        let uri = Uri::from_bytes(origin.as_bytes()).unwrap();
+        let head = RequestHead::from_uri(Method::POST, uri);
+        let response = client.request(Request::new(head, body)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(sent(), [false, true, true, false]);
 }
 
 #[test]

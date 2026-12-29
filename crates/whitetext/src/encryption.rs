@@ -70,11 +70,18 @@ use crate::error::{Error, ErrorKind};
 pub const DEFAULT_RECORD_SIZE: u32 = 4096;
 
 /// The digests of the content as it is on the wire (RFC 9530), which do not
-/// survive its encryption or decryption.
-const DIGESTS: [HeaderName; 2] = [
+/// survive its encryption or decryption, and that of the content without
+/// any coding.
+const DIGESTS: [HeaderName; 3] = [
     HeaderName::from_static("content-digest"),
     HeaderName::from_static("repr-digest"),
+    UNENCODED_DIGEST,
 ];
+
+/// Whoever knows it can tell what short content was encrypted, so it is not
+/// sent with that (draft-ietf-httpbis-unencoded-digest §7). It is right for
+/// decrypted content.
+const UNENCODED_DIGEST: HeaderName = HeaderName::from_static("unencoded-digest");
 
 /// Why content could not be encrypted, or was refused.
 #[non_exhaustive]
@@ -239,7 +246,9 @@ impl Encryption {
     /// differently each time. Empty content is encrypted too, so that the
     /// recipient knows that it is meant to be empty.
     ///
-    /// Without content (`HEAD`, 1xx, 204, 304) only the fields change. Fails
+    /// Without content (`HEAD`, 1xx, 204, 205, 304) only the fields change.
+    /// The digests of the content are removed, `Unencoded-Digest` above all,
+    /// which would tell what it is. Fails
     /// with [`EncryptionError::NotEncrypted`] for a part of the content (206),
     /// which would have to be a part of the encrypted one.
     pub fn encrypt_response(
@@ -251,14 +260,13 @@ impl Encryption {
         if is_partial(&head) {
             return Err(EncryptionError::NotEncrypted);
         }
-        if head.status.is_informational()
-            || head.status == StatusCode::NO_CONTENT
-            || is_tunnel(method, &head)
-        {
+        if head.status.is_informational() || is_empty(head.status) || is_tunnel(method, &head) {
             return Ok(Response::new(head, body));
         }
         weaken(&mut head.headers);
-        if head.status != StatusCode::NOT_MODIFIED {
+        if head.status == StatusCode::NOT_MODIFIED {
+            remove_digests(&mut head.headers, true);
+        } else {
             encrypted(&mut head.headers);
             if *method != Method::HEAD {
                 body = self.encrypt_body(body)?;
@@ -385,8 +393,8 @@ impl Decryption {
     ///
     /// Fails with [`EncryptionError::NotEncrypted`] if the content of a
     /// successful response is not encrypted, empty content included, or is a
-    /// part (206). Responses without content (`HEAD`, 1xx, 204, 304) stay as
-    /// they are, and so does the content of others, such as error messages,
+    /// part (206). Responses without content (`HEAD`, 1xx, 204, 205, 304) stay
+    /// as they are, and so does the content of others, such as error messages,
     /// if it is not encrypted: it can be from anybody.
     pub fn decrypt_response(
         &self,
@@ -396,7 +404,8 @@ impl Decryption {
         let Response { mut head, mut body } = response;
         if *method == Method::HEAD
             || head.status.is_informational()
-            || matches!(head.status.as_u16(), 204 | 304)
+            || head.status == StatusCode::NOT_MODIFIED
+            || is_empty(head.status) && body.is_empty()
             || is_tunnel(method, &head)
         {
             return Ok(Response::new(head, body));
@@ -416,6 +425,12 @@ impl Decryption {
 /// Whether the response has only a part of the content.
 fn is_partial(head: &ResponseHead) -> bool {
     head.status == StatusCode::PARTIAL_CONTENT || head.headers.contains(HeaderName::CONTENT_RANGE)
+}
+
+/// Whether a response with `status` has no content of its own: 204 (No
+/// Content) and 205 (Reset Content, RFC 9110 §15.3.6).
+fn is_empty(status: StatusCode) -> bool {
+    matches!(status, StatusCode::NO_CONTENT | StatusCode::RESET_CONTENT)
 }
 
 /// Whether what follows the response is no content but a tunnel.
@@ -450,7 +465,7 @@ fn encrypted(headers: &mut HeaderMap) {
     );
     headers.remove(HeaderName::CONTENT_LENGTH);
     headers.remove(HeaderName::ACCEPT_RANGES);
-    remove_digests(headers);
+    remove_digests(headers, true);
 }
 
 /// Changes the fields of a message whose content gets decrypted: `false`, and
@@ -467,13 +482,17 @@ fn decrypted(headers: &mut HeaderMap) -> bool {
         headers.insert(HeaderName::CONTENT_ENCODING, value);
     }
     headers.remove(HeaderName::CONTENT_LENGTH);
-    remove_digests(headers);
+    remove_digests(headers, false);
     true
 }
 
-fn remove_digests(headers: &mut HeaderMap) {
+/// Removes the digests from the header or trailer section of a message that
+/// gets encrypted, or decrypted.
+fn remove_digests(headers: &mut HeaderMap, encrypted: bool) {
     for name in &DIGESTS {
-        headers.remove(name);
+        if encrypted || *name != UNENCODED_DIGEST {
+            headers.remove(name);
+        }
     }
 }
 
@@ -537,7 +556,8 @@ impl Crypted {
                     Codec::Ended => Ok(()),
                 },
                 Some(Ok(Frame::Trailers(mut trailers))) => {
-                    remove_digests(&mut trailers);
+                    let encrypts = matches!(self.codec, Codec::Encoder(_));
+                    remove_digests(&mut trailers, encrypts);
                     self.trailers = Some(trailers).filter(|trailers| !trailers.is_empty());
                     Ok(())
                 }

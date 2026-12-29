@@ -42,12 +42,16 @@ pub struct HobaRegistration {
 ///
 /// - `POST /.well-known/hoba/register` (§6.1) reads the form with the key,
 ///   checks it, and gives it with the rest of the request to `register`.
-///   A form that is not one for a key of 2048 bits or more gets 400 (Bad
-///   Request).
+///   A form that is not one for an RSA key gets 400 (Bad Request), content
+///   of another type 415 (Unsupported Media Type), and what is too long 413
+///   (Content Too Large). Whether a key of less than 2048 bits is refused is
+///   up to the provider; that of RustCrypto refuses it.
 /// - `POST /.well-known/hoba/getchal` (§6.4) answers with a new challenge.
 /// - `POST /.well-known/hoba/logout` (§6.3) goes to `inner` like other
 ///   requests: it needs the client's signature, so the `RequireHoba` service
-///   in it ends the session of the application there.
+///   in it ends the session of the application there. A server must not
+///   resume the TLS sessions of a session that ended (§6.3), which nothing
+///   here sees to: do not go by a resumed TLS session to tell who it is.
 ///
 /// Requests to these URIs in cleartext get 403 (Forbidden), as §6 requires
 /// TLS for them.

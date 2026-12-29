@@ -48,16 +48,22 @@ pub(super) fn registration(input: &mut Input<'_>) {
         key.to_bytes(PublicKeyFormat::SpkiDer).unwrap()
     };
     assert_eq!(spki(&*read_key), spki(key));
-    let is_hash = kid.trim_end_matches('=') == hashed_kid(provider(), key).unwrap();
-    match read.checked_kid(provider()) {
-        Ok(checked) => {
-            assert_eq!(checked, kid);
-            assert!(kid_type != KidType::HashedKey || is_hash);
-        }
-        Err(e) => {
-            assert_eq!((e, kid_type), (Error::KidMismatch, KidType::HashedKey));
-        }
-    }
+    // With padding or without.
+    let is_hash = [HashAlgorithm::Sha256, HashAlgorithm::Sha512]
+        .into_iter()
+        .map(|algorithm| encoded_hash(algorithm, &spki(key)))
+        .any(|hash| kid == hash || kid == hash.trim_end_matches('='));
+    let expected = if kid_type != KidType::HashedKey || is_hash {
+        Ok(kid)
+    } else {
+        Err(Error::KidMismatch)
+    };
+    assert_eq!(read.checked_kid(provider()), expected);
+}
+
+fn encoded_hash(algorithm: HashAlgorithm, data: &[u8]) -> String {
+    let hash = provider().hash(algorithm).unwrap().hash(data);
+    whitetext_core::encoding::BASE64URL.encode(hash.as_bytes())
 }
 
 fn form(data: &[u8]) {
@@ -150,8 +156,12 @@ pub(super) fn seeds() -> Vec<Vec<u8>> {
     let key = appendix_b_key();
     let kid = hashed_kid(provider(), key).unwrap();
     let spki = key.to_bytes(PublicKeyFormat::SpkiDer).unwrap();
-    let sha512 = provider().hash(HashAlgorithm::Sha512).unwrap().hash(&spki);
-    let sha512 = whitetext_core::encoding::BASE64URL.encode(sha512.as_bytes());
+    let sha512 = encoded_hash(HashAlgorithm::Sha512, &spki);
+    let no_hash = sha512.replacen(
+        &sha512[..1],
+        if sha512.starts_with('A') { "B" } else { "A" },
+        1,
+    );
     let plain = Registration::new(key).unwrap();
     let named = |kid_type, kid: &str| plain.clone().with_kid(kid_type, kid).unwrap();
     for form in [
@@ -171,7 +181,15 @@ pub(super) fn seeds() -> Vec<Vec<u8>> {
         seed.extend_from_slice(form.as_bytes());
         seeds.push(seed);
     }
-    for (kind, kid) in [(1, &*kid), (1, "AAAA"), (3, "dXJuOng="), (5, "a.b")] {
+    for (kind, kid) in [
+        (1, &*kid),
+        (1, &*sha512),
+        (1, sha512.trim_end_matches('=')),
+        (1, &*no_hash),
+        (1, "AAAA"),
+        (3, "dXJuOng="),
+        (5, "a.b"),
+    ] {
         let mut seed = vec![4, kind];
         crate::input::put_short_field(&mut seed, kid.as_bytes());
         crate::input::put_short_field(&mut seed, "전화 & 1".as_bytes());
