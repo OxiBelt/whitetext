@@ -333,7 +333,7 @@ unencoded-digest = ["digest-fields", "whitetext-security/unencoded-digest"]
 # The `aes128gcm` content coding (RFC 8188), and `whitetext::encryption`,
 # which encrypts and decrypts bodies.
 ece = ["security", "dep:zeroize", "whitetext-security/ece"]
-hoba = ["security", "auth", "whitetext-security/hoba"]
+hoba = ["security", "auth", "whitetext-core/origin", "whitetext-security/hoba"]
 mutual = ["security", "auth", "dep:zeroize", "whitetext-security/mutual"]
 precis = ["security", "whitetext-security/precis"]
 scram = ["security", "auth", "dep:zeroize", "whitetext-security/scram"]
