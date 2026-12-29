@@ -16,6 +16,17 @@ pub struct IpPrefix {
 }
 
 impl IpPrefix {
+    /// Every IPv4 address, `0.0.0.0/0`.
+    pub const ALL_IPV4: Self = Self {
+        addr: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        len: 0,
+    };
+    /// Every IPv6 address, `::/0`.
+    pub const ALL_IPV6: Self = Self {
+        addr: IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+        len: 0,
+    };
+
     /// The prefix of `addr` with `len` bits: at most the address length,
     /// and the bits past it must be zero.
     pub fn new(addr: IpAddr, len: u8) -> Result<Self, InvalidPrefix> {
