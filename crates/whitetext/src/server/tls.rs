@@ -349,7 +349,8 @@ mod tests {
     fn clients_learn_the_origins() {
         assert_eq!(learned(&[]), (1, vec!["https://a.example:8443".into()]));
         let too_long = format!("https://{}", "a".repeat(300));
-        let (changes, origins) = learned(&["https://B.example:443", "ftp://c.example", &too_long]);
+        let (changes, origins) =
+            learned(&["https://B.example:443", "ftp://c.example:21", &too_long]);
         assert_eq!(changes, 1);
         assert_eq!(origins, ["https://a.example:8443", "https://b.example"]);
         // More than one frame holds.
