@@ -25,7 +25,8 @@ of JSON and CBOR content (`data.py`) and those of JSON Patch and JSON Merge
 Patch (`patches.py`) follow them. The authentication
 scenarios (`security.py`) run next, then those of client certificates
 behind a reverse proxy and of Concealed authentication (`identity.py`, in
-the jobs of one suite), and the groupware scenarios (`groupware.py`: CalDAV,
+the jobs of one suite), those of IP proxying between interfaces of the
+kernel (`tunnels.py`), and the groupware scenarios (`groupware.py`: CalDAV,
 CardDAV, collection synchronization and scheduling against Radicale and a
 Python client) run next, in the jobs of the same suite, and so do the
 WebSocket compression scenarios (`wsinterop.py`: permessage-deflate
@@ -88,6 +89,7 @@ import proxy
 import security
 import semantics
 import strict
+import tunnels
 import wsinterop
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -202,7 +204,7 @@ ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
     "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}", "strict-{}",
     "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}",
-    "websockets-{}",
+    "websockets-{}", "ip-{}",
 )
 
 
@@ -481,10 +483,11 @@ def build(arch_name: str) -> None:
 
 def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
-    its server, the reference client and the images of the groupware and
-    client identity and WebSocket compression scenarios for the suites
-    that run them."""
-    images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE)]
+    its server, the reference client, the hosts of the IP proxying
+    scenarios and the images of the groupware and client identity and
+    WebSocket compression scenarios for the suites that run them."""
+    images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE),
+              (tunnels.IMAGE, tunnels.DOCKERFILE)]
     if suite == groupware.SUITE:
         images.append((groupware.IMAGE, groupware.DOCKERFILE))
     if suite == identity.SUITE:
@@ -1073,6 +1076,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
             failures += identity.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += tunnels.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), log,
             )
             failures += drafts.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,

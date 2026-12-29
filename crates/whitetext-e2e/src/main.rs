@@ -47,6 +47,9 @@
 //!   `udp-client <protocol> <template> <target>` and
 //!   `tcp-client <protocol> <template> <target>`: the proxy and tunnel
 //!   scenarios ([`proxy`]);
+//! - `ip-server <protocol> <port> <stack>` and
+//!   `ip-client <protocol> <template> <stack>`: IP proxying
+//!   ([`tunnels`]);
 //! - `semantics-client <protocol> <base>` and
 //!   `semantics-server <protocol> <port>`: conditional requests, ranges,
 //!   redirects, negotiation and caching ([`semantics`]);
@@ -114,6 +117,7 @@ mod schedule;
 mod semantics;
 mod strict;
 mod transport;
+mod tunnels;
 mod webdav;
 mod websocket;
 
@@ -179,6 +183,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      caldav-client <protocol> <base> <whitetext | radicale> | \
                      carddav-client <protocol> <base> <whitetext | radicale> | \
                      schedule-client <protocol> <base> | \
+                     ip-server <protocol> <port> <stack> | \
+                     ip-client <protocol> <template> <stack> | \
                      semantics-client <protocol> <base> | \
                      caching-client <protocol> <base> | \
                      semantics-server <protocol> <port> | \
@@ -311,6 +317,16 @@ fn main() -> ExitCode {
         },
         ["tcp-client", protocol, template, target] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(proxy::tcp_client(protocol, template, target)),
+            Err(code) => code,
+        },
+        ["ip-server", protocol, port, stack] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(tunnels::server(protocol, port, stack))),
+                Err(code) => code,
+            }
+        }
+        ["ip-client", protocol, template, stack] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(show(tunnels::client(protocol, template, stack))),
             Err(code) => code,
         },
         ["semantics-client", protocol, base] => match check_protocol(protocol) {
