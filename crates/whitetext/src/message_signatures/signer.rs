@@ -186,6 +186,13 @@ impl MessageSigner {
     }
 
     /// Signs `response`, the answer to `request` as it was received.
+    ///
+    /// The signature is one that the `Accept-Signature` of `request` asks
+    /// for, with that label, if the key, algorithm and tag are right. Unlike
+    /// RFC 9421 §5.2 has it, it covers not only what the request asks for,
+    /// and not that if the response lacks it, but in any case all that the
+    /// signer covers by itself: a verifier cannot ask for a field that the
+    /// response may have, and nobody can ask for less.
     pub fn sign_response(
         &self,
         request: &RequestHead,
