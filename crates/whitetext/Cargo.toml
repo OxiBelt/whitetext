@@ -334,7 +334,10 @@ hoba = ["security", "whitetext-security/hoba"]
 mutual = ["security", "auth", "dep:zeroize", "whitetext-security/mutual"]
 precis = ["security", "whitetext-security/precis"]
 scram = ["security", "auth", "dep:zeroize", "whitetext-security/scram"]
-signatures = ["security", "whitetext-security/signatures"]
+# HTTP Message Signatures (RFC 9421), and `whitetext::message_signatures`,
+# which signs messages and verifies them; their content is covered by
+# `Content-Digest`.
+signatures = ["security", "sf", "digest-fields", "whitetext-security/signatures"]
 
 [dependencies]
 whitetext-core = { workspace = true }

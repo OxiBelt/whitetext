@@ -1328,7 +1328,7 @@ from the newest RFC where two disagree:
 | `mutual` | Mutual authentication (RFC 8120) with the KAM3 algorithms of RFC 8121 (2048- and 4096-bit MODP groups, P-256, P-521) through the provider's KAM3 groups: every message and parameter of §4 with strict value parsing and bounds, `Optional-WWW-Authenticate` (RFC 8053), client and server state machines, stored `J(pi)` credentials, fake sessions for unknown users, a bounded `nc` window, `host` validation; `tls-server-end-point` and `tls-unique` only with caller-given channel binding data until the TLS integration | Done |
 | `ece` | The `aes128gcm` encrypted content coding (RFC 8188) | Done |
 | `digest_fields` | `Content-Digest`, `Repr-Digest` and `Want-*` (RFC 9530, obsoleting RFC 3230's `Digest` and `Want-Digest`, which are not implemented); `whitetext::integrity` (Tokio) adds and checks them on bodies | Done |
-| `signatures` | HTTP Message Signatures (RFC 9421): component values, signature bases, `Signature-Input`, `Signature`, `Accept-Signature`, signing and verification with a caller-given policy and time | Done |
+| `signatures` | HTTP Message Signatures (RFC 9421): component values, signature bases, `Signature-Input`, `Signature`, `Accept-Signature`, signing and verification with a caller-given policy and time; `whitetext::message_signatures` signs and verifies whole messages ([Message signatures](#message-signatures-rfc-9421)) | Done |
 
 The authentication framework of RFC 9110 §11 (challenges, credentials and
 their parameters) and Structured Fields (RFC 9651), which signatures and
@@ -1589,6 +1589,40 @@ challenges, so none of them is like the authenticators and wrappers above:
 On `http`, the opt-in above stands in for rules such as sending `Bearer`
 tokens over TLS only. Other authenticators, closures included, need one too
 ([Transport security](#transport-security)).
+
+### Message signatures (RFC 9421)
+
+`whitetext::message_signatures` (feature `signatures`, which turns
+`digest-fields` on) puts the `signatures` module to use on whole messages.
+`MessageSigner` signs a request or a response with a private key or a shared
+HMAC-SHA256 key, and `MessageVerifier` checks signatures against the keys of a
+`KeyLookup`, for which `VerifyKeys` is a simple one.
+
+- **Covered by default:** `@method` and `@target-uri` of a request; `@status`
+  of a response with `@method` and `@target-uri` of its request, so that it
+  cannot pass for the answer to another one; `content-digest` if there is
+  content, and `content-type` and `content-encoding` if they are there. The
+  verifier requires the same, without the two fields, and a signature at most
+  5 minutes old. Both sides can be told otherwise.
+- **Content** is covered through `Content-Digest` (RFC 9530), which the signer
+  adds for a body in memory. The head of a streamed body goes out before its
+  digest is known, so the caller has to give the digest, or signing fails. The
+  verifier refuses content that the signature does not cover, requires a
+  digest in the header section that it can compute, and checks it with
+  `Integrity` while the body is read. An emptied message is refused at once.
+  For a response that cannot have content (to `HEAD`, 204, 304), the digest is
+  signed if the service gives one, and not compared with anything.
+- **`Accept-Signature`:** the verifier writes the field for either kind of
+  message. A response gets the signature that its request asks for, with the
+  label and the components asked for (§5.2), if the signer has the key,
+  algorithm and tag and would cover no more by itself; otherwise it gets the
+  signer's own. A client therefore cannot obtain signatures over less than the
+  server means to sign.
+- **Proxies:** scheme and authority of the target can be set on both sides,
+  for servers that see others than the client.
+
+Signatures in trailers, and `Signature` fields that a proxy adds over those of
+the client, need the sans-I/O module.
 
 ## Open design questions
 

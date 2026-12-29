@@ -123,6 +123,10 @@ pub enum ErrorKind {
     /// trusted.
     #[cfg(feature = "digest-fields")]
     Integrity(crate::integrity::IntegrityError),
+    /// A message could not be signed, or a response has no signature that is
+    /// accepted (RFC 9421).
+    #[cfg(feature = "signatures")]
+    Signature(crate::message_signatures::MessageSignatureError),
     /// A body could not be decoded: it is not valid in its content coding,
     /// or longer than the limit. The data read so far is what came before.
     #[cfg(feature = "compression")]
@@ -245,6 +249,13 @@ impl From<whitetext_core::connect_tcp::StreamError> for Error {
     }
 }
 
+#[cfg(feature = "signatures")]
+impl From<crate::message_signatures::MessageSignatureError> for Error {
+    fn from(error: crate::message_signatures::MessageSignatureError) -> Self {
+        Self::new(ErrorKind::Signature(error))
+    }
+}
+
 #[cfg(feature = "compression")]
 impl From<whitetext_compression::DecodeError> for Error {
     fn from(error: whitetext_compression::DecodeError) -> Self {
@@ -307,6 +318,8 @@ impl fmt::Display for Error {
             ErrorKind::BinaryMessage(error) => error.fmt(f),
             #[cfg(feature = "digest-fields")]
             ErrorKind::Integrity(error) => write!(f, "integrity check failed: {error}"),
+            #[cfg(feature = "signatures")]
+            ErrorKind::Signature(error) => write!(f, "message signature: {error}"),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => error.fmt(f),
             #[cfg(feature = "multipart")]
@@ -349,6 +362,8 @@ impl std::error::Error for Error {
             ErrorKind::BinaryMessage(error) => Some(error),
             #[cfg(feature = "digest-fields")]
             ErrorKind::Integrity(error) => Some(error),
+            #[cfg(feature = "signatures")]
+            ErrorKind::Signature(error) => Some(error),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => Some(error),
             #[cfg(feature = "multipart")]

@@ -222,8 +222,9 @@
 //! (draft-ietf-httpbis-unencoded-digest-05), which enables
 //! `digest-fields`. `digest-fields` adds `whitetext::integrity`, which adds
 //! the integrity fields to bodies as they are sent and checks them as they
-//! are read. With `h1`, the authentication schemes also reach the
-//! client and the server:
+//! are read. `signatures` adds `whitetext::message_signatures`, which signs
+//! requests and responses and verifies them (RFC 9421). With `h1`, the
+//! authentication schemes also reach the client and the server:
 //!
 //! | Feature | Client | Server |
 //! |---|---|---|
@@ -288,6 +289,8 @@ pub mod json;
 pub mod json_merge_patch;
 #[cfg(feature = "json-patch")]
 pub mod json_patch;
+#[cfg(feature = "signatures")]
+pub mod message_signatures;
 #[cfg(feature = "multipart")]
 pub mod multipart;
 #[cfg(all(feature = "json-patch", feature = "json-merge-patch"))]

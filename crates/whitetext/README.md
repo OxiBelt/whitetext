@@ -38,7 +38,8 @@ of the same name that turns `security` on: `basic`, `bearer`,
 `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
 `precis`, `scram` and `signatures`. `digest-fields` also adds
 `whitetext::integrity`, which adds the integrity fields (RFC 9530) to bodies
-and checks them. With `h1`, `basic`, `bearer`,
+and checks them, and `signatures` `whitetext::message_signatures`, which signs
+and verifies messages (RFC 9421). With `h1`, `basic`, `bearer`,
 `digest-auth`, `scram` and `mutual` add authenticators to the client
 (`client::BasicAuthenticator`, `client::BearerAuthenticator`,
 `client::DigestAuthenticator`, `client::ScramAuthenticator`,

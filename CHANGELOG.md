@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `message_signatures` (feature `signatures`, which now turns
+  `digest-fields` on) signs requests and responses with
+  `MessageSigner` and checks them with `MessageVerifier` (RFC 9421). The
+  content is covered through `Content-Digest`, a response is bound to its
+  request, and `Accept-Signature` is written and answered. Failures are
+  `ErrorKind::Signature`.
 - `whitetext`: `integrity::Integrity` is now part of the `digest-fields`
   feature, so that `Content-Digest` and `Repr-Digest` (RFC 9530) can be added
   and checked without `unencoded-digest`. `digest_fields::IntegrityField` of
