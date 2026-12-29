@@ -50,11 +50,12 @@ impl Builder {
     /// When connecting to an alternative fails (after 10 seconds, if there
     /// is no [`connect_timeout`](Self::connect_timeout)), requests go to
     /// the origin, and the alternative is not tried again for 5 minutes,
-    /// twice as long each time up to a day. When it breaks the connection or
-    /// answers 421 (Misdirected Request), the request itself is sent again,
-    /// to the origin, if its body is in memory and at most 64 KiB; in the
-    /// first case only if its method is idempotent, since the alternative
-    /// may have acted on it.
+    /// twice as long each time up to a day. When it breaks the connection,
+    /// refuses the request unprocessed (RFC 9113 §8.7) or answers 421
+    /// (Misdirected Request), the request itself is sent again, to the
+    /// origin, if its body is in memory and at most 64 KiB; in the first
+    /// case only if its method is idempotent, since the alternative may have
+    /// acted on it. No request goes to an alternative in TLS early data.
     ///
     /// `http` requests, WebSocket connections and tunnels over HTTP/1.1
     /// always go to the origin, as do all requests if the TLS configuration
@@ -153,8 +154,6 @@ impl Client {
             Some(length) if length <= RETRY_COPY => body.try_clone().map(|b| (head.clone(), b)),
             _ => None,
         };
-        // Another body may be what failed.
-        let in_memory = body.try_clone().is_some();
         head.headers.insert(HeaderName::ALT_USED, used);
         let result = self
             .dispatch_on(alternative, Some(ready), head, body, on_informational)
@@ -175,9 +174,7 @@ impl Client {
                 true
             }
             Err(error) if is_broken(error) => {
-                if in_memory {
-                    known.failed(alternative);
-                }
+                known.failed(alternative);
                 copy.as_ref()
                     .is_some_and(|(head, _)| head.method.is_idempotent())
             }
@@ -234,9 +231,10 @@ impl Client {
 }
 
 /// Whether `error` means that the connection failed, rather than the
-/// request.
+/// request or its body.
 fn is_broken(error: &Error) -> bool {
     match error.kind() {
+        _ if error.is_of_request_body() => false,
         ErrorKind::Io(_) | ErrorKind::Tls(_) | ErrorKind::Timeout | ErrorKind::ConnectionClosed => {
             true
         }

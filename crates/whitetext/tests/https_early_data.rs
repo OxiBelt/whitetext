@@ -31,6 +31,8 @@ enum Mode {
     Break,
     /// Takes its time for the handshake of the second connection.
     Slow,
+    /// Closes the first connection when it gets its second request.
+    HangUp,
 }
 
 const HTTP1: &str = "http/1.1";
@@ -166,7 +168,14 @@ async fn serve(
         } else {
             ""
         };
-        requests.lock().unwrap().push((number, is_early, line));
+        let count = {
+            let mut requests = requests.lock().unwrap();
+            requests.push((number, is_early, line));
+            requests.len()
+        };
+        if mode == Mode::HangUp && number == 1 && count == 2 {
+            return;
+        }
         let status = match mode {
             Mode::TooEarly if is_early => "425 Too Early",
             Mode::AlwaysTooEarly => "425 Too Early",
@@ -714,16 +723,13 @@ async fn negotiated_early_requests_get_interim_responses() {
     }
 }
 
-/// An alternative service (RFC 7838) may be another server than the one a
-/// TLS session of the origin is from.
+/// The port of an origin with an alternative service (RFC 7838) at `other`.
 #[cfg(feature = "alt-svc")]
-#[tokio::test]
-async fn alternatives_get_no_early_data() {
+async fn advertising(other: u16) -> u16 {
     use whitetext::alt_svc::{AltSvc, Alternative};
     use whitetext::{ResponseHead, StatusCode};
 
-    let other = Server::start(Mode::Accept).await;
-    let service = Alternative::new(HTTP1, None, other.port).unwrap();
+    let service = Alternative::new(HTTP1, None, other).unwrap();
     let origin = whitetext::server::Server::builder()
         .tls(Pki::new().server_config())
         .alt_svc(Some(AltSvc::Alternatives(vec![service])))
@@ -734,15 +740,30 @@ async fn alternatives_get_no_early_data() {
     tokio::spawn(origin.serve(|_: Request<Body>| async {
         Response::new(ResponseHead::new(StatusCode::OK), Body::from("ok"))
     }));
+    port
+}
+
+#[cfg(feature = "alt-svc")]
+fn get(port: u16) -> Request<Body> {
+    let uri = Uri::from_bytes(format!("https://127.0.0.1:{port}/").as_bytes());
+    let head = RequestHead::from_uri(Method::GET, uri.unwrap());
+    Request::new(head, Body::empty())
+}
+
+/// An alternative service may be another server than the one a TLS session
+/// of the origin is from.
+#[cfg(feature = "alt-svc")]
+#[tokio::test]
+async fn alternatives_get_no_early_data() {
+    let other = Server::start(Mode::Accept).await;
+    let origin = advertising(other.port).await;
     // Every request opens a connection.
     let client = builder(&Pki::new().client_config(&[]))
         .use_alternatives(true)
         .max_idle_per_host(0)
         .build();
     for _ in 0..3 {
-        let uri = Uri::from_bytes(format!("https://127.0.0.1:{port}/").as_bytes());
-        let head = RequestHead::from_uri(Method::GET, uri.unwrap());
-        send(&client, Request::new(head, Body::empty())).await;
+        send(&client, get(origin)).await;
     }
     other.assert_seen(&[(1, false, "GET /"), (2, false, "GET /")]);
     // The session is one for early data.
@@ -806,5 +827,33 @@ async fn misdirected_early_requests_end_the_use_of_a_connection() {
         (1, false, "GET /first"),
         (2, true, "GET /misdirected"),
         (3, true, "GET /a"),
+    ]);
+}
+
+/// Nor when the request that goes to one needs another connection.
+#[cfg(all(feature = "alt-svc", feature = "h2"))]
+#[tokio::test]
+async fn alternatives_get_no_early_data_on_another_connection() {
+    let other = Server::start(Mode::HangUp).await;
+    let origin = advertising(other.port).await;
+    let client = Client::builder()
+        .tls(Pki::new().client_config(&[]))
+        .early_data(true)
+        .use_alternatives(true)
+        .build();
+    let moved = async {
+        // The origin answers until the alternative is connected.
+        while other.seen().is_empty() {
+            send(&client, get(origin)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), moved)
+        .await
+        .unwrap();
+    send(&client, get(origin)).await;
+    other.assert_seen(&[
+        (1, false, "GET /"),
+        (1, false, "GET /"),
+        (2, false, "GET /"),
     ]);
 }
