@@ -575,8 +575,10 @@ In the client:
   client repeat the request once after the handshake, unless the request has
   an `Early-Data` field, whose 425 a gateway must forward; and a handshake
   that fails after early data is tried once more without, on a new
-  connection (RFC 8446 §D.3). For now, this is for clients that offer only
-  HTTP/1.1.
+  connection (RFC 8446 §D.3). The TLS session tells which protocol the
+  request goes out in, HTTP/1.1 or HTTP/2 with the client's preface before
+  it. Of the requests that share an attempt to connect, only the one that
+  started it goes out early.
 - The certificate must be valid for the host of the request
   (`ServerIdentity`), a name or an IP address. A host that no certificate can
   name fails before anything is sent.

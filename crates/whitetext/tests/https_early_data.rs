@@ -31,6 +31,10 @@ enum Mode {
     Break,
 }
 
+const HTTP1: &str = "http/1.1";
+#[cfg(feature = "h2")]
+const H2: &str = "h2";
+
 /// How much early data the servers accept.
 const MAX_EARLY_DATA: u32 = 2048;
 
@@ -45,10 +49,14 @@ struct Server {
 
 impl Server {
     async fn start(mode: Mode) -> Self {
+        Self::with_alpn(mode, &[HTTP1]).await
+    }
+
+    /// Selects one protocol for each connection, and the last one for the
+    /// rest. All connections share the TLS sessions.
+    async fn with_alpn(mode: Mode, alpn: &'static [&'static str]) -> Self {
         let mut config = Pki::new().server_config();
         config.max_early_data_size = MAX_EARLY_DATA;
-        config.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let acceptor = TlsAcceptor::from(Arc::new(config)).early_data(true);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -62,6 +70,10 @@ impl Server {
                     let _ = tcp.read(&mut [0; 16]).await;
                     continue;
                 }
+                let protocol = alpn[(number - 1).min(alpn.len() - 1)];
+                let mut config = config.clone();
+                config.alpn_protocols = vec![protocol.as_bytes().to_vec()];
+                let acceptor = TlsAcceptor::from(Arc::new(config)).early_data(true);
                 let accept = acceptor.accept_with(tcp, |session| {
                     if mode == Mode::Decline {
                         session.reject_early_data();
@@ -69,9 +81,14 @@ impl Server {
                 });
                 let requests = Arc::clone(&requests);
                 tokio::spawn(async move {
-                    if let Ok(stream) = accept.await {
-                        serve(stream, mode, number, &requests).await;
+                    let Ok(stream) = accept.await else {
+                        return;
+                    };
+                    #[cfg(feature = "h2")]
+                    if protocol == H2 {
+                        return serve_h2(stream, mode, number, &requests).await;
                     }
+                    serve(stream, mode, number, &requests).await;
                 });
             }
         });
@@ -150,6 +167,72 @@ async fn serve(
     }
 }
 
+/// Like [`serve`], over HTTP/2, without content in requests. A request for
+/// `/slow` gets no answer; that the client resets it is noted.
+#[cfg(feature = "h2")]
+async fn serve_h2(
+    mut stream: TlsStream<TcpStream>,
+    mode: Mode,
+    number: usize,
+    requests: &Mutex<Vec<Seen>>,
+) {
+    use whitetext::h2::{Config, Connection, Event};
+    use whitetext::{ResponseHead, StatusCode};
+
+    let mut conn = Connection::server(Config::default());
+    let mut input = Vec::new();
+    if let Some(mut early) = stream.early_data() {
+        early.read_to_end(&mut input).await.unwrap();
+    }
+    let mut is_early = !input.is_empty();
+    loop {
+        conn.recv(&input).unwrap();
+        while let Some(event) = conn.poll_event() {
+            let (id, head) = match event {
+                Event::Request {
+                    stream_id, head, ..
+                } => (stream_id, head),
+                Event::Reset { .. } => {
+                    requests
+                        .lock()
+                        .unwrap()
+                        .push((number, is_early, "reset".into()));
+                    continue;
+                }
+                _ => continue,
+            };
+            let path = head.path.unwrap();
+            let path = path.as_str();
+            let line = format!("{} {path}", head.method);
+            requests.lock().unwrap().push((number, is_early, line));
+            if path == "/slow" {
+                continue;
+            }
+            let status = match mode {
+                Mode::TooEarly if is_early => StatusCode::TOO_EARLY,
+                Mode::AlwaysTooEarly => StatusCode::TOO_EARLY,
+                _ => StatusCode::OK,
+            };
+            let no_content = head.method == Method::HEAD;
+            let answer = ResponseHead::new(status);
+            conn.send_response(id, &answer, no_content).unwrap();
+            if !no_content {
+                conn.send_data(id, b"ok", true).unwrap();
+            }
+        }
+        while conn.wants_transmit() {
+            let n = stream.write(conn.pending_transmit()).await.unwrap();
+            conn.consume_transmit(n);
+        }
+        stream.flush().await.unwrap();
+        is_early = false;
+        input.clear();
+        if stream.read_buf(&mut input).await.unwrap_or(0) == 0 {
+            return;
+        }
+    }
+}
+
 /// Clients made with the same configuration share the TLS sessions but no
 /// connections.
 fn builder(tls: &ClientConfig) -> Builder {
@@ -179,6 +262,20 @@ async fn send(client: &Client, request: Request<Body>) -> Response<Body> {
     // The connection goes back to the pool after the body ended.
     tokio::time::sleep(Duration::from_millis(20)).await;
     response
+}
+
+#[cfg(feature = "h2")]
+fn negotiating(tls: &ClientConfig) -> Client {
+    Client::builder().tls(tls.clone()).early_data(true).build()
+}
+
+/// Like [`with_session`], for a client that offers HTTP/2.
+#[cfg(feature = "h2")]
+async fn with_negotiated_session(server: &Server) -> ClientConfig {
+    let tls = Pki::new().client_config(&[]);
+    send(&negotiating(&tls), server.get("/first")).await;
+    assert_eq!(server.seen(), [(1, false, "GET /first".to_owned())]);
+    tls
 }
 
 /// A configuration that has a session with `server`, of connection 1.
@@ -348,4 +445,150 @@ async fn the_connect_timeout_covers_the_handshake() {
         .unwrap_err();
     assert!(matches!(error.kind(), whitetext::ErrorKind::Timeout));
     drop(proxied);
+}
+
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn http2_connections_open_with_early_data() {
+    let server = Server::with_alpn(Mode::Accept, &[H2]).await;
+    let tls = with_negotiated_session(&server).await;
+    let client = negotiating(&tls);
+    send(&client, server.get("/a")).await;
+    send(&client, server.get("/b")).await;
+    send(&client, server.request(Method::POST, "/c", Body::empty())).await;
+    let head = server.request(Method::HEAD, "/d", Body::empty());
+    let response = negotiating(&tls).request(head).await.unwrap();
+    let info = whitetext::tls::TlsInfo::for_response(&response).unwrap();
+    assert_eq!(info.protocol(), whitetext::tls::ApplicationProtocol::Http2);
+    server.assert_seen(&[
+        (1, false, "GET /first"),
+        (2, true, "GET /a"),
+        (2, false, "GET /b"),
+        (2, false, "POST /c"),
+        (3, true, "HEAD /d"),
+    ]);
+}
+
+/// The same for a client that would take HTTP/2 from a server that has only
+/// HTTP/1.1.
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn negotiated_http1_connections_open_with_early_data() {
+    let server = Server::start(Mode::Accept).await;
+    let tls = with_negotiated_session(&server).await;
+    let client = negotiating(&tls);
+    send(&client, server.get("/a")).await;
+    send(&client, server.request(Method::POST, "/b", "content")).await;
+    server.assert_seen(&[
+        (1, false, "GET /first"),
+        (2, true, "GET /a"),
+        (2, false, "POST /b"),
+    ]);
+}
+
+/// Requests that start together share the connection that one of them opens
+/// in early data.
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn only_the_first_request_goes_out_early() {
+    let server = Server::with_alpn(Mode::Accept, &[H2]).await;
+    let tls = with_negotiated_session(&server).await;
+    let client = negotiating(&tls);
+    let mut requests = tokio::task::JoinSet::new();
+    for i in 0..10 {
+        let client = client.clone();
+        let method = if i % 2 == 0 {
+            Method::GET
+        } else {
+            Method::POST
+        };
+        let request = server.request(method, "/", Body::empty());
+        requests.spawn(async move { send(&client, request).await });
+    }
+    while let Some(response) = requests.join_next().await {
+        assert_eq!(response.unwrap().status().as_u16(), 200);
+    }
+    let seen = server.seen();
+    assert_eq!(seen.len(), 11);
+    assert!(seen[1..].iter().all(|seen| seen.0 == 2), "{seen:?}");
+    let early: Vec<_> = seen.iter().filter(|seen| seen.1).collect();
+    assert!(early.len() <= 1, "{early:?}");
+    assert!(early.iter().all(|seen| seen.2 == "GET /"), "{early:?}");
+}
+
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn http2_requests_are_sent_again() {
+    for mode in [Mode::Decline, Mode::TooEarly, Mode::Break] {
+        let server = Server::with_alpn(mode, &[H2]).await;
+        let tls = with_negotiated_session(&server).await;
+        let response = send(&negotiating(&tls), server.get("/a")).await;
+        assert_eq!(response.status().as_u16(), 200);
+        let first = (1, false, "GET /first");
+        match mode {
+            Mode::Decline => server.assert_seen(&[first, (2, false, "GET /a")]),
+            Mode::Break => server.assert_seen(&[first, (3, false, "GET /a")]),
+            // On the same connection, after its handshake.
+            _ => {
+                let seen = server.seen();
+                let seen: Vec<_> = seen.iter().filter(|seen| seen.2 != "reset").collect();
+                assert_eq!(
+                    seen[1..],
+                    [
+                        &(2, true, "GET /a".to_owned()),
+                        &(2, false, "GET /a".to_owned()),
+                    ]
+                );
+            }
+        }
+    }
+}
+
+/// The server selects another protocol than the one that the request went
+/// out with, so it reads none of it (RFC 8470 §4).
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn the_protocol_may_change() {
+    for alpn in [&[H2, HTTP1], &[HTTP1, H2]] {
+        let server = Server::with_alpn(Mode::Accept, alpn).await;
+        let tls = with_negotiated_session(&server).await;
+        let client = negotiating(&tls);
+        send(&client, server.get("/a")).await;
+        send(&client, server.request(Method::DELETE, "/b", Body::empty())).await;
+        server.assert_seen(&[
+            (1, false, "GET /first"),
+            (2, false, "GET /a"),
+            (2, false, "DELETE /b"),
+        ]);
+    }
+}
+
+/// The session of an `h2` connection does not make a client that offers
+/// only HTTP/1.1 speak HTTP/2.
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn sessions_of_other_protocols_carry_no_early_data() {
+    let server = Server::with_alpn(Mode::Accept, &[H2, HTTP1]).await;
+    let tls = with_negotiated_session(&server).await;
+    send(&builder(&tls).build(), server.get("/a")).await;
+    server.assert_seen(&[(1, false, "GET /first"), (2, false, "GET /a")]);
+}
+
+#[cfg(feature = "h2")]
+#[tokio::test]
+async fn abandoned_early_requests_are_reset() {
+    let server = Server::with_alpn(Mode::Accept, &[H2]).await;
+    let tls = with_negotiated_session(&server).await;
+    let client = negotiating(&tls);
+    let slow = client.request(server.get("/slow"));
+    let limit = Duration::from_millis(300);
+    assert!(tokio::time::timeout(limit, slow).await.is_err());
+    // The connection stays for others.
+    send(&client, server.get("/b")).await;
+    let seen = server.seen();
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert_eq!(seen[1], (2, true, "GET /slow".to_owned()));
+    // In whatever order.
+    assert!(seen.contains(&(2, false, "reset".to_owned())), "{seen:?}");
+    assert!(seen.contains(&(2, false, "GET /b".to_owned())), "{seen:?}");
 }

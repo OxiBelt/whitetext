@@ -57,7 +57,7 @@ TLS. The low-level layers of
 | TLS requirements | Versions and cipher suites of `h2` (RFC 9113 §9.2), feature `tls` | Done (sans-I/O) |
 | Server over TLS | HTTPS with browntls: HTTP/1.1 and `h2` by ALPN, feature `tls` | Done |
 | Client over TLS | The same in the client, with connections shared per origin | Done |
-| Early data in the client | RFC 8470: `client::Builder::early_data`, features `tls` and `early-data` | Done over HTTP/1.1 |
+| Early data in the client | RFC 8470: `client::Builder::early_data`, features `tls` and `early-data` | Done over HTTP/1.1 and HTTP/2 |
 | End-to-end | `h2c` both ways in the Docker matrix, against nginx, Apache httpd and curl | Done |
 
 ## Security mechanisms

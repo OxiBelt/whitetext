@@ -17,13 +17,21 @@ use std::io;
 use browntls::tokio::client::{EarlyDataOutcome, TlsStream};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
+#[cfg(feature = "h2")]
+use tokio::sync::oneshot;
+#[cfg(feature = "h2")]
+use whitetext_core::Method;
 use whitetext_core::{HeaderMap, HeaderName, Request, RequestHead, Response, StatusCode};
 use whitetext_h1::conn::ClientConnection;
+#[cfg(feature = "h2")]
+use whitetext_h2::Connection;
 
 use super::{TlsIo, connect, server_name};
 use crate::body::Body;
 #[cfg(feature = "early-data")]
 use crate::client::Builder;
+#[cfg(feature = "h2")]
+use crate::client::h2;
 use crate::client::pool::{Key, Pooled};
 use crate::client::stream::Stream;
 use crate::client::{Client, Inner, OnInformational, exchange};
@@ -44,9 +52,6 @@ impl Builder {
     /// Leave this off if a server has `GET` resources that change
     /// something, or if requests carry credentials that need forward
     /// secrecy.
-    ///
-    /// For now, this works only for a client that does not offer HTTP/2
-    /// (`https_http2(false)`, or without the feature `h2`).
     ///
     /// It takes TLS 1.3, a server that accepts early data, and a TLS
     /// session of an earlier connection, which the store of the
@@ -77,8 +82,20 @@ impl Builder {
 
 /// A connection whose early data, one request, the server accepted: the
 /// response to it comes next.
-enum InFlight {
+pub(super) enum InFlight {
     Http1(ClientConnection),
+    #[cfg(feature = "h2")]
+    Http2(Box<h2::First>),
+}
+
+/// Where the response to a request that went out in early data comes from.
+#[cfg(feature = "h2")]
+#[derive(Debug)]
+pub(super) enum Sent {
+    /// An HTTP/1.1 connection of its own.
+    Http1(Box<Pooled>),
+    /// The HTTP/2 connection of the host.
+    Http2(oneshot::Receiver<h2::Outcome>),
 }
 
 impl InFlight {
@@ -86,7 +103,15 @@ impl InFlight {
     /// speaks what `alpn` selects, with the bytes to send. `None` if the
     /// client would not use that protocol, or cannot send the request:
     /// sending it after the handshake tells why.
-    fn new(inner: &Inner, alpn: Option<&[u8]>, head: &RequestHead) -> Option<(Self, Vec<u8>)> {
+    /// With `http1`, only HTTP/1.1 is on offer.
+    fn new(
+        inner: &Inner,
+        alpn: Option<&[u8]>,
+        http1: bool,
+        head: &RequestHead,
+    ) -> Option<(Self, Vec<u8>)> {
+        #[cfg(not(feature = "h2"))]
+        let _ = http1;
         match ApplicationProtocol::negotiated(alpn).ok()? {
             ApplicationProtocol::Http11 => {
                 let mut conn = inner.http1();
@@ -95,6 +120,21 @@ impl InFlight {
                 let bytes = conn.take_output();
                 Some((Self::Http1(conn), bytes))
             }
+            #[cfg(feature = "h2")]
+            ApplicationProtocol::Http2 if !http1 => {
+                let mut conn = Connection::client(inner.config.https_http2.clone()?);
+                let id = conn.send_request(head, true).ok()?;
+                let bytes = conn.pending_transmit().to_vec();
+                conn.consume_transmit(bytes.len());
+                let first = h2::First {
+                    conn,
+                    id,
+                    no_content: head.method == Method::HEAD,
+                    on_informational: None,
+                };
+                Some((Self::Http2(Box::new(first)), bytes))
+            }
+            // Not on offer.
             ApplicationProtocol::Http2 => None,
         }
     }
@@ -125,6 +165,7 @@ impl Client {
     ) -> Result<Response<Body>, Error> {
         let (io, in_flight) = self.inner.connect_tls_early(key, true, &head).await?;
         let mut pooled = self.inner.pooled(Stream::Tls(io));
+        // Nothing else was on offer.
         let Some(InFlight::Http1(conn)) = in_flight else {
             let request = Request::new(head, Body::empty());
             let slot = self.pool_slot(key);
@@ -138,6 +179,24 @@ impl Client {
         drop(response);
         self.dispatch_http1(key, head, Body::empty(), on_informational)
             .await
+    }
+
+    /// Waits for the response to `head`, which went out in early data.
+    #[cfg(feature = "h2")]
+    pub(super) async fn response(
+        &self,
+        key: &Key,
+        head: &RequestHead,
+        sent: Sent,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
+        match sent {
+            Sent::Http1(pooled) => self.resume(key, *pooled, head, on_informational).await,
+            Sent::Http2(outcome) => match outcome.await {
+                Ok(h2::Outcome::Done(result)) => result,
+                _ => Err(ErrorKind::ConnectionClosed.into()),
+            },
+        }
     }
 
     /// Takes the response to `head`, which was sent on `pooled`.
@@ -164,7 +223,7 @@ impl Inner {
     /// TLS session for it. Returns the connection after its handshake, and
     /// what it carries if the server accepted the request; otherwise it is
     /// a new connection. With `http1`, only HTTP/1.1 is on offer.
-    async fn connect_tls_early(
+    pub(super) async fn connect_tls_early(
         &self,
         key: &Key,
         http1: bool,
@@ -181,7 +240,7 @@ impl Inner {
             if stream.early_data_outcome() != EarlyDataOutcome::Pending {
                 return Ok((self.secured(key, stream, http1)?, None));
             }
-            match self.send_early(stream, head).await {
+            match self.send_early(stream, http1, head).await {
                 Ok((stream, in_flight)) => Ok((self.secured(key, stream, http1)?, in_flight)),
                 // A server that went back to TLS 1.2 fails such a handshake
                 // (RFC 8446 §D.3), and others may not cope with early data.
@@ -199,13 +258,14 @@ impl Inner {
     async fn send_early(
         &self,
         mut stream: TlsStream<TcpStream>,
+        http1: bool,
         head: &RequestHead,
     ) -> io::Result<(TlsStream<TcpStream>, Option<InFlight>)> {
         // What the session was used with is what the server has to select
         // to accept the early data (RFC 8446 §4.2.10).
         let alpn = stream.get_ref().1.early_data_alpn().map(<[u8]>::to_vec);
         let mut in_flight = None;
-        if let Some((sent, bytes)) = InFlight::new(self, alpn.as_deref(), head) {
+        if let Some((sent, bytes)) = InFlight::new(self, alpn.as_deref(), http1, head) {
             let early = stream.get_mut().1.early_data();
             if early.is_some_and(|early| bytes.len() <= early.bytes_left()) {
                 stream.write_all(&bytes).await?;
@@ -231,6 +291,6 @@ impl Inner {
 /// early data, again after the handshake (RFC 8470 §5.2). One with an
 /// `Early-Data` field could be a replay on an earlier hop, which only the
 /// client there can send again.
-fn is_too_early(head: &RequestHead, response: &Response<Body>) -> bool {
+pub(super) fn is_too_early(head: &RequestHead, response: &Response<Body>) -> bool {
     response.status() == StatusCode::TOO_EARLY && !head.headers.contains(HeaderName::EARLY_DATA)
 }
