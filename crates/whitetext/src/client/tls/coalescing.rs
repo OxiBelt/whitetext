@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use browntls::client::verify_server_name;
 use browntls::server::ParsedCertificate;
+use tokio::time::Instant;
 use whitetext_core::{Response, StatusCode};
 #[cfg(feature = "origin-frame")]
 use whitetext_h2::origin::OriginSet;
@@ -23,6 +24,7 @@ use crate::client::h2::Live;
 use crate::client::h2::Map;
 use crate::client::pool::Key;
 use crate::client::{Builder, Client, Inner};
+use crate::error::{Error, ErrorKind};
 use crate::tls::TlsInfo;
 
 /// How many origins the client remembers the shared connection of. The
@@ -69,7 +71,8 @@ impl Builder {
     /// again on one of its own if its body is in memory and at most 64 KiB,
     /// whatever its method, and later requests for the origin stay off the
     /// shared connection. Tunnels and WebSocket connections share it if they
-    /// are extended `CONNECT` requests.
+    /// are extended `CONNECT` requests. Connections to alternative services
+    /// (RFC 7838) are not shared, but heed the `ORIGIN` frame.
     ///
     /// The certificate was verified for the first origin, and only its names
     /// are compared for the others. So leave this off if the verifier of the
@@ -144,12 +147,18 @@ impl Reach {
         if state.misdirected.contains(&origin) {
             return false;
         }
-        let direct = *key == self.own && *key == direct(key);
+        let direct = *key == self.own && !key.is_alternative();
         direct || state.lists(&origin) != Some(false)
     }
 
-    /// Whether the connection can be used for `key` too.
+    /// Whether the connection can be used for `key` too. Alternative
+    /// services share nothing: a connection to the origin is not one to its
+    /// alternative, and a request that the alternative did not take must
+    /// not come back to it by way of the origin.
     fn admits(&self, key: &Key, coalescing: Coalescing) -> Admitted {
+        if self.own.is_alternative() || key.is_alternative() {
+            return Admitted::No;
+        }
         let origin = listed_origin(key);
         let listed = {
             let state = self.state();
@@ -243,10 +252,6 @@ impl Reach {
     /// Set has all origins of this one and more, and it could be used for
     /// what this one was opened for.
     fn is_covered_by(&self, other: &Self) -> bool {
-        // The origin asked for its alternative service.
-        if self.own != direct(&self.own) {
-            return false;
-        }
         let set = self.state().set.clone();
         let subset = match (&set, &other.state().set) {
             (Some(set), Some(larger)) => set.is_proper_subset_of(larger),
@@ -264,11 +269,6 @@ impl Reach {
 #[cfg(feature = "origin-frame")]
 fn same(live: &Live, reach: &Arc<Reach>) -> bool {
     live.reach.as_ref().is_some_and(|r| Arc::ptr_eq(r, reach))
-}
-
-/// `key` without an alternative service.
-fn direct(key: &Key) -> Key {
-    Key::new(key.secure, key.host.clone(), key.port)
 }
 
 /// The origin of `key` as a server lists it: the host as the server name
@@ -319,33 +319,47 @@ impl Inner {
 
 impl Client {
     /// The connection of another origin that requests for `key` can go out
-    /// on, if there is one; it is `key`'s connection from then on.
-    pub(super) async fn coalesce(&self, key: &Key) -> Option<Live> {
+    /// on, if there is one; it is `key`'s connection from then on. Fails
+    /// when the host is not looked up by `deadline`.
+    pub(super) async fn coalesce(
+        &self,
+        key: &Key,
+        deadline: Option<Instant>,
+    ) -> Result<Option<Live>, Error> {
         let coalescing = self.inner.config.coalescing;
         if coalescing == Coalescing::Off {
-            return None;
+            return Ok(None);
         }
         let mut candidates = self.candidates(key, coalescing);
         if candidates.is_empty() {
-            return None;
+            return Ok(None);
         }
         let found = match candidates.iter().position(|(_, a)| *a == Admitted::Yes) {
             Some(i) => candidates.swap_remove(i).0,
             None => {
                 let addresses = tokio::net::lookup_host(key.address());
-                let addresses = match self.inner.connect_timeout(key) {
-                    Some(timeout) => tokio::time::timeout(timeout, addresses).await.ok()?,
+                let addresses = match deadline {
+                    Some(deadline) => tokio::time::timeout_at(deadline, addresses)
+                        .await
+                        .map_err(|_| ErrorKind::Timeout)?,
                     None => addresses.await,
                 };
-                let addresses: Vec<IpAddr> = addresses.ok()?.map(|a| a.ip()).collect();
+                // Connecting tells what is wrong.
+                let Ok(addresses) = addresses else {
+                    return Ok(None);
+                };
+                let addresses: Vec<IpAddr> = addresses.map(|a| a.ip()).collect();
                 let at = |(live, _): &(Live, Admitted)| {
                     let reach = live.reach.as_ref();
                     reach.is_some_and(|reach| addresses.contains(&reach.remote.ip()))
                 };
-                candidates.into_iter().find(at)?.0
+                match candidates.into_iter().find(at) {
+                    Some((live, _)) => live,
+                    None => return Ok(None),
+                }
             }
         };
-        self.join(key, found)
+        Ok(self.join(key, found))
     }
 
     /// The connections that may be used for `key`.

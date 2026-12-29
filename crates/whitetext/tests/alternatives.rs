@@ -443,3 +443,79 @@ async fn an_alternative_that_does_not_answer_is_given_up() {
     }
     assert_eq!(accepted.load(Ordering::SeqCst), 1);
 }
+
+/// A request that an alternative did not process goes to the origin when
+/// there is no way back to the alternative, whatever its method (RFC 9113
+/// §8.7).
+#[tokio::test]
+async fn an_alternative_that_goes_away_hands_requests_back() {
+    use tokio::io::AsyncReadExt;
+    use whitetext::h2::{Config, Connection, Event};
+
+    for method in [Method::GET, Method::POST] {
+        let mut config = Pki::new().server_config();
+        config.alpn_protocols = vec![b"h2".to_vec()];
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let other = listener.local_addr().unwrap().port();
+        let (seen, was_seen) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let acceptor = TlsAcceptor::from(Arc::new(config));
+            let mut io = acceptor.accept(tcp).await.unwrap();
+            drop(listener);
+            let mut conn = Connection::server(Config::default());
+            let mut buf = [0; 4096];
+            loop {
+                let output = conn.pending_transmit().to_vec();
+                io.write_all(&output).await.unwrap();
+                io.flush().await.unwrap();
+                conn.consume_transmit(output.len());
+                let mut events = std::iter::from_fn(|| conn.poll_event());
+                if events.any(|event| matches!(event, Event::Request { .. })) {
+                    break;
+                }
+                let n = io.read(&mut buf).await.unwrap();
+                conn.recv(&buf[..n]).unwrap();
+            }
+            seen.send(()).unwrap();
+            // GOAWAY with the last stream 0 and NO_ERROR.
+            let goaway = [0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            io.write_all(&goaway).await.unwrap();
+            let _ = io.shutdown().await;
+            let _ = tokio::io::copy(&mut io, &mut tokio::io::sink()).await;
+        });
+        let advertised = tls().alt_svc(advertise("h2", None, other));
+        let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
+        let client = builder().build();
+        get(&client, origin).await;
+        let mut was_seen = was_seen;
+        let taken = async {
+            while was_seen.try_recv().is_err() {
+                let response = client.request(request(method.clone(), origin)).await;
+                let answer = text(response.unwrap()).await;
+                assert!(answer.starts_with("origin"), "{method:?}: {answer}");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(LIMIT, taken).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_request_body_that_fails_is_not_held_against_the_alternative() {
+    let (other, _) = serve("other", StatusCode::OK, tls()).await;
+    let advertised = tls().alt_svc(advertise("http/1.1", None, other));
+    let (origin, _) = serve("origin", StatusCode::OK, advertised).await;
+    let client = builder().https_http2(false).build();
+    get(&client, origin).await;
+    assert!(get(&client, origin).await.starts_with("other"));
+    let (sender, body) = Body::channel(1);
+    let mut failing = request(Method::POST, origin);
+    failing.body = body;
+    let (response, ()) = tokio::join!(
+        client.request(failing),
+        sender.abort(std::io::Error::other("gone").into())
+    );
+    assert!(response.is_err());
+    assert!(get(&client, origin).await.starts_with("other"));
+}

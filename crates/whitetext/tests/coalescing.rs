@@ -9,11 +9,17 @@ mod tls_support;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use tls_support::Pki;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 use whitetext::client::{Builder, Client, Coalescing};
+use whitetext::h2::frame::StreamId;
+use whitetext::h2::{Config, Connection, Event};
 use whitetext::server::{Builder as ServerBuilder, Server};
 use whitetext::tls::TlsInfo;
+use whitetext::tls::browntls::tokio::TlsAcceptor;
 use whitetext::{Body, HeaderName, Method, Request, RequestHead, Response, ResponseHead};
 use whitetext::{StatusCode, Uri};
 
@@ -82,6 +88,71 @@ async fn get(client: &Client, host: &str, port: u16) -> String {
     text(client.request(request).await.unwrap()).await
 }
 
+/// Serves HTTP/2 over TLS and lists `origins` if there are any, with
+/// `answer` for the requests. Counts the connections opened and closed.
+async fn scripted(
+    origins: &[&str],
+    answer: impl Fn(&mut Connection, StreamId, RequestHead) + Send + Sync + 'static,
+) -> (u16, [Arc<AtomicUsize>; 2]) {
+    let mut config = Pki::new().server_config();
+    config.alpn_protocols = vec![b"h2".to_vec()];
+    let acceptor = TlsAcceptor::from(Arc::new(config));
+    let origins: Vec<String> = origins.iter().map(|&o| o.into()).collect();
+    let answer = Arc::new(answer);
+    let counts = [(); 2].map(|()| Arc::new(AtomicUsize::new(0)));
+    let [opened, closed] = counts.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (tcp, _) = listener.accept().await.unwrap();
+            opened.fetch_add(1, Ordering::SeqCst);
+            let (acceptor, answer) = (acceptor.clone(), Arc::clone(&answer));
+            let (closed, origins) = (Arc::clone(&closed), origins.clone());
+            tokio::spawn(async move {
+                let mut io = acceptor.accept(tcp).await.unwrap();
+                let mut conn = Connection::server(Config::default());
+                #[cfg(feature = "origin-frame")]
+                if !origins.is_empty() {
+                    let origins: Vec<&str> = origins.iter().map(String::as_str).collect();
+                    conn.send_origin(&origins).unwrap();
+                }
+                #[cfg(not(feature = "origin-frame"))]
+                drop(origins);
+                let mut buf = [0; 4096];
+                loop {
+                    while let Some(event) = conn.poll_event() {
+                        if let Event::Request {
+                            stream_id, head, ..
+                        } = event
+                        {
+                            answer(&mut conn, stream_id, head);
+                        }
+                    }
+                    let output = conn.pending_transmit().to_vec();
+                    if io.write_all(&output).await.is_err() || io.flush().await.is_err() {
+                        break;
+                    }
+                    conn.consume_transmit(output.len());
+                    match io.read(&mut buf).await {
+                        Ok(n) if n > 0 => {
+                            let _ = conn.recv(&buf[..n]);
+                        }
+                        _ => break,
+                    }
+                }
+                closed.fetch_add(1, Ordering::SeqCst);
+            });
+        }
+    });
+    (port, counts)
+}
+
+fn answer_ok(conn: &mut Connection, stream_id: StreamId, _: RequestHead) {
+    let head = ResponseHead::new(StatusCode::OK);
+    conn.send_response(stream_id, &head, true).unwrap();
+}
+
 #[tokio::test]
 async fn origins_have_their_own_connections_by_default() {
     let port = accept("a", tls()).await;
@@ -114,6 +185,30 @@ async fn origins_at_one_address_share_a_connection() {
         get(&client, "localhost", other).await,
         r#"b Some("localhost")"#
     );
+}
+
+/// Waits until `counter` is `n`.
+async fn count(counter: &AtomicUsize, n: usize) {
+    let counted = async {
+        while counter.load(Ordering::SeqCst) != n {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let limit = Duration::from_secs(20);
+    tokio::time::timeout(limit, counted).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_shared_connection_closes_with_the_client() {
+    let (port, [opened, closed]) = scripted(&[], answer_ok).await;
+    let client = builder(Coalescing::SameAddress).build();
+    for host in ["localhost", "127.0.0.1"] {
+        assert_eq!(get(&client, host, port).await, "");
+    }
+    assert_eq!(opened.load(Ordering::SeqCst), 1);
+    assert_eq!(closed.load(Ordering::SeqCst), 0);
+    drop(client);
+    count(&closed, 1).await;
 }
 
 #[tokio::test]
@@ -282,6 +377,50 @@ mod origin_sets {
         assert_eq!(refused.load(Ordering::SeqCst), 1);
     }
 
+    /// The request that got a 421 does not go to another shared connection,
+    /// which a concurrent request found meanwhile.
+    #[tokio::test]
+    async fn a_misdirected_request_stays_off_all_shared_connections() {
+        let own = accept("own", tls()).await;
+        let list = [format!("https://localhost:{own}")];
+        let mut ports = Vec::new();
+        for name in ["x", "y"] {
+            let server = listing(tls(), &list).bind("127.0.0.1:0").await.unwrap();
+            ports.push(server.local_addr().unwrap().port());
+            tokio::spawn(server.serve(move |request: Request<Body>| async move {
+                let head = &request.head;
+                let status = if head.authority.as_ref().unwrap().host() == "localhost" {
+                    // One that has no body answers late.
+                    if head.method == Method::GET {
+                        tokio::time::sleep(Duration::from_millis(400)).await;
+                    }
+                    StatusCode::MISDIRECTED_REQUEST
+                } else {
+                    StatusCode::OK
+                };
+                Response::new(ResponseHead::new(status), Body::from(name))
+            }));
+        }
+        let client = builder(Coalescing::SameAddress).build();
+        for port in ports {
+            get(&client, "127.0.0.1", port).await;
+        }
+        let late = || {
+            let client = client.clone();
+            tokio::spawn(async move { get(&client, "localhost", own).await })
+        };
+        let first = late();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // Takes the first connection away; it cannot be sent again.
+        let large = Body::from(vec![0; 64 * 1024 + 1]);
+        let large = client.request(request(Method::POST, "localhost", own, large));
+        let status = large.await.unwrap().status();
+        assert_eq!(status, StatusCode::MISDIRECTED_REQUEST);
+        let second = late();
+        assert_eq!(first.await.unwrap(), r#"own Some("localhost")"#);
+        assert_eq!(second.await.unwrap(), r#"own Some("localhost")"#);
+    }
+
     /// RFC 8336 §2.4: a connection whose set is a proper subset of
     /// another's gets no new requests.
     #[tokio::test]
@@ -303,17 +442,29 @@ mod origin_sets {
         get(&client, "127.0.0.1", many).await;
         assert_eq!(get(&client, "127.0.0.1", few).await, "few None");
     }
+
+    #[tokio::test]
+    async fn a_replaced_connection_closes() {
+        let (few, [few_opened, few_closed]) = scripted(&["https://127.0.0.1:1"], answer_ok).await;
+        let listed = [&*format!("https://127.0.0.1:{few}"), "https://127.0.0.1:1"];
+        let (many, [opened, closed]) = scripted(&listed, answer_ok).await;
+        let client = builder(Coalescing::SameAddress).build();
+        get(&client, "127.0.0.1", few).await;
+        get(&client, "127.0.0.1", many).await;
+        count(&few_closed, 1).await;
+        get(&client, "127.0.0.1", few).await;
+        assert_eq!(few_opened.load(Ordering::SeqCst), 1);
+        assert_eq!(opened.load(Ordering::SeqCst), 1);
+        assert_eq!(closed.load(Ordering::SeqCst), 0);
+        drop(client);
+        count(&closed, 1).await;
+    }
 }
 
 #[cfg(feature = "alt-svc")]
 mod alternatives {
-    use std::time::Duration;
-
     use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use whitetext::alt_svc::{AltSvc, Alternative};
-    use whitetext::h2::{Config, Connection, Event};
-    use whitetext::tls::browntls::tokio::TlsAcceptor;
 
     fn advertise(port: u16) -> Option<AltSvc> {
         let alternative = Alternative::new("h2", None, port).unwrap();
@@ -336,7 +487,7 @@ mod alternatives {
     }
 
     #[tokio::test]
-    async fn origins_share_their_alternative() {
+    async fn alternatives_do_not_share() {
         let other = accept("other", tls()).await;
         let a = accept("a", tls().alt_svc(advertise(other))).await;
         let b = accept("b", tls().alt_svc(advertise(other))).await;
@@ -344,52 +495,39 @@ mod alternatives {
             .use_alternatives(true)
             .build();
         until(&client, "localhost", a, "other").await;
-        assert!(get(&client, "127.0.0.1", b).await.starts_with("b"));
-        // The connection is there already.
-        let second = get(&client, "127.0.0.1", b).await;
-        assert_eq!(second, r#"other Some("localhost")"#);
+        let second = until(&client, "127.0.0.1", b, "other").await;
+        assert_eq!(second, "other None");
+        // Nor does the server of the alternative as an origin.
+        assert_eq!(get(&client, "127.0.0.1", other).await, "other None");
+    }
+
+    /// The connection of an origin that lists itself is not taken for the
+    /// one of its alternative.
+    #[cfg(feature = "origin-frame")]
+    #[tokio::test]
+    async fn an_origin_with_a_set_still_has_alternatives() {
+        for coalescing in [Coalescing::SameAddress, Coalescing::OriginSet] {
+            let other = accept("other", tls()).await;
+            let server = tls().alt_svc(advertise(other)).origins(Some(Vec::new()));
+            let origin = accept("origin", server).await;
+            let client = builder(coalescing).use_alternatives(true).build();
+            until(&client, "127.0.0.1", origin, "other").await;
+        }
     }
 
     /// An `ALTSVC` frame on a stream is for the origin of the request on it
     /// (RFC 7838 §4), whichever the connection was opened for.
     #[tokio::test]
     async fn frames_are_for_the_origin_of_their_stream() {
-        let mut config = Pki::new().server_config();
-        config.alpn_protocols = vec![b"h2".to_vec()];
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        tokio::spawn(async move {
-            // A second connection would not be answered.
-            let (tcp, _) = listener.accept().await.unwrap();
-            let acceptor = TlsAcceptor::from(Arc::new(config));
-            let mut io = acceptor.accept(tcp).await.unwrap();
-            let mut conn = Connection::server(Config::default());
-            let mut buf = [0; 4096];
-            loop {
-                while let Some(event) = conn.poll_event() {
-                    let Event::Request {
-                        stream_id, head, ..
-                    } = event
-                    else {
-                        continue;
-                    };
-                    let named = head.authority.unwrap().host() == "localhost";
-                    let alternatives = advertise(if named { 1001 } else { 1002 });
-                    conn.send_altsvc(stream_id, None, &alternatives.unwrap())
-                        .unwrap();
-                    let head = ResponseHead::new(StatusCode::OK);
-                    conn.send_response(stream_id, &head, true).unwrap();
-                }
-                let output = conn.pending_transmit().to_vec();
-                io.write_all(&output).await.unwrap();
-                io.flush().await.unwrap();
-                conn.consume_transmit(output.len());
-                match io.read(&mut buf).await {
-                    Ok(n) if n > 0 => conn.recv(&buf[..n]).unwrap(),
-                    _ => return,
-                };
-            }
-        });
+        let (port, _) = scripted(&[], |conn, stream_id, head| {
+            let named = head.authority.unwrap().host() == "localhost";
+            let alternatives = advertise(if named { 1001 } else { 1002 });
+            conn.send_altsvc(stream_id, None, &alternatives.unwrap())
+                .unwrap();
+            let head = ResponseHead::new(StatusCode::OK);
+            conn.send_response(stream_id, &head, true).unwrap();
+        })
+        .await;
         let client = builder(Coalescing::SameAddress).build();
         for (host, alternative) in [("localhost", 1001), ("127.0.0.1", 1002)] {
             get(&client, host, port).await;
@@ -397,6 +535,43 @@ mod alternatives {
             let known = client.alternatives(&uri);
             assert_eq!(known.len(), 1, "{host}");
             assert_eq!(known[0].port(), alternative, "{host}");
+        }
+    }
+
+    /// A request that the alternative refuses goes to the origin, not to
+    /// the alternative as a server that lists the origin.
+    #[cfg(feature = "origin-frame")]
+    #[tokio::test]
+    async fn the_way_back_to_the_origin_is_not_the_alternative() {
+        use whitetext::{HeaderValue, h2::frame::ErrorCode};
+
+        let alternative = Arc::new(std::sync::OnceLock::new());
+        let field = Arc::clone(&alternative);
+        let server = tls().http2(false).bind("127.0.0.1:0").await.unwrap();
+        let origin = server.local_addr().unwrap().port();
+        tokio::spawn(server.serve(move |_: Request<Body>| {
+            let mut head = ResponseHead::new(StatusCode::OK);
+            head.headers.insert(
+                HeaderName::ALT_SVC,
+                HeaderValue::clone(field.get().unwrap()),
+            );
+            async move { Response::new(head, Body::from("origin")) }
+        }));
+        let own = format!("https://127.0.0.1:{origin}");
+        let (other, _) = scripted(&[&own], |conn, stream_id, _| {
+            conn.reset_stream(stream_id, ErrorCode::REFUSED_STREAM)
+                .unwrap();
+        })
+        .await;
+        let advertised = advertise(other).unwrap().to_header_value().unwrap();
+        alternative.set(advertised).unwrap();
+        // Without idle connections, each request opens one to the origin.
+        let client = builder(Coalescing::SameAddress)
+            .use_alternatives(true)
+            .max_idle_per_host(0)
+            .build();
+        for _ in 0..5 {
+            assert_eq!(get(&client, "127.0.0.1", origin).await, "origin");
         }
     }
 

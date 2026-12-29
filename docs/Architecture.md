@@ -448,7 +448,8 @@ origins by default (`client::Builder::alt_svc_origins`): the field of
 every response but
 421, aged by its `Age`, and over HTTP/2 the `ALTSVC` frames for the
 connection's origin, the one origin a cleartext connection is
-authoritative for. `Client::alternatives` returns the fresh ones and
+authoritative for, or on a shared connection for the origin of the
+stream's request. `Client::alternatives` returns the fresh ones and
 `Client::network_changed` drops those without `persist`.
 
 A client may use an alternative only with reasonable assurance that it
@@ -528,8 +529,9 @@ connections (RFC 9113 §9.1.1), which is off by default:
 - a connection whose set is a proper subset of the set of another
   connection to the same address gets no new requests, and closes when its
   requests are done;
-- an alternative service (RFC 7838) that sends an `ORIGIN` frame without
-  the origin counts as one that does not work.
+- connections to alternative services (RFC 7838) are not shared. One whose
+  server sends an `ORIGIN` frame without the origin counts as an
+  alternative that does not work.
 
 Only the names of the certificate are compared again, not what else a
 custom verifier checks, and never for a client whose TLS configuration has
