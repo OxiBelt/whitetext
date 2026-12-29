@@ -707,3 +707,39 @@ async fn negotiated_early_requests_get_interim_responses() {
         server.assert_seen(&[(1, false, "GET /first"), (2, true, "GET /hints")]);
     }
 }
+
+/// An alternative service (RFC 7838) may be another server than the one a
+/// TLS session of the origin is from.
+#[cfg(feature = "alt-svc")]
+#[tokio::test]
+async fn alternatives_get_no_early_data() {
+    use whitetext::alt_svc::{AltSvc, Alternative};
+    use whitetext::{ResponseHead, StatusCode};
+
+    let other = Server::start(Mode::Accept).await;
+    let service = Alternative::new(HTTP1, None, other.port).unwrap();
+    let origin = whitetext::server::Server::builder()
+        .tls(Pki::new().server_config())
+        .alt_svc(Some(AltSvc::Alternatives(vec![service])))
+        .bind("127.0.0.1:0")
+        .await
+        .unwrap();
+    let port = origin.local_addr().unwrap().port();
+    tokio::spawn(origin.serve(|_: Request<Body>| async {
+        Response::new(ResponseHead::new(StatusCode::OK), Body::from("ok"))
+    }));
+    // Every request opens a connection.
+    let client = builder(&Pki::new().client_config(&[]))
+        .use_alternatives(true)
+        .max_idle_per_host(0)
+        .build();
+    for _ in 0..3 {
+        let uri = Uri::from_bytes(format!("https://127.0.0.1:{port}/").as_bytes());
+        let head = RequestHead::from_uri(Method::GET, uri.unwrap());
+        send(&client, Request::new(head, Body::empty())).await;
+    }
+    other.assert_seen(&[(1, false, "GET /"), (2, false, "GET /")]);
+    // The session is one for early data.
+    send(&client, other.get("/own")).await;
+    assert_eq!(other.seen().last().unwrap(), &(3, true, "GET /own".into()));
+}
