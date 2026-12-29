@@ -68,7 +68,8 @@
 //! credentials of the TLS connection to requests, unasked (RFC 9729).
 //! With the `signatures` feature, [`Builder::sign_requests`] signs requests
 //! and [`Builder::verify_responses`] requires signatures of responses (RFC
-//! 9421).
+//! 9421). With the `ece` feature, [`Builder::decrypt`] decrypts the content of
+//! responses (RFC 8188).
 //!
 //! With the `ws` feature, [`Client::websocket`] opens WebSocket
 //! connections ([`crate::websocket`]); other protocol switches (101
@@ -120,6 +121,8 @@ mod credentials;
 mod dictionary;
 #[cfg(feature = "digest-auth")]
 mod digest;
+#[cfg(feature = "ece")]
+mod encryption;
 mod exchange;
 #[cfg(feature = "h2")]
 mod h2;
@@ -387,6 +390,21 @@ impl Client {
         #[cfg(feature = "compression")]
         return self.decompressed(request, on_informational).await;
         #[cfg(not(feature = "compression"))]
+        self.decrypted(request, on_informational).await
+    }
+
+    /// Sends `request`, and decrypts the response if the client does.
+    async fn decrypted(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
+        #[cfg(feature = "ece")]
+        if let Some(decryption) = &self.inner.config.decryption {
+            return self
+                .fetch_encrypted(decryption, request, on_informational)
+                .await;
+        }
         self.redirected(request, on_informational).await
     }
 

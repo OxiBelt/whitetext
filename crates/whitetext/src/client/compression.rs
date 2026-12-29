@@ -46,10 +46,10 @@ impl Client {
         match &self.inner.config.decompress {
             Some(options) if ask(&mut request.head) => {
                 let method = request.head.method.clone();
-                let response = self.redirected(request, on_informational).await?;
+                let response = self.decrypted(request, on_informational).await?;
                 Ok(decode_response(&method, response, options))
             }
-            _ => self.redirected(request, on_informational).await,
+            _ => self.decrypted(request, on_informational).await,
         }
     }
 }

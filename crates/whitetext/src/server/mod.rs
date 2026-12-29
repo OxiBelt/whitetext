@@ -72,6 +72,9 @@
 //! with a signature that it accepts reach its [`AuthenticatedService`], and
 //! [`SignResponses`] signs the responses of a service (RFC 9421).
 //!
+//! With the `ece` feature, [`Decrypt`] decrypts the content of requests, and
+//! [`Encrypt`] encrypts that of responses (RFC 8188).
+//!
 //! Request and response bodies are never buffered whole: a service reads
 //! the request content as it arrives and can send its response, and
 //! stream it, before the request ends, which is how a message marked
@@ -150,6 +153,8 @@ mod dictionary;
 mod digest;
 #[cfg(feature = "early-data")]
 mod early_data;
+#[cfg(feature = "ece")]
+mod encryption;
 #[cfg(feature = "form-data")]
 pub mod form_data;
 #[cfg(feature = "forwarded")]
@@ -237,6 +242,8 @@ pub use dictionary::Dictionaries;
 pub use digest::{DEFAULT_MAX_NONCES, NONCE_COUNT_WINDOW, RequireDigest};
 #[cfg(feature = "early-data")]
 pub use early_data::RejectEarlyData;
+#[cfg(feature = "ece")]
+pub use encryption::{Decrypt, Encrypt};
 #[cfg(feature = "forwarded")]
 pub use forwarded::{Disclose, Forwarding, Incoming};
 #[cfg(feature = "hsts")]

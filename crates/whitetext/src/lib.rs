@@ -237,6 +237,7 @@
 //! | `mutual` | `client::MutualAuthenticator` | `server::RequireMutual` |
 //! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
 //! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | `server::RequireSignature`, `server::SignResponses` |
+//! | `ece` | `client::Builder::decrypt` | `server::Decrypt`, `server::Encrypt` |
 //!
 //! The authenticators send credentials only to their
 //! `client::ProtectionSpace` (an origin and, optionally, a realm), and
