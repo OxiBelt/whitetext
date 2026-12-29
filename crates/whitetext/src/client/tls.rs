@@ -30,6 +30,16 @@ use crate::tls::{ApplicationProtocol, ServerIdentity, TlsError, TlsInfo};
 
 #[cfg(feature = "h2")]
 mod attempts;
+mod early;
+
+/// The TLS settings of a [`Builder`].
+#[derive(Clone, Debug, Default)]
+pub(super) struct Settings {
+    /// What the application configured.
+    given: Option<Arc<ClientConfig>>,
+    /// Whether requests may go out in early data.
+    early_data: bool,
+}
 
 impl Builder {
     /// Supports `https` with the TLS configuration `config`, which decides
@@ -40,12 +50,13 @@ impl Builder {
     /// A connection carries HTTP/2 or HTTP/1.1, as the server selects by
     /// ALPN ([`https_http2`](Self::https_http2)), and the server's
     /// certificate must be valid for the host of the request (RFC 9110
-    /// §4.3.4). The client sets the ALPN protocols of `config` itself, and
-    /// turns early data (0-RTT) off, which can be replayed, and client
-    /// authentication after the handshake, which HTTP/2 forbids (RFC 9113
-    /// §9.2.3).
+    /// §4.3.4). The client sets the ALPN protocols of `config` itself. It
+    /// turns client authentication after the handshake off, which HTTP/2
+    /// forbids (RFC 9113 §9.2.3), and early data (0-RTT), which can be
+    /// replayed, unless `Builder::early_data` (feature `early-data`) turns
+    /// it on.
     pub fn tls(mut self, config: ClientConfig) -> Self {
-        self.config.tls = Some(Arc::new(config));
+        self.config.tls.given = Some(Arc::new(config));
         self
     }
 
@@ -101,6 +112,9 @@ pub(super) fn http2_config(mut config: whitetext_h2::Config) -> whitetext_h2::Co
 #[derive(Debug)]
 pub(super) struct Tls {
     connector: TlsConnector,
+    /// The same for connections that open with a request in early data, if
+    /// requests may go out in it.
+    early: Option<TlsConnector>,
     /// The connection attempts in progress.
     #[cfg(feature = "h2")]
     attempts: attempts::Attempts,
@@ -108,11 +122,11 @@ pub(super) struct Tls {
 
 impl Tls {
     /// Those of `config`, if it has a TLS configuration, with what HTTP
-    /// needs: the ALPN protocols, no early data (RFC 8470), and no client
-    /// authentication after the handshake, which HTTP/2 forbids (RFC 9113
-    /// §9.2.3).
+    /// needs: the ALPN protocols, early data only where a request goes out
+    /// in it (RFC 8470), and no client authentication after the handshake,
+    /// which HTTP/2 forbids (RFC 9113 §9.2.3).
     pub(super) fn new(config: &Config) -> Option<Self> {
-        let mut tls = ClientConfig::clone(config.tls.as_ref()?);
+        let mut tls = ClientConfig::clone(config.tls.given.as_ref()?);
         #[cfg(feature = "h2")]
         let http2 = config.https_http2.is_some();
         #[cfg(not(feature = "h2"))]
@@ -124,7 +138,14 @@ impl Tls {
             .collect();
         tls.enable_early_data = false;
         tls.enable_post_handshake_auth = false;
+        // The copy shares the store of TLS sessions.
+        let early = config.tls.early_data.then(|| {
+            let mut tls = tls.clone();
+            tls.enable_early_data = true;
+            TlsConnector::from(Arc::new(tls)).early_data(true)
+        });
         Some(Self {
+            early,
             connector: TlsConnector::from(Arc::new(tls)),
             #[cfg(feature = "h2")]
             attempts: attempts::Attempts::default(),
@@ -235,21 +256,24 @@ impl Inner {
         let Some(tls) = &self.tls else {
             return Err(ErrorKind::UnsupportedScheme.into());
         };
-        let name = server_name(key)?;
-        let asked = match &name {
-            ServerName::DnsName(name) if tls.connector.config().enable_sni => {
-                Some(name.as_ref().to_owned())
-            }
+        let stream = connect(&tls.connector, key, tcp, http1).await?;
+        self.secured(key, stream, http1)
+    }
+
+    /// Checks what the handshake of `stream`, a connection to `key`,
+    /// negotiated.
+    fn secured(
+        &self,
+        key: &Key,
+        stream: TlsStream<TcpStream>,
+        http1: bool,
+    ) -> Result<Box<TlsIo>, Error> {
+        let connection = stream.get_ref().1;
+        let asked = match server_name(key)? {
+            ServerName::DnsName(name) if self.sends_server_name() => Some(name.as_ref().to_owned()),
             _ => None,
         };
-        let _ = tcp.set_nodelay(true);
-        let stream = if http1 {
-            let alpn = vec![ApplicationProtocol::Http11.id().to_vec()];
-            tls.connector.with_alpn(alpn).connect(name, tcp).await?
-        } else {
-            tls.connector.connect(name, tcp).await?
-        };
-        let info = Arc::new(TlsInfo::of_client(stream.get_ref().1, asked)?);
+        let info = Arc::new(TlsInfo::of_client(connection, asked)?);
         if http1 && info.protocol() != ApplicationProtocol::Http11 {
             return Err(TlsError::UnsupportedProtocol.into());
         }
@@ -261,6 +285,32 @@ impl Inner {
             alert: true,
         }))
     }
+
+    /// Whether handshakes tell the server its name.
+    fn sends_server_name(&self) -> bool {
+        self.tls
+            .as_ref()
+            .is_some_and(|tls| tls.connector.config().enable_sni)
+    }
+}
+
+/// Starts TLS with `connector` for `key` over `tcp`, and completes the
+/// handshake unless early data can go out first. With `http1`, only
+/// HTTP/1.1 is on offer.
+async fn connect(
+    connector: &TlsConnector,
+    key: &Key,
+    tcp: TcpStream,
+    http1: bool,
+) -> Result<TlsStream<TcpStream>, Error> {
+    let name = server_name(key)?;
+    let _ = tcp.set_nodelay(true);
+    Ok(if http1 {
+        let alpn = vec![ApplicationProtocol::Http11.id().to_vec()];
+        connector.with_alpn(alpn).connect(name, tcp).await?
+    } else {
+        connector.connect(name, tcp).await?
+    })
 }
 
 impl Client {
@@ -281,6 +331,9 @@ impl Client {
         // An extended CONNECT needs HTTP/2.
         if head.protocol.is_some() {
             return Err(TlsError::UnsupportedProtocol.into());
+        }
+        if self.may_go_early(&head, &body) && !self.inner.pool.has(key) {
+            return self.dispatch_http1_early(key, head, on_informational).await;
         }
         self.dispatch_http1(key, head, body, on_informational).await
     }
@@ -318,6 +371,7 @@ mod tests {
         let client = Client::builder().tls(given).build();
         let config = client.inner.tls.as_ref().unwrap().connector.config();
         assert!(!config.enable_early_data);
+        assert!(client.inner.tls.as_ref().unwrap().early.is_none());
         assert!(!config.enable_post_handshake_auth);
         assert_eq!(config.alpn_protocols.last().unwrap(), b"http/1.1");
         let count = if cfg!(feature = "h2") { 2 } else { 1 };
