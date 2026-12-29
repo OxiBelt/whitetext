@@ -390,22 +390,14 @@ impl Client {
         #[cfg(feature = "compression")]
         return self.decompressed(request, on_informational).await;
         #[cfg(not(feature = "compression"))]
-        self.decrypted(request, on_informational).await
-    }
-
-    /// Sends `request`, and decrypts the response if the client does.
-    async fn decrypted(
-        &self,
-        request: Request<Body>,
-        on_informational: Option<&OnInformational>,
-    ) -> Result<Response<Body>, Error> {
-        #[cfg(feature = "ece")]
-        if let Some(decryption) = &self.inner.config.decryption {
-            // Boxed, so that other requests do not carry its state.
-            let fetch = self.fetch_encrypted(decryption, request, on_informational);
-            return Box::pin(fetch).await;
+        {
+            #[cfg(feature = "ece")]
+            let encrypted = self.ask_encrypted(&mut request.head);
+            let response = self.redirected(request, on_informational).await?;
+            #[cfg(feature = "ece")]
+            let response = self.decrypted(encrypted, response)?;
+            Ok(response)
         }
-        self.redirected(request, on_informational).await
     }
 
     /// Sends `request`, following redirects if they are to be followed.
