@@ -6,7 +6,7 @@ use whitetext_core::sf::Key;
 use whitetext_core::{
     Authority, HeaderMap, HeaderName, Request, RequestHead, Response, ResponseHead, Scheme,
 };
-use whitetext_security::crypto::{CryptoError, CryptoProvider};
+use whitetext_security::crypto::CryptoProvider;
 use whitetext_security::digest_fields::{Algorithm, CONTENT_DIGEST, DigestHasher};
 use whitetext_security::signatures::{
     self, AcceptSignatureField, ComponentId, Config, Message, ResponseContext, SignatureParams,
@@ -15,13 +15,10 @@ use whitetext_security::signatures::{
 
 use super::{
     MessageSignatureError, SignatureKey, Target, default_label, has_label, has_no_content,
-    request_components, response_components,
+    random_nonce, request_components, response_components,
 };
 use crate::body::Body;
 use crate::clock;
-
-/// The random bytes in a nonce.
-const NONCE_LEN: usize = 16;
 
 /// Signs requests and responses with one key (RFC 9421 §3.1).
 ///
@@ -218,8 +215,14 @@ impl MessageSigner {
     }
 
     /// Adds a signature to the `head` of the response to `request` with
-    /// `body`: the one that the request's `Accept-Signature` asks for, if
-    /// it asks for one that the signer agrees to, or else one of its own.
+    /// `body`: one that the request's `Accept-Signature` asks for, if the
+    /// signer agrees to it, or else one of its own.
+    ///
+    /// It covers what the signer covers in any case, so that nobody gets it
+    /// to sign less, and what the request asks for on top of that if the
+    /// response has it. RFC 9421 §5.2 has the same components as the request
+    /// instead. But a verifier cannot ask for those that a response may
+    /// have, and a second signature with these could be cut off on the way.
     pub(crate) fn sign_response_head(
         &self,
         request: &RequestHead,
@@ -228,24 +231,31 @@ impl MessageSigner {
     ) -> Result<(), MessageSignatureError> {
         let has_content = !has_no_content(request, head) && body.length() != Some(0);
         let digest = self.cover(&mut head.headers, body, has_content)?;
-        let least = self.must_cover(response_components, digest);
+        let own = self.covered(self.must_cover(response_components, digest), &head.headers);
         let context = ResponseContext::new(head).with_request(self.target.context(request));
         let message = Message::Response(context);
-        for (label, wanted) in self.wanted(request, &least) {
+        for (label, wanted) in self.wanted(request) {
             if has_label(&head.headers, &label) {
                 continue;
             }
-            // A request for something that the response does not have
-            // cannot be fulfilled (RFC 9421 §5.2).
-            if let Ok(params) = self.fulfill(&wanted)
-                && let Ok(signature) = self.sign(&message, label, params)
-            {
+            let cover = |wanted: SignatureRequest| {
+                own.iter()
+                    .cloned()
+                    .fold(wanted, SignatureRequest::with_component)
+            };
+            // The second one is for a request for something that the
+            // response does not have, such as the digest of no content.
+            let less = cover(wanted.clone().without_components());
+            let signature = self
+                .fulfill(&message, &label, &cover(wanted))
+                .or_else(|_| self.fulfill(&message, &label, &less));
+            if let Ok(signature) = signature {
                 append(&mut head.headers, signature);
                 return Ok(());
             }
         }
         self.refuse_label(&head.headers, &self.label)?;
-        let params = self.params(self.covered(least, &head.headers))?;
+        let params = self.params(own)?;
         let signature = self.sign(&message, self.label.clone(), params)?;
         append(&mut head.headers, signature);
         Ok(())
@@ -322,7 +332,7 @@ impl MessageSigner {
             params = params.with_expires(expires);
         }
         if self.nonce {
-            params = params.with_nonce(&self.random_nonce()?);
+            params = params.with_nonce(&random_nonce(self.provider)?);
         }
         if self.name_algorithm {
             params = params.with_alg(self.key.as_sign_key().algorithm()?);
@@ -346,19 +356,9 @@ impl MessageSigner {
         (created, expires)
     }
 
-    fn random_nonce(&self) -> Result<String, MessageSignatureError> {
-        let mut bytes = [0; NONCE_LEN];
-        self.provider
-            .random
-            .fill(&mut bytes)
-            .map_err(|error: CryptoError| signatures::Error::from(error))?;
-        Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-    }
-
     /// The signatures that `request` asks for and the signer agrees to:
-    /// with its key, algorithm and tag, and over `least` or more, so that no
-    /// client gets it to sign less.
-    fn wanted(&self, request: &RequestHead, least: &[ComponentId]) -> Vec<(Key, SignatureRequest)> {
+    /// with its key, algorithm and tag.
+    fn wanted(&self, request: &RequestHead) -> Vec<(Key, SignatureRequest)> {
         let lines = request.headers.get_all(signatures::ACCEPT_SIGNATURE);
         let field = AcceptSignatureField::parse_lines(
             lines,
@@ -382,19 +382,23 @@ impl MessageSigner {
                         .tag()
                         .is_none_or(|tag| self.tag.as_deref() == Some(tag))
                     && (!wanted.wants_expires() || self.lifetime.is_some())
-                    && least.iter().all(|id| wanted.components().contains(id))
             })
             .map(|(label, wanted)| (label.clone(), wanted.clone()))
             .collect()
     }
 
-    /// The parameters of the signature that `wanted` asks for, with those
-    /// that the signer adds to its own.
-    fn fulfill(&self, wanted: &SignatureRequest) -> Result<SignatureParams, MessageSignatureError> {
+    /// The signature of `message` that `wanted` asks for, with the
+    /// parameters that the signer adds to its own.
+    fn fulfill(
+        &self,
+        message: &Message<'_>,
+        label: &Key,
+        wanted: &SignatureRequest,
+    ) -> Result<Signature, MessageSignatureError> {
         let (created, expires) = self.times();
         let mut params = wanted.fulfill(Some(created), expires)?;
         if self.nonce && params.nonce().is_none() {
-            params = params.with_nonce(&self.random_nonce()?);
+            params = params.with_nonce(&random_nonce(self.provider)?);
         }
         if let Some(keyid) = self.keyid.as_deref().filter(|_| params.keyid().is_none()) {
             params = params.with_keyid(keyid);
@@ -402,7 +406,7 @@ impl MessageSigner {
         if let Some(tag) = self.tag.as_deref().filter(|_| params.tag().is_none()) {
             params = params.with_tag(tag);
         }
-        Ok(params)
+        self.sign(message, label.clone(), params)
     }
 
     fn sign(

@@ -51,13 +51,12 @@
 //! corruption, not against an attacker on the path who can change both
 //! the content and the fields (RFC 9530 §6.1).
 //!
-//! The wrappers spawn a task on the current Tokio runtime that moves the
-//! data; outside a runtime, the body fails with [`ErrorKind::Integrity`].
+//! Bodies are digested as they are read: nothing of the original body is
+//! taken before the new one is read, and dropping that one drops both.
 //!
 //! [`Digests::to_header_value`]: whitetext_security::digest_fields::Digests::to_header_value
 
 use std::fmt;
-use std::future::Future;
 
 use whitetext_core::{HeaderMap, Method, Request, Response, StatusCode};
 use whitetext_security::crypto::CryptoProvider;
@@ -69,9 +68,6 @@ use whitetext_security::digest_fields::{is_unencoded, unencoded_digest_is_sensit
 
 use crate::body::{Body, Frame};
 use crate::error::{Error, ErrorKind};
-
-/// Frames buffered between a checked or digested body and its reader.
-const CHANNEL: usize = 8;
 
 /// Why a body failed its integrity check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,8 +81,6 @@ pub enum IntegrityError {
     /// A required field does not apply to the message (see the [module
     /// documentation](self)), so it cannot be checked.
     NotApplicable(IntegrityField),
-    /// No Tokio runtime was there to move the body.
-    NoRuntime,
 }
 
 impl fmt::Display for IntegrityError {
@@ -97,7 +91,6 @@ impl fmt::Display for IntegrityError {
             Self::NotApplicable(field) => {
                 write!(f, "{} cannot be checked on this message", field.name())
             }
-            Self::NoRuntime => f.write_str("no Tokio runtime to check the body"),
         }
     }
 }
@@ -351,41 +344,15 @@ impl Integrity {
 
     fn verify(&self, scope: Scope, headers: HeaderMap, body: Body) -> Body {
         let length = body.length();
-        let provider = self.provider;
-        let check = Check {
+        let end = End::Check(Check {
             required: self.required.clone(),
             scope,
             headers,
-        };
-        spawn_relay(body, length, move |mut body, mut tx| async move {
-            // A provider without any supported hash checks nothing: every
-            // field is then unusable, which only a requirement refuses.
-            let mut hasher = DigestHasher::supported_by(provider).ok();
-            let mut trailers = None;
-            while let Some(frame) = body.frame().await {
-                match frame {
-                    Ok(Frame::Data(data)) => {
-                        if let Some(hasher) = &mut hasher {
-                            hasher.update(&data);
-                        }
-                        if tx.send_data(data).await.is_err() {
-                            return;
-                        }
-                    }
-                    Ok(Frame::Trailers(fields)) => trailers = Some(fields),
-                    Err(error) => return tx.abort(error).await,
-                }
-            }
-            match check.finish(hasher.map(DigestHasher::finish), trailers.as_ref()) {
-                Err(error) => tx.abort(Error::new(ErrorKind::Integrity(error))).await,
-                Ok(()) => match trailers {
-                    Some(trailers) => {
-                        let _ = tx.send_trailers(trailers).await;
-                    }
-                    None => tx.finish(),
-                },
-            }
-        })
+        });
+        // A provider without any supported hash checks nothing: every
+        // field is then unusable, which only a requirement refuses.
+        let hasher = DigestHasher::supported_by(self.provider).ok();
+        Body::digested(Digested::new(body, hasher, end), length)
     }
 }
 
@@ -466,23 +433,7 @@ fn add(
         return body;
     }
     // Trailers need a body of unknown length: chunked in HTTP/1.1.
-    spawn_relay(body, None, move |mut body, mut tx| async move {
-        let mut trailers = HeaderMap::new();
-        while let Some(frame) = body.frame().await {
-            match frame {
-                Ok(Frame::Data(data)) => {
-                    hasher.update(&data);
-                    if tx.send_data(data).await.is_err() {
-                        return;
-                    }
-                }
-                Ok(Frame::Trailers(fields)) => trailers = fields,
-                Err(error) => return tx.abort(error).await,
-            }
-        }
-        insert(&mut trailers, &hasher.finish(), &plan);
-        let _ = tx.send_trailers(trailers).await;
-    })
+    Body::digested(Digested::new(body, Some(hasher), End::Add(plan)), None)
 }
 
 /// Inserts each field of `plan` with its algorithms' digests.
@@ -499,20 +450,80 @@ fn insert(headers: &mut HeaderMap, digests: &Digests, plan: &[(IntegrityField, V
     }
 }
 
-/// A body fed by `relay`, which a task on the current runtime runs with
-/// `body` and the new body's sender. Outside a runtime, the new body fails.
-fn spawn_relay<F, Fut>(body: Body, length: Option<u64>, relay: F) -> Body
-where
-    F: FnOnce(Body, crate::body::BodySender) -> Fut + Send + 'static,
-    Fut: Future<Output = ()> + Send + 'static,
-{
-    let (tx, mut out) = Body::channel_with_length(CHANNEL, length);
-    out.inherit(&body);
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) => {
-            handle.spawn(relay(body, tx));
-        }
-        Err(_) => tx.fail(Error::new(ErrorKind::Integrity(IntegrityError::NoRuntime))),
+/// Another body, digested as it is read.
+pub(crate) struct Digested {
+    source: Body,
+    hasher: Option<DigestHasher>,
+    /// What happens at the end; `None` after it.
+    end: Option<End>,
+}
+
+/// What the digests of a body are for.
+enum End {
+    /// They are checked against the received fields.
+    Check(Check),
+    /// They are added to the trailers.
+    Add(Vec<(IntegrityField, Vec<Algorithm>)>),
+}
+
+impl fmt::Debug for Digested {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Digested")
+            .field("source", &self.source)
+            .finish_non_exhaustive()
     }
-    out
+}
+
+impl Digested {
+    fn new(source: Body, hasher: Option<DigestHasher>, end: End) -> Self {
+        Self {
+            source,
+            hasher,
+            end: Some(end),
+        }
+    }
+
+    pub(crate) fn source(&self) -> &Body {
+        &self.source
+    }
+
+    /// The next frame. Dropping the future loses nothing: it changes `self`
+    /// only once the source has a frame.
+    pub(crate) async fn frame(&mut self) -> Option<Result<Frame, Error>> {
+        self.end.as_ref()?;
+        // Boxed, since the source may be a digested body too.
+        let trailers = match Box::pin(self.source.frame()).await {
+            Some(Ok(Frame::Data(data))) => {
+                if let Some(hasher) = &mut self.hasher {
+                    hasher.update(&data);
+                }
+                return Some(Ok(Frame::Data(data)));
+            }
+            Some(Ok(Frame::Trailers(trailers))) => Some(trailers),
+            Some(Err(error)) => return Some(Err(self.fail(error))),
+            None => None,
+        };
+        let digests = self.hasher.take().map(DigestHasher::finish);
+        match self.end.take()? {
+            End::Check(check) => match check.finish(digests, trailers.as_ref()) {
+                Ok(()) => trailers.map(|trailers| Ok(Frame::Trailers(trailers))),
+                Err(error) => Some(Err(self.fail(Error::new(ErrorKind::Integrity(error))))),
+            },
+            End::Add(plan) => {
+                let mut trailers = trailers.unwrap_or_default();
+                if let Some(digests) = digests {
+                    insert(&mut trailers, &digests, &plan);
+                }
+                Some(Ok(Frame::Trailers(trailers)))
+            }
+        }
+    }
+
+    /// Ends the body with `error`. Without its source, a connection knows
+    /// that the rest is not wanted.
+    fn fail(&mut self, error: Error) -> Error {
+        self.end = None;
+        self.source = Body::empty();
+        error
+    }
 }

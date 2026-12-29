@@ -70,6 +70,9 @@ enum Inner {
     /// Another body, encoded or decoded as it is read.
     #[cfg(feature = "compression")]
     Coded(Box<crate::compression::Coded>),
+    /// Another body, digested as it is read.
+    #[cfg(feature = "digest-fields")]
+    Digested(Box<crate::integrity::Digested>),
 }
 
 /// What a streamed body and its sender tell each other.
@@ -182,6 +185,17 @@ impl Body {
             trailers: None,
             upgrade: None,
         }
+    }
+
+    /// The body of `length` that `digested` passes on from another one, as
+    /// `coded` does.
+    #[cfg(feature = "digest-fields")]
+    pub(crate) fn digested(digested: crate::integrity::Digested, length: Option<u64>) -> Self {
+        let mut body = Self::empty();
+        body.length = length;
+        body.inherit(digested.source());
+        body.inner = Inner::Digested(Box::new(digested));
+        body
     }
 
     /// This body with the length of the one that it passes on.
@@ -361,6 +375,8 @@ impl Body {
             }
             #[cfg(feature = "compression")]
             Inner::Coded(coded) => coded.frame().await,
+            #[cfg(feature = "digest-fields")]
+            Inner::Digested(digested) => digested.frame().await,
         }
     }
 
@@ -439,6 +455,8 @@ impl fmt::Debug for Body {
             Inner::Channel { .. } => "Streamed",
             #[cfg(feature = "compression")]
             Inner::Coded(_) => "Coded",
+            #[cfg(feature = "digest-fields")]
+            Inner::Digested(_) => "Digested",
         };
         f.debug_struct("Body")
             .field("kind", &kind)
