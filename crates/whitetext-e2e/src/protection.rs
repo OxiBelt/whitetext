@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use whitetext::client::{self, HobaAuthenticator, ProtectionSpace};
+use whitetext::client::{HobaAuthenticator, ProtectionSpace};
 use whitetext::encryption::{Decryption, Encryption, EncryptionKey};
 use whitetext::message_signatures::{MessageSigner, MessageVerifier, VerifyKeys};
 use whitetext::security::crypto::rustcrypto::provider;
@@ -243,7 +243,7 @@ pub(crate) async fn client(protocol: &str, base: &str, case: &str) -> Result<Str
     let exchange = async {
         let builder = transport::client(protocol)?;
         if case == "hoba" {
-            return hoba_client(builder, base).await;
+            return hoba_client(protocol, base).await;
         }
         let space = ProtectionSpace::new(auth::origin(base)?).map_err(|error| error.to_string())?;
         let signer = |id: &str| {
@@ -305,17 +305,22 @@ async fn show(response: Response<Body>, lines: &str) -> Result<String, String> {
 }
 
 /// Asks for [`HOBA_PATH`] with a key that the server does not know, registers
-/// it, asks again, once more with a challenge that it got before, and logs
-/// out. The output is that of the last request, with a line for each of the
+/// it, asks again, once more with a challenge that it got before, then with
+/// the same signature and with one for another origin, and logs out. The
+/// output is that of the last request, with a line for each of the
 /// others before its content.
-async fn hoba_client(builder: client::Builder, base: &str) -> Result<String, String> {
+async fn hoba_client(protocol: &str, base: &str) -> Result<String, String> {
     let failed = |error: whitetext::Error| format!("request failed: {error}");
     let wrong = |error: whitetext::security::hoba::Error| error.to_string();
     let space = ProtectionSpace::new(auth::origin(base)?).map_err(failed)?;
     let key: Arc<dyn SigningKey> = private_key("rsa-pss")?.into();
     let authenticator =
-        || HobaAuthenticator::new(provider(), space.clone(), Arc::clone(&key)).map_err(wrong);
-    let client = builder.authenticator(authenticator()?).build();
+        |space| HobaAuthenticator::new(provider(), space, Arc::clone(&key)).map_err(wrong);
+    // One that answers no challenge.
+    let plain = transport::client(protocol)?.build();
+    let client = transport::client(protocol)?
+        .authenticator(authenticator(space.clone())?)
+        .build();
     let url = format!("{base}{HOBA_PATH}");
     let mut lines = String::new();
 
@@ -331,17 +336,28 @@ async fn hoba_client(builder: client::Builder, base: &str) -> Result<String, Str
     let response = client.get(&url).await.map_err(failed)?;
     lines += &format!("known: {}\n", response.status().as_u16());
 
-    let challenge = client.hoba_challenge(base).await.map_err(failed)?;
-    let challenge = challenge.ok_or("no challenge")?;
-    let challenge = HobaChallenge::with_challenge(&challenge, 0).map_err(wrong)?;
-    let credentials = authenticator()?.answer(&challenge).map_err(wrong)?;
-    let uri = Uri::from_bytes(url.as_bytes()).map_err(|error| error.to_string())?;
-    let mut head = RequestHead::from_uri(Method::GET, uri);
-    let value = credentials.to_header_value();
-    head.headers.insert(HeaderName::AUTHORIZATION, value);
-    let request = Request::new(head, Body::empty());
-    let response = client.request(request).await.map_err(failed)?;
-    lines += &format!("fresh challenge: {}\n", response.status().as_u16());
+    let other = ProtectionSpace::new("https://other.example").map_err(failed)?;
+    let mut value = HeaderValue::from_static("");
+    for (name, space) in [
+        ("fresh challenge", Some(space)),
+        ("used challenge", None),
+        ("other origin", Some(other)),
+    ] {
+        if let Some(space) = space {
+            let challenge = plain.hoba_challenge(base).await.map_err(failed)?;
+            let challenge = challenge.ok_or("no challenge")?;
+            let challenge = HobaChallenge::with_challenge(&challenge, 0).map_err(wrong)?;
+            let credentials = authenticator(space)?.answer(&challenge).map_err(wrong)?;
+            value = credentials.to_header_value();
+        }
+        let uri = Uri::from_bytes(url.as_bytes()).map_err(|error| error.to_string())?;
+        let mut head = RequestHead::from_uri(Method::GET, uri);
+        head.headers
+            .insert(HeaderName::AUTHORIZATION, value.clone());
+        let request = Request::new(head, Body::empty());
+        let response = plain.request(request).await.map_err(failed)?;
+        lines += &format!("{name}: {}\n", response.status().as_u16());
+    }
 
     let response = client.hoba_logout(base).await.map_err(failed)?;
     show(response, &lines).await

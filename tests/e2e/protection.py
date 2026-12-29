@@ -43,7 +43,10 @@ NAMES = (PYTHON_HOST,)
 READY_TIMEOUT = 60
 
 # What the HOBA case prints of its requests before the last one.
-HOBA_LINES = "unknown: 401\nregistered: regok\nknown: 200\nfresh challenge: 200\n"
+HOBA_LINES = (
+    "unknown: 401\nregistered: regok\nknown: 200\n"
+    "fresh challenge: 200\nused challenge: 401\nother origin: 401\n"
+)
 # The cases of the clients: the status and the content of the response, where
 # "{client}" is the name of the client. A server says why it could not read
 # content if it likes: `None`.

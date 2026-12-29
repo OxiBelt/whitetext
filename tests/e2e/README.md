@@ -339,7 +339,7 @@ Each client but curl runs every case:
 | `encrypted`: content of several records | 200, encrypted, which the client decrypts |
 | `unknown-content-key`: encrypted with the identifier of another key | 400, encrypted |
 | `plain`: content that is not encrypted | 415 |
-| `hoba`: a key that the client registers | 401 before the registration, then 200 for a challenge of a response, for one that the client asked for, and for the logout |
+| `hoba`: a key that the client registers | 401 before the registration, then 200 for a challenge of a response, for one that the client asked for, and for the logout; 401 for the same signature again and for one for another origin |
 
 Python is [protection_peer.py](peer/protection_peer.py), a client and server
 on the packages http-message-signatures, http-ece and cryptography that

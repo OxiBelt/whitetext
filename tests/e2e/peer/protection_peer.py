@@ -247,10 +247,10 @@ class Client:
         key = rsa.generate_private_key(65537, 2048)
         kid = hashed_kid(key.public_key())
 
-        def answer(challenge: str | None) -> dict[str, str]:
+        def answer(challenge: str | None, origin: str = self.base) -> dict[str, str]:
             assert challenge is not None
             nonce = encode(secrets.token_bytes(8))
-            blob = to_be_signed(self.base, kid, challenge, nonce)
+            blob = to_be_signed(origin, kid, challenge, nonce)
             signature = encode(key.sign(blob, padding.PKCS1v15(), hashes.SHA256()))
             return {"authorization": f'HOBA result="{kid}.{challenge}.{nonce}.{signature}"'}
 
@@ -272,8 +272,14 @@ class Client:
         lines += f"registered: {response.headers.get('hobareg', 'no')}\n"
         lines += f"known: {request(HOBA_PATH)[0].status_code}\n"
         _, challenge = self.post(WELL_KNOWN + "getchal", b"", {})
-        response, _ = self.post(HOBA_PATH, b"", answer(challenge.decode().strip()), "GET")
-        lines += f"fresh challenge: {response.status_code}\n"
+        fresh = answer(challenge.decode().strip())
+        _, challenge = self.post(WELL_KNOWN + "getchal", b"", {})
+        other = answer(challenge.decode().strip(), "https://other.example:443")
+        for name, credentials in (
+            ("fresh challenge", fresh), ("used challenge", fresh), ("other origin", other),
+        ):
+            response, _ = self.post(HOBA_PATH, b"", credentials, "GET")
+            lines += f"{name}: {response.status_code}\n"
         response, content = request(WELL_KNOWN + "logout", "POST")
         return response.status_code, lines.encode() + content
 
