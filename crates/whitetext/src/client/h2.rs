@@ -710,7 +710,7 @@ impl Driver {
                 exchange.body = None;
                 exchange.pump = None;
                 if !complete {
-                    fail_exchange(exchange, error);
+                    fail_exchange(exchange, error.of_request_body());
                     over.push(id);
                     continue;
                 }

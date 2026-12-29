@@ -477,7 +477,7 @@ impl Exchange {
                 self.request_body = None;
                 self.pooled.conn.finish(&HeaderMap::new())?;
             }
-            Woke::RequestFrame(Some(Err(error))) => return Err(error),
+            Woke::RequestFrame(Some(Err(error))) => return Err(error.of_request_body()),
             Woke::Room(true) => {
                 if !self.deliver_ready() {
                     return Err(ErrorKind::BodyIncomplete.into());
