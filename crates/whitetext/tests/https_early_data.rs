@@ -29,6 +29,8 @@ enum Mode {
     AlwaysTooEarly,
     /// Closes the second connection when it sees its first bytes.
     Break,
+    /// Takes its time for the handshake of the second connection.
+    Slow,
 }
 
 /// How much early data the servers accept.
@@ -69,6 +71,9 @@ impl Server {
                 });
                 let requests = Arc::clone(&requests);
                 tokio::spawn(async move {
+                    if mode == Mode::Slow && number == 2 {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    }
                     if let Ok(stream) = accept.await {
                         serve(stream, mode, number, &requests).await;
                     }
@@ -102,7 +107,7 @@ impl Server {
 }
 
 /// Answers the requests on `stream`, which have no content or one of known
-/// length.
+/// length, and sends a 103 (Early Hints) first for `/hints`.
 async fn serve(
     mut stream: TlsStream<TcpStream>,
     mode: Mode,
@@ -126,8 +131,9 @@ async fn serve(
         let head = String::from_utf8(input[..end].to_vec()).unwrap();
         let length = head
             .lines()
-            .find_map(|line| line.strip_prefix("Content-Length: "))
-            .map_or(0, |length| length.parse().unwrap());
+            .filter_map(|line| line.split_once(": "))
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .map_or(0, |(_, length)| length.parse().unwrap());
         while input.len() < end + length {
             assert_ne!(stream.read_buf(&mut input).await.unwrap(), 0);
         }
@@ -138,13 +144,18 @@ async fn serve(
         let is_early = early > 0;
         assert!(!is_early || early == end, "{early} {end}");
         early = 0;
+        let hints = if line == "GET /hints" {
+            "HTTP/1.1 103 Early Hints\r\n\r\n"
+        } else {
+            ""
+        };
         requests.lock().unwrap().push((number, is_early, line));
         let status = match mode {
             Mode::TooEarly if is_early => "425 Too Early",
             Mode::AlwaysTooEarly => "425 Too Early",
             _ => "200 OK",
         };
-        let answer = format!("HTTP/1.1 {status}\r\nContent-Length: 2\r\n\r\nok");
+        let answer = format!("{hints}HTTP/1.1 {status}\r\nContent-Length: 2\r\n\r\nok");
         stream.write_all(answer.as_bytes()).await.unwrap();
         stream.flush().await.unwrap();
     }
@@ -200,9 +211,10 @@ async fn safe_requests_open_connections_in_early_data() {
     // The connection is used again, after its handshake.
     send(&client, server.get("/b")).await;
     send(&client, server.request(Method::POST, "/c", "content")).await;
+    send(&client, server.get("/d")).await;
     // HEAD has no content to read.
     let client = builder(&tls).build();
-    let head = server.request(Method::HEAD, "/d", Body::empty());
+    let head = server.request(Method::HEAD, "/e", Body::empty());
     let response = client.request(head).await.unwrap();
     assert!(response.body.collect().await.unwrap().is_empty());
     server.assert_seen(&[
@@ -210,8 +222,47 @@ async fn safe_requests_open_connections_in_early_data() {
         (2, true, "GET /a"),
         (2, false, "GET /b"),
         (2, false, "POST /c"),
-        (3, true, "HEAD /d"),
+        (2, false, "GET /d"),
+        (3, true, "HEAD /e"),
     ]);
+}
+
+/// Sends a request for `/hints`, which gets one interim response.
+async fn hints(client: &Client, server: &Server) {
+    let interim = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&interim);
+    let response = client
+        .request_with_informational(server.get("/hints"), move |head| {
+            seen.lock().unwrap().push(head.status.as_u16());
+        })
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(*interim.lock().unwrap(), [103]);
+}
+
+#[tokio::test]
+async fn early_requests_get_interim_responses() {
+    let server = Server::start(Mode::Accept).await;
+    let tls = with_session(&server).await;
+    hints(&builder(&tls).build(), &server).await;
+    server.assert_seen(&[(1, false, "GET /first"), (2, true, "GET /hints")]);
+}
+
+/// An early request whose caller is gone leaves an answer that no other
+/// request may get.
+#[tokio::test]
+async fn abandoned_connections_are_not_used_again() {
+    let server = Server::start(Mode::Slow).await;
+    let tls = with_session(&server).await;
+    let client = builder(&tls).build();
+    let dropped = client.request(server.get("/dropped"));
+    let limit = Duration::from_millis(50);
+    assert!(tokio::time::timeout(limit, dropped).await.is_err());
+    send(&client, server.get("/b")).await;
+    let seen = server.seen();
+    let b = seen.iter().find(|seen| seen.2 == "GET /b").unwrap();
+    assert_eq!(b.0, 3, "{seen:?}");
 }
 
 #[tokio::test]
