@@ -35,6 +35,11 @@ use crate::message_signatures::{MessageSigner, MessageVerifier};
 /// [`unique_nonces`](Self::unique_nonces) is on. Without it, use this for
 /// requests that do no harm twice.
 ///
+/// A client that gets 425 (Too Early) sends the same request again
+/// (RFC 8470 §5.2), and its nonce with it. With unique nonces, a
+/// [`RejectEarlyData`](super::RejectEarlyData) therefore goes around this
+/// wrapper, not into it.
+///
 /// ```
 /// # #[cfg(feature = "rustcrypto")]
 /// # fn run(key: Box<dyn whitetext::security::crypto::VerifyingKey>) {
