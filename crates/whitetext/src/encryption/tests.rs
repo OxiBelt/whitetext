@@ -246,9 +246,22 @@ async fn responses() {
     decryption()
         .decrypt_response(&Method::CONNECT, tunnel)
         .unwrap();
-    let reset = response(StatusCode::RESET_CONTENT, None, Body::empty());
-    let reset = encryption().encrypt_response(&get, reset).unwrap();
-    assert!(reset.body.is_empty() && !reset.headers().contains("content-encoding"));
+    // What must not have content does not carry it out in cleartext.
+    for status in [StatusCode::NO_CONTENT, StatusCode::RESET_CONTENT] {
+        for body in [Body::empty(), Body::from("secret"), Body::channel(1).1] {
+            let mut empty = response(status, None, body);
+            let digest = HeaderName::from_static("unencoded-digest");
+            let value = HeaderValue::from_static("sha-256=:x:");
+            empty.headers_mut().insert(digest, value);
+            let empty = encryption().encrypt_response(&get, empty).unwrap();
+            assert!(empty.body.is_empty());
+            for name in ["content-encoding", "unencoded-digest"] {
+                assert!(!empty.headers().contains(name), "{name}");
+            }
+        }
+    }
+    let empty = response(StatusCode::NO_CONTENT, None, Body::channel(1).1);
+    decryption().decrypt_response(&get, empty).unwrap();
     let reset = response(StatusCode::RESET_CONTENT, None, Body::from("x"));
     let result = decryption().decrypt_response(&get, reset);
     assert_eq!(result.err(), Some(EncryptionError::NotEncrypted));
