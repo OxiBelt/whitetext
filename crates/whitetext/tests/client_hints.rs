@@ -13,7 +13,7 @@ use std::time::Duration;
 use tls_support::Pki;
 use whitetext::client::{Builder, Client, ClientHints};
 use whitetext::client_hints::HintStore;
-use whitetext::server::Server;
+use whitetext::server::{Informational, Server};
 use whitetext::{
     Body, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
     StatusCode, Uri,
@@ -41,7 +41,8 @@ fn hints_of(head: &RequestHead) -> String {
 
 /// Answers with the fields that the query names, `name=value` pairs
 /// separated by `&`; `status` is the status instead. The path `/401` asks
-/// for authentication that the request does not have.
+/// for authentication that the request does not have, and `/304` answers a
+/// conditional request with 304 and an `Accept-CH` that is not in its 200.
 fn answer(request: &Request<Body>) -> Response<Body> {
     let path = request.head.path.as_ref().unwrap();
     let mut head = ResponseHead::new(StatusCode::OK);
@@ -49,6 +50,11 @@ fn answer(request: &Request<Body>) -> Response<Body> {
         head.status = StatusCode::UNAUTHORIZED;
         let challenge = HeaderValue::from_static("Basic realm=\"r\"");
         head.headers.append(HeaderName::WWW_AUTHENTICATE, challenge);
+    }
+    if path.path() == "/304" && request.headers().contains(HeaderName::IF_NONE_MATCH) {
+        head.status = StatusCode::NOT_MODIFIED;
+        let asked = HeaderValue::from_static("Sec-CH-UA-Model");
+        head.headers.append(HeaderName::ACCEPT_CH, asked);
     }
     let query = path.query().unwrap_or("");
     for (name, value) in query.split('&').filter_map(|pair| pair.split_once('=')) {
@@ -61,7 +67,19 @@ fn answer(request: &Request<Body>) -> Response<Body> {
             HeaderValue::from_bytes(value.as_bytes()).unwrap(),
         );
     }
-    Response::new(head, Body::from("ok"))
+    let body = match head.status {
+        StatusCode::NOT_MODIFIED => Body::empty(),
+        _ => Body::from("ok"),
+    };
+    Response::new(head, body)
+}
+
+/// A 103 response that asks for a hint.
+fn early() -> ResponseHead {
+    let mut head = ResponseHead::new(StatusCode::EARLY_HINTS);
+    let asked = HeaderValue::from_static("Sec-CH-UA-Model");
+    head.headers.append(HeaderName::ACCEPT_CH, asked);
+    head
 }
 
 /// Starts a server, over TLS or not, and returns its base URI and log.
@@ -69,6 +87,10 @@ async fn start(tls: bool) -> (String, Log) {
     let mut builder = Server::builder();
     if tls {
         builder = builder.tls(Pki::new().server_config());
+        #[cfg(feature = "extended-connect")]
+        {
+            builder = builder.extended_connect(true);
+        }
     }
     let server = builder.bind("127.0.0.1:0").await.unwrap();
     let port = server.local_addr().unwrap().port();
@@ -78,8 +100,14 @@ async fn start(tls: bool) -> (String, Log) {
         let path = request.head.path.as_ref().unwrap().path();
         let entry = format!("{path} {}", hints_of(&request.head));
         seen.lock().unwrap().push(entry.trim_end().to_owned());
+        let interim = (path == "/103").then(|| Informational::for_request(&request).unwrap());
         let response = answer(&request);
-        async move { response }
+        async move {
+            if let Some(interim) = interim {
+                interim.send(early()).await.unwrap();
+            }
+            response
+        }
     }));
     let scheme = if tls { "https" } else { "http" };
     (format!("{scheme}://127.0.0.1:{port}"), log)
@@ -186,6 +214,56 @@ async fn clients_share_opt_ins_until_they_are_cleared() {
     );
 }
 
+#[tokio::test]
+async fn an_interim_response_does_not_opt_in() {
+    let (base, log) = start(true).await;
+    let hints = hints();
+    let client = builder(&hints).build();
+    let interim = Arc::new(Mutex::new(0));
+    let counter = Arc::clone(&interim);
+    let uri = Uri::from_bytes(format!("{base}/103").as_bytes()).unwrap();
+    let request = Request::new(RequestHead::from_uri(Method::GET, uri), Body::empty());
+    let request = client.request_with_informational(request, move |head| {
+        assert!(head.headers.contains(HeaderName::ACCEPT_CH));
+        *counter.lock().unwrap() += 1;
+    });
+    tokio::time::timeout(LIMIT, request).await.unwrap().unwrap();
+    assert_eq!(*interim.lock().unwrap(), 1);
+    assert!(hints.lock().is_empty());
+    get(&client, &base, "/2").await;
+    assert_eq!(seen(&log), ["/103", "/2"]);
+}
+
+/// WebSocket handshakes and tunnels, over HTTP/1.1 and as extended
+/// `CONNECT` over HTTP/2, carry no hints and change no opt-in.
+#[cfg(all(feature = "ws", feature = "capsule", feature = "extended-connect"))]
+#[tokio::test]
+async fn tunnels_take_no_part() {
+    use whitetext::capsule::Config;
+
+    for extended in [false, true] {
+        let (base, log) = start(true).await;
+        let hints = hints();
+        let client = builder(&hints).https_extended_connect(extended).build();
+        get(&client, &base, "/1?accept-ch=Sec-CH-UA-Model").await;
+        let target = "accept-ch=Sec-CH-UA-Platform&status=403";
+        let wss = base.replacen("https://", "wss://", 1);
+        let websocket = format!("{wss}/ws?{target}");
+        let websocket = tokio::time::timeout(LIMIT, client.websocket(&websocket));
+        assert!(websocket.await.unwrap().is_err());
+        let uri = Uri::from_bytes(format!("{base}/tunnel?{target}").as_bytes()).unwrap();
+        let head = RequestHead::from_uri(Method::GET, uri);
+        let tunnel = client.open_tunnel(head, "connect-udp", Config::default());
+        assert!(tokio::time::timeout(LIMIT, tunnel).await.unwrap().is_err());
+        get(&client, &base, "/2").await;
+        assert_eq!(
+            seen(&log),
+            ["/1", "/ws", "/tunnel", "/2 sec-ch-ua-model=m"],
+            "extended CONNECT: {extended}"
+        );
+    }
+}
+
 #[cfg(feature = "redirect")]
 #[tokio::test]
 async fn hints_do_not_follow_a_redirect_to_another_origin() {
@@ -236,6 +314,23 @@ async fn the_cache_selects_with_the_hints() {
     get(&client, &base, target).await;
     assert!(seen(&log).is_empty());
     assert!(hints.lock().is_empty());
+}
+
+#[cfg(feature = "cache")]
+#[tokio::test]
+async fn a_revalidation_opts_in() {
+    use whitetext::client::MemoryCache;
+
+    let (base, log) = start(true).await;
+    let hints = hints();
+    let cache = MemoryCache::new(1 << 20);
+    let client = builder(&hints).cache(cache).build();
+    let target = "/304?etag=\"1\"&cache-control=no-cache";
+    // The 200 names no hint; the 304 does.
+    for _ in 0..3 {
+        assert_eq!(get(&client, &base, target).await, StatusCode::OK);
+    }
+    assert_eq!(seen(&log), ["/304", "/304", "/304 sec-ch-ua-model=m"]);
 }
 
 #[cfg(feature = "basic")]
