@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext` (`early-data` with `tls`): `client::Builder::early_data` lets
+  the client send requests in TLS early data (0-RTT, RFC 8470), off by
+  default. The request that opens a connection to a server with a known TLS
+  session goes out in it if its method is safe and it has no content; it is
+  sent again if the server declines the early data or answers 425 (Too
+  Early). For clients that offer only HTTP/1.1.
 - `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
   (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
   that extension (RFC 7692 §5 and §7.1) in `deflate`:
