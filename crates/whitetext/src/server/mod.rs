@@ -62,6 +62,8 @@
 //! [`AuthenticatedService`] so that only requests with credentials of
 //! that scheme (RFC 7617, RFC 6750, RFC 7616, RFC 7804, RFC 8120) that a
 //! caller's check accepts reach it; others get the scheme's challenge.
+//! [`RequireHoba`] of the `hoba` feature does so for signatures of keys that
+//! clients registered (RFC 7486), with [`HobaChallenges`].
 //!
 //! With the `concealed` feature, [`AcceptConcealed`] tells its
 //! [`AuthenticatedService`] who made a request by the `Concealed` scheme
@@ -119,6 +121,7 @@
     feature = "client-cert",
     feature = "concealed",
     feature = "digest-auth",
+    feature = "hoba",
     feature = "mutual",
     feature = "scram",
     feature = "signatures"
@@ -161,6 +164,8 @@ pub mod form_data;
 mod forwarded;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(feature = "hoba")]
+mod hoba;
 #[cfg(feature = "hsts")]
 mod hsts;
 mod informational;
@@ -172,7 +177,7 @@ mod memento;
 mod mutual;
 #[cfg(feature = "negotiation")]
 mod negotiation;
-#[cfg(feature = "signatures")]
+#[cfg(any(feature = "hoba", feature = "signatures"))]
 mod nonces;
 #[cfg(feature = "pre-denied")]
 mod pre_denied;
@@ -210,6 +215,7 @@ use crate::body::Body;
     feature = "client-cert",
     feature = "concealed",
     feature = "digest-auth",
+    feature = "hoba",
     feature = "mutual",
     feature = "scram",
     feature = "signatures"
@@ -246,6 +252,8 @@ pub use early_data::RejectEarlyData;
 pub use encryption::{Decrypt, Encrypt};
 #[cfg(feature = "forwarded")]
 pub use forwarded::{Disclose, Forwarding, Incoming};
+#[cfg(feature = "hoba")]
+pub use hoba::{HobaChallenges, RequireHoba};
 #[cfg(feature = "hsts")]
 pub use hsts::StrictTransport;
 pub use informational::Informational;

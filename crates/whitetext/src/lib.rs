@@ -235,6 +235,7 @@
 //! | `digest-auth` | `client::DigestAuthenticator` | `server::RequireDigest` |
 //! | `scram` | `client::ScramAuthenticator` | `server::RequireScram` |
 //! | `mutual` | `client::MutualAuthenticator` | `server::RequireMutual` |
+//! | `hoba` | `client::HobaAuthenticator` | `server::RequireHoba` |
 //! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
 //! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | `server::RequireSignature`, `server::SignResponses` |
 //! | `ece` | `client::Builder::decrypt` | `server::Decrypt`, `server::Encrypt` |

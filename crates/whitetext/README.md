@@ -41,16 +41,17 @@ of the same name that turns `security` on: `basic`, `bearer`,
 and checks them, and `signatures` `whitetext::message_signatures`, which signs
 and verifies messages (RFC 9421), and `ece` `whitetext::encryption`, which
 encrypts and decrypts content (RFC 8188). With `h1`, the client and the server
-do both. With `h1`, `basic`, `bearer`,
-`digest-auth`, `scram` and `mutual` add authenticators to the client
-(`client::BasicAuthenticator`, `client::BearerAuthenticator`,
+do both. `basic`, `bearer`,
+`digest-auth`, `scram`, `mutual` and `hoba` then add authenticators to the
+client (`client::BasicAuthenticator`, `client::BearerAuthenticator`,
 `client::DigestAuthenticator`, `client::ScramAuthenticator`,
-`client::MutualAuthenticator`) and wrappers that require the scheme to the
-server (`server::RequireBasic`, `server::RequireBearer`,
-`server::RequireDigest`, `server::RequireScram`,
-`server::RequireMutual`); `concealed` adds `client::ConcealedKeys`,
-`server::AcceptConcealed` and `server::ForwardConcealed`, and
-`client-cert` `server::ForwardClientCert` and `server::AcceptClientCert`.
+`client::MutualAuthenticator`, `client::HobaAuthenticator`) and wrappers that
+require the scheme to the server (`server::RequireBasic`,
+`server::RequireBearer`, `server::RequireDigest`, `server::RequireScram`,
+`server::RequireMutual`, `server::RequireHoba`); `concealed` adds
+`client::ConcealedKeys`, `server::AcceptConcealed` and
+`server::ForwardConcealed`, and `client-cert` `server::ForwardClientCert` and
+`server::AcceptClientCert`.
 
 The features `gzip`, `deflate`, `brotli` and `zstd` add the content codings
 of `whitetext-compression` as `whitetext::compression`: decoders, encoders

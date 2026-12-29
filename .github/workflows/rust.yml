@@ -145,6 +145,9 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,ece,rustcrypto --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,ece --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features ece --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,hoba,rustcrypto --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,hoba --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features hoba --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures,rustcrypto --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features signatures --locked -- -D warnings
