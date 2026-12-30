@@ -132,6 +132,9 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,unen
 cargo clippy -p whitetext --all-targets --no-default-features --features unencoded-digest --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,digest-fields,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features digest-fields --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features signatures --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features basic --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features bearer --locked -- -D warnings
