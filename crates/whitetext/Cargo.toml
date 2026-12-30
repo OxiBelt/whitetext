@@ -189,7 +189,8 @@ patch = ["whitetext-core/patch"]
 early-data = ["whitetext-core/early-data"]
 # Delta encoding negotiation (RFC 3229): `whitetext::delta`.
 delta = ["whitetext-core/delta"]
-# The delta coding `vcdiff` (RFC 3284): `whitetext::delta::DeltaCoding`.
+# The delta codings `vcdiff` (RFC 3284), `gdiff` and `diffe`:
+# `whitetext::delta::DeltaCoding`.
 delta-codings = ["delta", "whitetext-core/delta-codings"]
 # Transparent content negotiation (RFC 2295): `whitetext::tcn`.
 tcn = ["whitetext-core/tcn"]

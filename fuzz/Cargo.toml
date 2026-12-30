@@ -730,3 +730,17 @@ path = "fuzz_targets/delta_vcdiff.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "delta_gdiff"
+path = "fuzz_targets/delta_gdiff.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "delta_diffe"
+path = "fuzz_targets/delta_diffe.rs"
+test = false
+doc = false
+bench = false

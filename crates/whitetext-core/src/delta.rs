@@ -11,9 +11,9 @@
 //! it refuses entirely answers 406 (Not Acceptable).
 //!
 //! With the feature `delta-codings`, `DeltaCoding` computes and applies the
-//! deltas of the coding `vcdiff` (RFC 3284). `gdiff` and `diffe` are formats
-//! that the application computes and applies. The compressions are those of
-//! the crate `whitetext-compression`.
+//! deltas of the three codings that RFC 3229 §10.1 registers, each in a
+//! module of its own: `vcdiff`, `gdiff` and `diffe`. The compressions are
+//! those of the crate `whitetext-compression`.
 //!
 //! [`CachePolicy`](crate::cache::CachePolicy) never stores a 226 response
 //! as it is (RFC 3229 §10.6) and keeps to `no-store` when a response also
@@ -39,6 +39,10 @@
 
 #[cfg(feature = "delta-codings")]
 mod coding;
+#[cfg(feature = "delta-codings")]
+pub mod diffe;
+#[cfg(feature = "delta-codings")]
+pub mod gdiff;
 #[cfg(feature = "delta-codings")]
 mod matcher;
 #[cfg(feature = "cache")]

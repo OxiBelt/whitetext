@@ -1,5 +1,5 @@
-//! `delta_vcdiff`: the delta coding of `whitetext_core::delta::vcdiff` (RFC
-//! 3284).
+//! `delta_vcdiff`, `delta_gdiff` and `delta_diffe`: the delta codings of
+//! `whitetext_core::delta` (RFC 3284, the Generic Diff Format, `diff -e`).
 
 use whitetext_core::delta::{ApplyError, DeltaCoding};
 
@@ -24,10 +24,37 @@ fn apply(coding: DeltaCoding, base: &[u8], delta: &[u8]) -> Result<Vec<u8>, Appl
 /// Encodes `target`, and checks that the delta gives it back and is hardly
 /// longer.
 fn encode(coding: DeltaCoding, base: &[u8], target: &[u8]) {
-    let delta = coding.encode(base, target).expect("any content");
+    let Some(delta) = coding.encode(base, target) else {
+        assert_eq!(coding, DeltaCoding::Diffe);
+        assert!(!is_text(base) || !is_text(target));
+        return;
+    };
     let applied = coding.apply(base, &delta, target.len());
     assert_eq!(applied.as_deref(), Ok(target));
-    assert!(delta.len() <= target.len() + 64);
+    if coding != DeltaCoding::Diffe {
+        assert!(delta.len() <= target.len() + 64);
+    }
+}
+
+/// Whether `data` is text of whole lines.
+fn is_text(data: &[u8]) -> bool {
+    !data.contains(&0) && (data.is_empty() || data.ends_with(b"\n"))
+}
+
+/// Reads whether to encode, a base, then a delta or a target. `model`
+/// applies deltas too.
+fn run(coding: DeltaCoding, data: &[u8], model: impl Fn(&[u8], &[u8], &[u8])) {
+    let mut input = Input::new(data);
+    let is_target = input.bool();
+    let base = input.field();
+    let rest = input.rest();
+    if is_target {
+        encode(coding, base, rest);
+        encode(coding, base, &[base, rest, base].concat());
+    } else if let Ok(applied) = apply(coding, base, rest) {
+        model(base, rest, &applied);
+        encode(coding, base, &applied);
+    }
 }
 
 /// What `delta` makes of `base`, step by step as RFC 3284 describes it: the
@@ -115,22 +142,68 @@ fn undo_vcdiff(base: &[u8], delta: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The `delta_vcdiff` fuzz target: whether to encode, a base, then a delta
-/// or a target.
+/// The `delta_vcdiff` fuzz target.
 pub fn delta_vcdiff(data: &[u8]) {
-    let mut input = Input::new(data);
-    let is_target = input.bool();
-    let base = input.field();
-    let rest = input.rest();
-    if is_target {
-        encode(DeltaCoding::Vcdiff, base, rest);
-        encode(DeltaCoding::Vcdiff, base, &[base, rest, base].concat());
-    } else if let Ok(applied) = apply(DeltaCoding::Vcdiff, base, rest) {
-        if let Some(model) = undo_vcdiff(base, rest) {
+    run(DeltaCoding::Vcdiff, data, |base, delta, applied| {
+        if let Some(model) = undo_vcdiff(base, delta) {
             assert_eq!(model, applied);
         }
-        encode(DeltaCoding::Vcdiff, base, &applied);
+    });
+}
+
+/// The `delta_gdiff` fuzz target.
+pub fn delta_gdiff(data: &[u8]) {
+    run(DeltaCoding::Gdiff, data, |_, _, _| {});
+}
+
+/// The `delta_diffe` fuzz target.
+pub fn delta_diffe(data: &[u8]) {
+    run(DeltaCoding::Diffe, data, |base, delta, applied| {
+        assert_eq!(edit(base, delta), applied);
+    });
+}
+
+/// What `ed` makes of `base` with the script `delta`, which is one that
+/// `diff -e` could write: every command changes the lines that there are at
+/// that time.
+fn edit(base: &[u8], delta: &[u8]) -> Vec<u8> {
+    let lines = |data: &'_ [u8]| -> Vec<Vec<u8>> {
+        let lines = data.split_inclusive(|&byte| byte == b'\n');
+        lines.map(<[u8]>::to_vec).collect()
+    };
+    let mut buffer = lines(base);
+    let script = lines(delta);
+    let mut script = script.iter();
+    // The current line, counted from 1.
+    let mut current = 0;
+    while let Some(command) = script.next() {
+        let command = std::str::from_utf8(command).expect("a command");
+        if let Some((line, _)) = command.split_once('s') {
+            // Its line number, if any, is that of the current line.
+            assert!(line.is_empty() || line.parse() == Ok(current));
+            buffer[current - 1].remove(0);
+            continue;
+        }
+        let (range, name) = command.split_at(command.len() - 2);
+        let number = |text: &str| text.parse().expect("a line number");
+        let (from, to): (usize, usize) = match range.split_once(',') {
+            Some((from, to)) => (number(from), number(to)),
+            None if range.is_empty() => (current, current),
+            None => (number(range), number(range)),
+        };
+        current = from;
+        if name != "a\n" {
+            buffer.drain(from - 1..to);
+            current -= 1;
+        }
+        if name != "d\n" {
+            for line in script.by_ref().take_while(|line| *line != b".\n") {
+                buffer.insert(current, line.clone());
+                current += 1;
+            }
+        }
     }
+    buffer.concat()
 }
 
 /// A base and what became of it.
@@ -176,6 +249,31 @@ pub(crate) fn delta_vcdiff_seeds() -> Vec<Vec<u8>> {
               \x02\x04\x02\x09\x0c\x00\x00\x02\x02\x14\x18\x00\x06\
               \x00\x09\x85\x00\x00\x01\x03\x00!\x00\x85\x00",
             &[&table[..], &window[..]].concat(),
+        ],
+    )
+}
+
+pub(crate) fn delta_gdiff_seeds() -> Vec<Vec<u8>> {
+    seeds(
+        DeltaCoding::Gdiff,
+        &[
+            // Every kind of command.
+            b"\xd1\xff\xd1\xff\x04\xf9\x00\x01\x02\x03xyz\xfa\x00\x02\x00\x03\
+              \xfb\x00\x03\x00\x00\x00\x04\xfc\x00\x00\x00\x04\x05\
+              \xfd\x00\x00\x00\x05\x00\x06\xfe\x00\x00\x00\x06\x00\x00\x00\x07\
+              \xff\x00\x00\x00\x00\x00\x00\x00\x07\x00\x00\x00\x08\
+              \xf7\x00\x01!\xf8\x00\x00\x00\x01?\x00",
+        ],
+    )
+}
+
+pub(crate) fn delta_diffe_seeds() -> Vec<Vec<u8>> {
+    seeds(
+        DeltaCoding::Diffe,
+        &[
+            b"5a\nx\n.\n4d\n2,3c\ny\n..\n.\ns/.//\na\nz\n.\n0a\n..\n.\ns/.//\n",
+            b"5a\nx\n..\n.\n7s/.//\n7a\n..\n.\n8s/.//\n1d\n",
+            b"3c\nx\n..\n.\ns/^\\.\\././\na\n..\n.\ns/.//\n2a\ny\n.\n1c\n.\n",
         ],
     )
 }
