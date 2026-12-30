@@ -15,7 +15,6 @@ use whitetext_core::{HeaderName, Method, RequestHead, Response, StatusCode};
 
 use super::{ApplicationProtocol, Ready};
 use crate::body::Body;
-use crate::client::alt_svc::origin_of;
 use crate::client::pool::{Key, unbracketed};
 use crate::client::{Builder, Client, OnInformational};
 use crate::error::{Error, ErrorKind};
@@ -118,7 +117,7 @@ impl Client {
                 ..key.clone()
             }))
         };
-        self.inner.alt_svc.find(&origin_of(key), usable)?
+        self.inner.alt_svc.find(&key.origin(), usable)?
     }
 
     /// Sends a request for the origin `key` to its alternative service
@@ -203,7 +202,7 @@ impl Client {
             return kept
                 && !self.is_connected(alternative, http2)
                 && self.is_connected(key, http2)
-                && self.attempt(alternative, None).is_ok();
+                && self.attempt(alternative, &[], None).is_ok();
         }
         // Without HTTP/2, connecting is up to the requests themselves.
         let _ = (key, alternative, http2);
@@ -221,7 +220,7 @@ impl Client {
     async fn ready(&self, key: &Key, http2: bool) -> Result<Ready, Error> {
         #[cfg(feature = "h2")]
         if self.inner.config.https_http2.is_some() {
-            return self.ready_negotiated(key, http2, true, None).await;
+            return self.ready_negotiated(key, http2, true, true, None).await;
         }
         let _ = http2;
         match self.inner.pool.take(key) {

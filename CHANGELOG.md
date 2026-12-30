@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext` (`h2` with `tls`): `client::Builder::coalescing` lets `https`
+  origins share an HTTP/2 connection (RFC 9113 §9.1.1), off by default, if
+  its certificate is valid for the host and the host has its address. With
+  `origin-frame`, the client heeds the `ORIGIN` frame of the server
+  (RFC 8336), and `Coalescing::OriginSet` also skips the DNS for origins
+  that it lists. A request that gets a 421 on a shared connection is sent
+  again on its own.
 - `whitetext` (`origin-frame` with `tls`): `server::Builder::origins` lists
   the origins that clients may use an HTTP/2 connection for in an `ORIGIN`
   frame (RFC 8336). The feature now enables `origin`.

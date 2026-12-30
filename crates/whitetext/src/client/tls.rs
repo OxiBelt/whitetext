@@ -9,6 +9,7 @@
 //! (RFC 9113 §9.1), and with HTTP/1.1 one of them takes it and the others
 //! open their own.
 
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Waker};
@@ -33,6 +34,13 @@ use crate::tls::{ApplicationProtocol, ServerIdentity, TlsError, TlsInfo};
 mod alternatives;
 #[cfg(feature = "h2")]
 mod attempts;
+#[cfg(feature = "h2")]
+mod coalescing;
+
+#[cfg(feature = "h2")]
+pub use coalescing::Coalescing;
+#[cfg(feature = "h2")]
+pub(super) use coalescing::Reach;
 mod early;
 
 /// The TLS settings of a [`Builder`].
@@ -90,8 +98,9 @@ impl Builder {
     }
 
     /// The HTTP/2 settings and limits of `https` connections, and offers
-    /// HTTP/2 on them. `Config::initial_origin` is cleared: the client uses
-    /// a connection for its own origin only (RFC 8336 lets it do more).
+    /// HTTP/2 on them. `Config::initial_origin` is not used: the client
+    /// sets it for each connection as [`coalescing`](Self::coalescing)
+    /// needs it.
     #[cfg(feature = "h2")]
     pub fn https_http2_config(mut self, config: whitetext_h2::Config) -> Self {
         self.config.https_http2 = Some(http2_config(config));
@@ -99,8 +108,8 @@ impl Builder {
     }
 }
 
-/// `config` for HTTP/2 over TLS. The client sends each connection only the
-/// requests for its own origin, so it does not track origin sets (RFC 8336).
+/// `config` for HTTP/2 over TLS, before a connection has its initial origin
+/// (RFC 8336 §2.3).
 #[cfg(feature = "h2")]
 #[cfg_attr(not(feature = "origin-frame"), allow(unused_mut))]
 pub(super) fn http2_config(mut config: whitetext_h2::Config) -> whitetext_h2::Config {
@@ -173,6 +182,12 @@ impl TlsIo {
         &self.info
     }
 
+    /// The address of the server.
+    #[cfg(feature = "h2")]
+    fn remote(&self) -> std::io::Result<SocketAddr> {
+        self.stream.get_ref().0.peer_addr()
+    }
+
     pub(super) fn stream(&mut self) -> &mut TlsStream<TcpStream> {
         &mut self.stream
     }
@@ -219,7 +234,7 @@ pub(super) enum Ready {
     /// One for HTTP/1.1, with whether it was used before.
     Http1(Pooled, bool),
     #[cfg(feature = "h2")]
-    Http2(super::h2::Sender),
+    Http2(super::h2::Live),
     /// One that carries the request already, in early data.
     #[cfg(feature = "h2")]
     Sent(early::Sent),
@@ -243,13 +258,14 @@ pub(super) fn server_name(key: &Key) -> Result<ServerName<'static>, Error> {
 
 impl Inner {
     /// Opens a TLS connection to `key` that offers every protocol of the
-    /// client, within the connect timeout.
+    /// client, within the connect timeout. It goes to one of `addresses`,
+    /// if the host was looked up before.
     #[cfg(feature = "h2")]
-    async fn connect_tls(&self, key: &Key) -> Result<Box<TlsIo>, Error> {
+    async fn connect_tls(&self, key: &Key, addresses: &[SocketAddr]) -> Result<Box<TlsIo>, Error> {
         let connect = async {
             // Before anything goes to the network.
             server_name(key)?;
-            let tcp = TcpStream::connect(key.address()).await?;
+            let tcp = connect_tcp(key, addresses).await?;
             self.handshake(key, tcp, false).await
         };
         self.within_connect_timeout(key, connect).await
@@ -325,6 +341,15 @@ impl Inner {
             .as_ref()
             .is_some_and(|tls| tls.connector.config().enable_sni)
     }
+}
+
+/// Connects to the server at `key`, whose host has `addresses` if it was
+/// looked up before.
+async fn connect_tcp(key: &Key, addresses: &[SocketAddr]) -> std::io::Result<TcpStream> {
+    if addresses.is_empty() {
+        return TcpStream::connect(key.address()).await;
+    }
+    TcpStream::connect(addresses).await
 }
 
 /// Starts TLS with `connector` for `key` over `tcp`, and completes the

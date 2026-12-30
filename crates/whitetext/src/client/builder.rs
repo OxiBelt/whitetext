@@ -56,6 +56,9 @@ pub(super) struct Config {
     /// The HTTP/2 settings of `https` connections, when they offer it.
     #[cfg(all(feature = "h2", feature = "tls"))]
     pub(super) https_http2: Option<whitetext_h2::Config>,
+    /// Whether `https` origins share HTTP/2 connections.
+    #[cfg(all(feature = "h2", feature = "tls"))]
+    pub(super) coalescing: tls::Coalescing,
     /// Whether tunnels to `https` targets use HTTP/2.
     #[cfg(all(feature = "extended-connect", feature = "tls"))]
     pub(super) https_extended_connect: bool,
@@ -112,6 +115,8 @@ impl Default for Config {
             tls: tls::Settings::default(),
             #[cfg(all(feature = "h2", feature = "tls"))]
             https_http2: Some(tls::http2_config(Default::default())),
+            #[cfg(all(feature = "h2", feature = "tls"))]
+            coalescing: tls::Coalescing::Off,
             #[cfg(all(feature = "extended-connect", feature = "tls"))]
             https_extended_connect: false,
             #[cfg(feature = "auth")]

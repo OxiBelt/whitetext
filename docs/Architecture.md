@@ -295,7 +295,7 @@ as RFC 9113 alone says.
 | Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
-| `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | waits for `h2` | Sans-I/O done; unused over `h2c` |
+| `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
 
 #### Extended CONNECT (RFC 8441)
 
@@ -448,7 +448,8 @@ origins by default (`client::Builder::alt_svc_origins`): the field of
 every response but
 421, aged by its `Age`, and over HTTP/2 the `ALTSVC` frames for the
 connection's origin, the one origin a cleartext connection is
-authoritative for. `Client::alternatives` returns the fresh ones and
+authoritative for, or on a shared connection for the origin of the
+stream's request. `Client::alternatives` returns the fresh ones and
 `Client::network_changed` drops those without `persist`.
 
 A client may use an alternative only with reasonable assurance that it
@@ -510,9 +511,31 @@ a proxy. With the `origin-frame` feature of `whitetext-h2`:
   settings, before any response (Appendix B).
 
 `origin::parse` and `origin::serialize` give the ASCII serialization of
-origins (RFC 6454 §6.2) that `ALTSVC` uses too. Using the Origin Set to
-choose connections (§2.4) is optional, and the `whitetext` client does not:
-it sends a connection only the requests for its own origin, over TLS too.
+origins (RFC 6454 §6.2) that `ALTSVC` uses too.
+
+The `whitetext` client uses the Origin Set to choose connections (§2.4)
+when `client::Builder::coalescing` lets `https` origins share HTTP/2
+connections (RFC 9113 §9.1.1), which is off by default:
+
+- an origin joins a connection that was opened for another one if the
+  certificate is valid for its host, and the host resolves to the address
+  that the connection goes to. Without an `ORIGIN` frame the port must be
+  the same too; with one, the origin must be in the set.
+  `Coalescing::OriginSet` skips the DNS for origins in the set, with the
+  risk that §4 describes;
+- a 421 response takes the connection away from the origin, and the request
+  is sent once more on a connection of its own if its body is in memory and
+  at most 64 KiB;
+- a connection whose set is a proper subset of the set of another
+  connection to the same address gets no new requests, and closes when its
+  requests are done;
+- connections to alternative services (RFC 7838) are not shared. One whose
+  server sends an `ORIGIN` frame without the origin counts as an
+  alternative that does not work.
+
+Only the names of the certificate are compared again, not what else a
+custom verifier checks, and never for a client whose TLS configuration has
+client certificates.
 
 ### Upgrade from HTTP/1.1
 

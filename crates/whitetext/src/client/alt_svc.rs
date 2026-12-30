@@ -11,6 +11,7 @@ use whitetext_core::alt_svc::{AltSvc, Alternative, Cache, origin};
 use whitetext_core::{HeaderName, ResponseHead, Uri};
 
 use super::Client;
+#[cfg(any(feature = "tls", test))]
 use super::pool::Key;
 
 impl Client {
@@ -109,7 +110,7 @@ impl Known {
     pub(super) fn failed(&self, key: &Key) {
         if let Some(via) = &key.via {
             let now = self.now();
-            self.cache().failed(&origin_of(key), via, now);
+            self.cache().failed(&key.origin(), via, now);
         }
     }
 
@@ -117,7 +118,7 @@ impl Known {
     #[cfg(feature = "tls")]
     pub(super) fn succeeded(&self, key: &Key) {
         if let Some(via) = &key.via {
-            self.cache().succeeded(&origin_of(key), via);
+            self.cache().succeeded(&key.origin(), via);
         }
     }
 
@@ -126,7 +127,7 @@ impl Known {
     pub(super) fn misdirected(&self, key: &Key) {
         if let Some(via) = &key.via {
             let now = self.now();
-            self.cache().misdirected(&origin_of(key), via, now);
+            self.cache().misdirected(&key.origin(), via, now);
         }
     }
 
@@ -134,29 +135,6 @@ impl Known {
     pub(super) fn network_changed(&self) {
         self.cache().network_changed();
     }
-}
-
-/// The origin of the connections to `key`, in the form that
-/// `alt_svc::origin` gives. An alternative service does not change it.
-pub(super) fn origin_of(key: &Key) -> String {
-    let (scheme, default_port) = if key.secure {
-        ("https://", 443)
-    } else {
-        ("http://", 80)
-    };
-    let mut origin = String::from(scheme);
-    if key.host.contains(':') {
-        origin.push('[');
-        origin.push_str(&key.host);
-        origin.push(']');
-    } else {
-        origin.push_str(&key.host);
-    }
-    if key.port != default_port {
-        origin.push(':');
-        origin.push_str(&key.port.to_string());
-    }
-    origin
 }
 
 /// The `Age` of a response in seconds: 0 when absent or invalid, which
@@ -185,15 +163,15 @@ mod tests {
     #[test]
     fn origins_match_the_core_form() {
         let key = |host: &str, port| Key::new(false, host.into(), port);
-        assert_eq!(origin_of(&key("example.com", 80)), "http://example.com");
-        assert_eq!(origin_of(&key("a", 8080)), "http://a:8080");
-        assert_eq!(origin_of(&key("::1", 80)), "http://[::1]");
+        assert_eq!(key("example.com", 80).origin(), "http://example.com");
+        assert_eq!(key("a", 8080).origin(), "http://a:8080");
+        assert_eq!(key("::1", 80).origin(), "http://[::1]");
         let secure = |port| Key::new(true, "a".into(), port);
-        assert_eq!(origin_of(&secure(443)), "https://a");
-        assert_eq!(origin_of(&secure(80)), "https://a:80");
+        assert_eq!(secure(443).origin(), "https://a");
+        assert_eq!(secure(80).origin(), "https://a:80");
         let authority = whitetext_core::Authority::from_bytes(b"[::1]:8080").unwrap();
         assert_eq!(
-            origin_of(&key("::1", 8080)),
+            key("::1", 8080).origin(),
             origin(&whitetext_core::Scheme::HTTP, &authority)
         );
     }
