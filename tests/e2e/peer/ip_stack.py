@@ -18,6 +18,7 @@ the kernel at both ends.
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
 import select
@@ -69,6 +70,22 @@ def has_ipv6() -> bool:
     return Path("/proc/net/if_inet6").exists()
 
 
+def wait_until_usable(address: str) -> None:
+    """Waits until sockets can use an IPv6 address that was just added. The
+    kernel finishes adding it in the background, and until then a bind gives
+    EADDRNOTAVAIL."""
+    deadline = time.monotonic() + TIMEOUT
+    while True:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.bind((address, 0))
+                return
+            except OSError as error:
+                if error.errno != errno.EADDRNOTAVAIL or time.monotonic() > deadline:
+                    raise
+        time.sleep(0.01)
+
+
 class Interface:
     """The TUN interface and the datagrams that join it to the peer."""
 
@@ -108,6 +125,7 @@ class Interface:
         for address in addresses:
             if ":" in address and has_ipv6():
                 self.add(address)
+                wait_until_usable(address)
 
     def join(self) -> None:
         """Carries packets between the interface and the peer, forever."""
