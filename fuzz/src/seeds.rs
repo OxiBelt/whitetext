@@ -232,6 +232,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_cookie::cookie_jar,
     ),
     (
+        "hint_store",
+        crate::hint_store,
+        crate::seeds_transport::hint_store,
+    ),
+    (
         "hsts_fields",
         crate::hsts_fields,
         crate::seeds_transport::hsts_fields,
@@ -381,6 +386,13 @@ fn core_encoding() -> Vec<Vec<u8>> {
 }
 
 fn core_alt_svc() -> Vec<Vec<u8>> {
+    // More alternatives than a cache keeps, of which only the last is fresh
+    // for a response of some age.
+    let mut crowded = b"\x01".to_vec();
+    for port in 1..=16 {
+        crowded.extend_from_slice(format!("h2=\":{port}\"; ma=1, ").as_bytes());
+    }
+    crowded.extend_from_slice(b"h2=\":17\"");
     [
         &b"\x00h2=\":8000\""[..],
         b"\x13h3=\":443\"; ma=3600, h2=\"alt.example:443\"; persist=1",
@@ -390,6 +402,7 @@ fn core_alt_svc() -> Vec<Vec<u8>> {
     ]
     .iter()
     .map(|s| s.to_vec())
+    .chain([crowded])
     .collect()
 }
 

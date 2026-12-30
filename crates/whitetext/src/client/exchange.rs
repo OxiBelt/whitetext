@@ -477,7 +477,7 @@ impl Exchange {
                 self.request_body = None;
                 self.pooled.conn.finish(&HeaderMap::new())?;
             }
-            Woke::RequestFrame(Some(Err(error))) => return Err(error),
+            Woke::RequestFrame(Some(Err(error))) => return Err(error.of_request_body()),
             Woke::Room(true) => {
                 if !self.deliver_ready() {
                     return Err(ErrorKind::BodyIncomplete.into());
@@ -537,11 +537,7 @@ mod tests {
             let _ = server.read(&mut [0; 16]).await;
         });
         let client = Client::new();
-        let key = crate::client::Key {
-            secure: false,
-            host: addr.ip().to_string(),
-            port: addr.port(),
-        };
+        let key = crate::client::Key::new(false, addr.ip().to_string(), addr.port());
         let uri = Uri::from_bytes(format!("http://{addr}/").as_bytes()).unwrap();
         let mut head = RequestHead::from_uri(Method::POST, uri);
         let body = Body::from("content");
