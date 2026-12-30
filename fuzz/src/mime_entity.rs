@@ -48,7 +48,17 @@ fn header_section(section: &[u8]) {
     let encoding = entity.transfer_encoding();
     let declared = entity.declared_media_type();
     assert!(encoding.is_allowed_for(declared));
-    if declared.is_composite() {
+    // RFC 2045 §6.4. RFC 6532 §3.7 and RFC 6533 let the `message/global`
+    // types have any encoding.
+    let global = declared.type_() == "message"
+        && matches!(
+            declared.subtype(),
+            "global"
+                | "global-headers"
+                | "global-delivery-status"
+                | "global-disposition-notification"
+        );
+    if declared.is_composite() && !global {
         assert!(encoding.is_identity());
     }
     match encoding {
