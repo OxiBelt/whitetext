@@ -27,6 +27,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 - `whitetext-compression`: the content of a 226 (IM Used) is neither encoded
   nor decoded, since the content codings are those of the instance (RFC 3229
   §10.7).
+- Docker end-to-end tests: delta encoding scenarios (`tests/e2e/deltas.py`,
+  in the jobs of the nginx suite) over HTTP/1.1, h2c, HTTPS and h2.
+  `whitetext-e2e delta-client` and `delta-server` exchange `vcdiff`, `gdiff`
+  and `diffe` with each other and with a peer that uses xdelta3, GNU diff
+  and ed.
 - `whitetext` (`early-data` with `tls`): `client::Builder::early_data` lets
   the client send requests in TLS early data (0-RTT, RFC 8470), off by
   default. The request that opens a connection to a server with a known TLS
