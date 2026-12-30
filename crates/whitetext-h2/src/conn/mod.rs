@@ -322,6 +322,11 @@ pub enum Event {
         /// The alternative services.
         alt_svc: whitetext_core::alt_svc::AltSvc,
     },
+    /// An `ORIGIN` frame (RFC 8336) changed the Origin Set of a client:
+    /// see [`Connection::origin_set`]. A bounded set changes a bounded
+    /// number of times.
+    #[cfg(feature = "origin-frame")]
+    OriginSetChanged,
 }
 
 /// An error that ends the connection.

@@ -51,6 +51,7 @@ run -p whitetext --no-default-features --features h1,resumable-upload --locked
 run -p whitetext --no-default-features --features h1,cookie --locked
 run -p whitetext --no-default-features --features h1,hsts --locked
 run -p whitetext --no-default-features --features h1,credential-protection --locked
+run -p whitetext --no-default-features --features h1,client-hints,tls --locked
 run -p whitetext --no-default-features --features h1,json,cbor --locked
 run -p whitetext-core --no-default-features --features delta-codings --locked
 run -p whitetext --no-default-features --features h1,delta-codings --locked
@@ -59,6 +60,7 @@ run -p whitetext --no-default-features --features h1,cache,cache-status,stale-co
 run -p whitetext --no-default-features --features h1,h2,delta-codings,gzip,deflate,unencoded-digest,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,json-patch,json-merge-patch --locked
 run -p whitetext --no-default-features --features h1,tls --locked
+run -p whitetext --no-default-features --features h1,tls,alt-svc --locked
 run -p whitetext --no-default-features --features h1,tls,early-data --locked
 run -p whitetext --features tls --locked
 run -p whitetext --no-default-features --features h1,multipart --locked
@@ -71,6 +73,10 @@ run -p whitetext --no-default-features --features h1,digest-auth,rustcrypto --lo
 run -p whitetext --no-default-features --features h1,concealed,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,scram,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,mutual,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,hoba,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,ece,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,signatures,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,digest-fields,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,gzip,zstd --locked
 run -p whitetext --no-default-features --features h1,gzip,compression-dictionary --locked

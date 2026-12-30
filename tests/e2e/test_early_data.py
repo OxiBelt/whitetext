@@ -55,6 +55,9 @@ class PeerTest(unittest.TestCase):
         key = NGINX_SOURCE.split("ssl_session_ticket_key ")[1].split(";")[0]
         self.assertIn(key, (e2e.PEER_DIR / "nginx.Dockerfile").read_text())
 
+    def test_the_certificate_names_the_relay(self) -> None:
+        self.assertIn(early_data.RELAY, e2e.certificate_names())
+
     def test_ports_are_free(self) -> None:
         for path in e2e.PEER_DIR.glob("nginx*.conf"):
             if path.name == "nginx-early-data.conf":
@@ -69,6 +72,7 @@ class PeerTest(unittest.TestCase):
             self.assertIn(answer, source)
         main = (PEER_SOURCES / "main.rs").read_text()
         self.assertIn('["early-data-client", protocol, base, declining]', main)
+        self.assertIn('["relay", host, ports @ ..]', main)
 
 
 if __name__ == "__main__":
