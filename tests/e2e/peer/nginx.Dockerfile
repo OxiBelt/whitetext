@@ -21,6 +21,8 @@ COPY nginx-auth.conf /etc/nginx/whitetext-e2e-auth.conf
 COPY htpasswd /etc/nginx/whitetext-e2e.htpasswd
 # The client certificate scenarios.
 COPY nginx-identity.conf /etc/nginx/whitetext-e2e-identity.conf
+# The connection scenarios.
+COPY nginx-connections.conf /etc/nginx/whitetext-e2e-connections.conf
 # The early data scenarios: two servers share the key of their session
 # tickets, which is new in every build.
 COPY nginx-early-data.conf /etc/nginx/whitetext-e2e-early-data.conf
