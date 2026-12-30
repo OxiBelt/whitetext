@@ -81,7 +81,8 @@ const CONTENT_MD5: HeaderName = HeaderName::from_static("content-md5");
 ///
 /// A 226 has `Cache-Control: no-store, im` before the directives of the
 /// service, so that caches that do not know delta encoding do not keep it
-/// (§10.8.2).
+/// (§10.8.2). The client's cache can make the current version of it, with
+/// the directives of the service (`client::MemoryCache::deltas`).
 ///
 /// A client that knows the entity tag of an earlier version can find out
 /// from a delta what that version was. The wrapper therefore keeps only what

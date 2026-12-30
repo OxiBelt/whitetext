@@ -19,6 +19,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
   Used) with the difference (RFC 3229). It keeps the last versions that the
   service sent, as far as a shared cache may, and with `gzip` or `deflate`
   compresses the deltas for clients that list that after the delta coding.
+- `whitetext` (`delta-codings`, `cache`, `h1`): `client::MemoryCache::deltas`
+  makes the cache ask for the difference to a stored response when it
+  revalidates it. The caller gets the current version as a 200, which the
+  cache stores; if a delta cannot be used, the client sends the request
+  again without asking for one.
 - `whitetext-compression`: the content of a 226 (IM Used) is neither encoded
   nor decoded, since the content codings are those of the instance (RFC 3229
   §10.7).
