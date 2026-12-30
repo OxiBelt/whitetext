@@ -87,6 +87,7 @@
 //! | `patch` | [`patch`] | `PATCH` and `Accept-Patch` (RFC 5789) |
 //! | `early-data` | [`early_data`] | `Early-Data` and 425 (RFC 8470) |
 //! | `delta` | [`delta`] | Delta encoding negotiation (RFC 3229) |
+//! | `delta-codings` | [`delta`] | The delta coding `vcdiff` (RFC 3284); enables `delta` |
 //! | `tcn` | [`tcn`] | Transparent content negotiation (RFC 2295) |
 //! | `forwarded` | [`forwarded`] | The `Forwarded` field of proxies (RFC 7239) |
 //! | `cdn-loop` | [`cdn_loop`] | The `CDN-Loop` field (RFC 8586) |

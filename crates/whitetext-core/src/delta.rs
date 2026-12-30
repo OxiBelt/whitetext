@@ -1,5 +1,5 @@
 //! Delta encoding in HTTP (RFC 3229): the negotiation of instance
-//! manipulations, without the encodings themselves.
+//! manipulations and, with the feature `delta-codings`, the delta formats.
 //!
 //! A client that holds an instance of a resource asks for a delta from it
 //! with `A-IM`, listing the instance manipulations it accepts (delta
@@ -10,12 +10,15 @@
 //! the base instance (RFC 3229 §10.3); one that cannot answer an `A-IM`
 //! it refuses entirely answers 406 (Not Acceptable).
 //!
-//! The delta codings (`vcdiff`, `diffe`, `gdiff`) and compressions are
-//! formats the application computes and applies; whitetext implements
-//! neither. Its cache knows no instance manipulation, so it never stores
-//! a 226 response (RFC 3229 §10.6) and keeps to `no-store` when a response
-//! also has the `im` directive (§10.8.2). With the `cache` feature,
-//! [`retain`] reads the `retain` hint of a response (§10.8.1), how long
+//! With the feature `delta-codings`, `DeltaCoding` computes and applies the
+//! deltas of the coding `vcdiff` (RFC 3284). `gdiff` and `diffe` are formats
+//! that the application computes and applies. The compressions are those of
+//! the crate `whitetext-compression`.
+//!
+//! [`CachePolicy`](crate::cache::CachePolicy) never stores a 226 response
+//! as it is (RFC 3229 §10.6) and keeps to `no-store` when a response also
+//! has the `im` directive (§10.8.2). With the `cache` feature, [`retain`]
+//! reads the `retain` hint of a response (§10.8.1), how long
 //! the server keeps its instance as a base.
 //!
 //! ```
@@ -34,13 +37,21 @@
 //! assert_eq!(head.status.as_u16(), 226);
 //! ```
 
+#[cfg(feature = "delta-codings")]
+mod coding;
+#[cfg(feature = "delta-codings")]
+mod matcher;
 #[cfg(feature = "cache")]
 mod retain;
+#[cfg(feature = "delta-codings")]
+pub mod vcdiff;
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+#[cfg(feature = "delta-codings")]
+pub use coding::{ApplyError, DeltaCoding};
 #[cfg(feature = "cache")]
 pub use retain::{Retain, retain};
 
