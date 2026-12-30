@@ -3,8 +3,8 @@
 # certificate (ca.crt) and a certificate and key (server.crt, server.key)
 # for the network aliases of the servers, the other arguments; a
 # certificate and key of a TLS client (client.crt, client.key); and, for
-# the Concealed authentication scheme, a client key of each algorithm in
-# DER (concealed-<name>.key.der, PKCS #8, and concealed-<name>.pub.der,
+# the Concealed authentication scheme and the message protection scenarios, a
+# key of each algorithm in DER (concealed-<name>.key.der, PKCS #8, and concealed-<name>.pub.der,
 # SPKI). The harness copies them into a Docker volume of the run; the keys
 # are never committed.
 set -eu

@@ -314,6 +314,47 @@ The whitetext servers are `whitetext-e2e identity-server <capability>
 and the body. The keys are made for each run
 ([gen-pki.sh](gen-pki.sh)).
 
+## Message protection scenarios
+
+[`protection.py`](protection.py) defines the scenarios of message signatures
+(RFC 9421), encrypted content (RFC 8188) and HOBA authentication (RFC 7486).
+Their peers are the same on every suite, so they run in the jobs of the
+`nginx` suite only, over `http1-tls` and `h2`:
+
+| Client | Server | Protocols |
+|---|---|---|
+| whitetext | whitetext | `http1-tls`, `h2` |
+| curl, which knows none of the three | whitetext | `http1-tls`, `h2` |
+| whitetext | Python | `http1-tls` |
+| Python | whitetext | `http1-tls` |
+| Python | Python | `http1-tls` |
+
+Each client but curl runs every case:
+
+| Case | Response |
+|---|---|
+| `signed`: an Ed25519 signature of the request and its content | 200, signed with ECDSA P-256, which the client checks |
+| `unknown-key`: a signature of a key that the server does not know | 403, signed |
+| `changed`: other content than was signed | 400, or 403 by the Python server |
+| `encrypted`: content of several records | 200, encrypted, which the client decrypts |
+| `unknown-content-key`: encrypted with the identifier of another key | 400, encrypted |
+| `plain`: content that is not encrypted | 415 |
+| `hoba`: a key that the client registers | 401 before the registration, then 200 for a challenge of a response, for one that the client asked for, and for the logout; 401 for the same signature again and for one for another origin |
+
+Python is [protection_peer.py](peer/protection_peer.py), a client and server
+on the packages http-message-signatures, http-ece and cryptography that
+shares no code with whitetext, in the protection image
+([protection.Dockerfile](peer/protection.Dockerfile)); its packages are pinned
+with their hashes in
+[protection-requirements.txt](peer/protection-requirements.txt), compiled from
+[protection-requirements.in](peer/protection-requirements.in) with pip-tools.
+
+The whitetext server is `whitetext-e2e protection-server <capability> <port>
+<host>`, where the host is the name that clients use, and the client
+`protection-client <capability> <base> <case>`, which prints the status, a
+newline, the HTTP version, a newline and the content. The signing keys are
+the Concealed keys of the run ([gen-pki.sh](gen-pki.sh)).
+
 ## Connection scenarios
 
 [`connections.py`](connections.py) defines the scenarios of which
@@ -725,7 +766,8 @@ each architecture even for protocols whose scenarios are pending.
 the network aliases of its servers: `server` and those of the `whitetext-e2e`
 servers over TLS (`certificate_names` in `e2e.py`). curl and the whitetext
 client trust only that CA. It also makes a client certificate and the
-Concealed keys of the client identity scenarios. The harness copies them
+Concealed keys of the client identity scenarios, with which the message
+protection scenarios sign too. The harness copies them
 into a Docker volume of the run with `docker cp`, which also works with a
 remote daemon, and mounts the volume read-only at `/pki`. No key is
 committed.
@@ -741,7 +783,7 @@ rustup target add x86_64-unknown-linux-musl
 python3 -B tests/e2e/e2e.py run --arch amd64 --suite nginx
 ```
 
-The groupware, identity and websockets images install their Python
+The groupware, identity, protection and websockets images install their Python
 packages from PyPI while they are built; behind a proxy that intercepts
 TLS, give pip the proxy's CA (`PIP_CERT`) in a local copy of the
 Dockerfiles and build the images yourself before `run --skip-build`. The

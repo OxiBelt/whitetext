@@ -18,8 +18,9 @@
 //!
 //! The challenge is not kept by this module: the caller stores the
 //! challenges it issues with the time it issued them
-//! ([`IssuedChallenge`], from [`HobaChallenge::issue`]), looks the one
-//! of a result up by [`ClientResult::challenge`], and verifies the
+//! ([`IssuedChallenge`], from [`HobaChallenge::issue`]), or makes them
+//! with a [`ChallengeKey`], which knows them again. It looks the one of a
+//! result up by [`ClientResult::challenge`], and verifies the
 //! result with it ([`IssuedChallenge::verify`], which consumes it and
 //! documents single use and replay). A signature is valid for `max-age`
 //! seconds after the challenge was sent and can be replayed within that
@@ -96,10 +97,8 @@
 //! that this module could parse or check, and are left to applications:
 //!
 //! - HOBA-js (RFC 7486 §4), a design pattern for JavaScript in web pages;
-//! - the registration (joining) of a key, a form POSTed to
-//!   `/.well-known/hoba/register` with the PEM public key, the key and
-//!   device identifier types and values (§6.1), and the binding of more
-//!   keys to an account (§6.2);
+//! - what a server does with a registration ([`Registration`], §6.1), and
+//!   the binding of more keys to an account (§6.2);
 //! - logging out with a POST to `/.well-known/hoba/logout` (§6.3), and the
 //!   session cookies that follow authentication (§1.1).
 //!
@@ -136,16 +135,22 @@ use alloc::string::String;
 use core::fmt;
 use core::net::Ipv6Addr;
 
-use whitetext_core::header::HeaderName;
+use whitetext_core::{HeaderMap, HeaderName, StatusCode};
 
 use crate::crypto::{CryptoError, SignatureAlgorithm};
 
+mod challenge_key;
+mod registration;
+#[cfg(test)]
+mod registration_tests;
 mod result;
 #[cfg(test)]
 mod sign_tests;
 #[cfg(test)]
 mod tests;
 
+pub use challenge_key::{ChallengeKey, MIN_CHALLENGE_SECRET_LEN};
+pub use registration::{KidType, MAX_REGISTRATION_LEN, Registration, hashed_kid};
 pub use result::{ClientResult, HobaChallenge, IssuedChallenge, to_be_signed};
 
 /// The authentication scheme name.
@@ -244,6 +249,10 @@ pub enum Error {
     Expired,
     /// The signature does not verify with the key.
     InvalidSignature,
+    /// The key identifier is not a hash of the key.
+    KidMismatch,
+    /// The secret for challenges is too short.
+    WeakSecret,
     /// A cryptographic operation failed.
     Crypto(CryptoError),
 }
@@ -259,6 +268,8 @@ impl fmt::Display for Error {
             Self::ChallengeMismatch => f.write_str("HOBA: challenge mismatch"),
             Self::Expired => f.write_str("HOBA: challenge expired"),
             Self::InvalidSignature => f.write_str("HOBA: invalid signature"),
+            Self::KidMismatch => f.write_str("HOBA: key identifier not of the key"),
+            Self::WeakSecret => f.write_str("HOBA: secret for challenges too short"),
             Self::Crypto(e) => write!(f, "HOBA: {e}"),
         }
     }
@@ -293,6 +304,18 @@ impl Hobareg {
         } else {
             Self::RegInWork
         }
+    }
+
+    /// What a response with `status` and `headers` says of the registration
+    /// that it answers. `None` if it is not a 2xx one, which says that the
+    /// registration failed whatever the field says, or has no such field.
+    pub fn of_response(status: StatusCode, headers: &HeaderMap) -> Option<Self> {
+        let mut values = headers.get_all(HOBAREG);
+        let value = values.next().filter(|_| status.is_success())?;
+        Some(match values.next() {
+            Some(_) => Self::RegInWork,
+            None => Self::parse(value.as_bytes()),
+        })
     }
 
     /// The field value.

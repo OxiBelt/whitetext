@@ -19,6 +19,47 @@ published crate of the workspace (docs/Maintenance.md#releases).
 - Docker end-to-end tests: Client Hints scenarios (`tests/e2e/strict.py`)
   between the whitetext client and whitetext, nginx and httpd over TLS and
   in cleartext.
+- `whitetext`: the well-known URIs of HOBA (RFC 7486 §6): the client's
+  `hoba_register`, `hoba_challenge` and `hoba_logout`, and
+  `server::HobaEndpoints` with `server::HobaRegistration`.
+- `whitetext`: HOBA authentication (RFC 7486, feature `hoba`):
+  `client::HobaAuthenticator` signs challenges, and `server::RequireHoba`
+  with `server::HobaChallenges` requires signatures of known keys, one for
+  each challenge by default. The feature now enables `auth`.
+- `whitetext-security`: `hoba::Registration` writes and reads the form that
+  registers a HOBA key (RFC 7486 §6.1), with `hashed_kid` and `KidType` for
+  its identifier, and `hoba::ChallengeKey` makes challenges that a server
+  knows again without keeping them.
+- `whitetext-core`: `urlencoded` (feature `urlencoded`) reads and writes
+  `application/x-www-form-urlencoded`.
+- `whitetext`: the client decrypts responses in the `aes128gcm` coding (RFC
+  8188) with `client::Builder::decrypt`. On the server, `server::Decrypt`
+  requires it of request content and `server::Encrypt` applies it to
+  responses.
+- `whitetext`: `encryption` (feature `ece`) encrypts and decrypts the content
+  of requests and responses in the `aes128gcm` coding (RFC 8188):
+  `Encryption`, `Decryption` and `EncryptionKey`. Content that should be
+  encrypted and is not is refused. Failures are `ErrorKind::Encryption`.
+- `whitetext`: `message_signatures` (feature `signatures`, which now turns
+  `digest-fields` on) signs requests and responses with `MessageSigner` and
+  checks them with `MessageVerifier` (RFC 9421). The content is covered through
+  `Content-Digest`, a response is bound to the method and URI of its request,
+  and `Accept-Signature` is written and answered, with the components asked for
+  and also those that the signer covers by itself. Failures are
+  `ErrorKind::Signature`. A redirect to another origin takes `Signature` and
+  `Signature-Input` off a request. With `h1`, `client::Builder::sign_requests`
+  signs the client's requests to an origin, and `verify_responses` requires
+  signatures of its responses. `server::RequireSignature` requires signatures
+  of requests, each accepted once with `unique_nonces`, and
+  `server::SignResponses` signs the responses of a service.
+- `whitetext`: `integrity::Integrity` is now part of the `digest-fields`
+  feature, so that `Content-Digest` and `Repr-Digest` (RFC 9530) can be added
+  and checked without `unencoded-digest`. `digest_fields::IntegrityField` of
+  `whitetext-security` moved with it: it is `#[non_exhaustive]`, has
+  `Unencoded` only with `unencoded-digest`, and `IntegrityField::ALL` is now a
+  slice. `Integrity` digests a body as it is read instead of in a task:
+  dropping the body of a stalled connection closes it, `Expect: 100-continue`
+  works as without it, and `IntegrityError::NoRuntime` is gone.
 - Docker end-to-end tests: connection scenarios
   (`tests/e2e/connections.py`) of alternative services (RFC 7838) and of
   HTTP/2 connections that origins share (RFC 9113, RFC 8336), between
