@@ -24,8 +24,8 @@
 //! - `Content-Digest` always covers them.
 //! - `Repr-Digest` covers them when they are the whole selected
 //!   representation: not for a response to `HEAD`, nor a 206 (Partial
-//!   Content), 204 (No Content) or 304 (Not Modified), nor a request with
-//!   `Content-Range`.
+//!   Content), 226 (IM Used, such as a delta), 204 (No Content) or 304 (Not
+//!   Modified), nor a request with `Content-Range`.
 //! - `Unencoded-Digest` covers them when they are the whole representation
 //!   and it has no content coding ([`is_unencoded`]). A message whose
 //!   `Content-Encoding` names a coding does not get it, and it cannot be
@@ -128,7 +128,10 @@ impl Scope {
         let no_content = *method == Method::HEAD
             || matches!(status.as_u16(), 204 | 304)
             || status.is_informational();
-        let mut scope = Self::new(!no_content && status.as_u16() != 206, headers);
+        let mut scope = Self::new(
+            !no_content && !matches!(status.as_u16(), 206 | 226),
+            headers,
+        );
         scope.no_content = no_content;
         scope
     }

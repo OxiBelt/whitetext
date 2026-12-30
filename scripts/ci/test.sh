@@ -53,6 +53,8 @@ run -p whitetext --no-default-features --features h1,hsts --locked
 run -p whitetext --no-default-features --features h1,credential-protection --locked
 run -p whitetext --no-default-features --features h1,json,cbor --locked
 run -p whitetext-core --no-default-features --features delta-codings --locked
+run -p whitetext --no-default-features --features h1,delta-codings --locked
+run -p whitetext --no-default-features --features h1,h2,delta-codings,gzip,deflate,unencoded-digest,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,json-patch,json-merge-patch --locked
 run -p whitetext --no-default-features --features h1,tls --locked
 run -p whitetext --no-default-features --features h1,tls,early-data --locked
