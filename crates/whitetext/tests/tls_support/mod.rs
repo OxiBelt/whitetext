@@ -149,6 +149,15 @@ impl Pki {
             .unwrap()
     }
 
+    /// A server with a certificate for `names`.
+    pub(crate) fn server_config_for(&self, names: &[&str]) -> ServerConfig {
+        let server = Certified::issue("server", 4, names, Some(&self.ca));
+        ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![server.der.clone()], server.private_key())
+            .unwrap()
+    }
+
     /// A server that requires a client certificate.
     pub(crate) fn mutual_server_config(&self) -> ServerConfig {
         let provider = Arc::new(native::default_provider());
