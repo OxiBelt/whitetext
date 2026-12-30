@@ -72,12 +72,12 @@ then in the high-level API
 | PRECIS | RFC 8265 profiles | Done |
 | Basic, Bearer | RFC 7617, RFC 6750 (with RFC 9700), sans-I/O | Done |
 | Digest | RFC 7616, `Authentication-Info`, sans-I/O | Done |
-| SCRAM, HOBA, Mutual | RFC 7804, RFC 7486, RFC 8120 | Done |
+| SCRAM, HOBA, Mutual | RFC 7804, RFC 7486 (with the registration of keys), RFC 8120 | Done |
 | Concealed | RFC 9729, sans-I/O | Done |
 | Encrypted content coding | RFC 8188 | Done |
 | Digest Fields | RFC 9530 | Done |
 | Message Signatures | RFC 9421 | Done |
-| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM and Mutual authenticators and server wrappers and `Concealed` authentication bound to the TLS connection done; the Docker end-to-end matrix runs them, `Basic` with nginx and httpd and `Digest` with httpd too, and `Concealed` in both directions with an independent client and server on pyOpenSSL | In progress |
+| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM, Mutual and HOBA authenticators and server wrappers, message signatures, encrypted content and `Concealed` authentication bound to the TLS connection done; the Docker end-to-end matrix runs them, `Basic` with nginx and httpd and `Digest` with httpd too, and `Concealed` in both directions with an independent client and server on pyOpenSSL | In progress |
 
 ## Content codings
 
@@ -126,8 +126,8 @@ followed: RFC 9113 for RFC 7540, and RFC 9110 for RFC 7230 and RFC 7231.
 |---|---|---|
 | Extended `CONNECT` (RFC 8441) | `SETTINGS_ENABLE_CONNECT_PROTOCOL`, `:protocol`, tunnels over `h2c` streams | Done (sans-I/O and Tokio), in the Docker end-to-end matrix with WebSockets through Apache httpd |
 | Priorities (RFC 9218) | `Priority` field, `PRIORITY_UPDATE`, `SETTINGS_NO_RFC7540_PRIORITIES`, server scheduling | Done (sans-I/O and Tokio `h2c` server) |
-| Alternative services (RFC 7838) | `Alt-Svc` and `Alt-Used` fields, `ALTSVC` frame, client cache | Done (sans-I/O and Tokio); the client does not use alternatives yet |
-| `ORIGIN` frame (RFC 8336) | Frame and origin set | Sans-I/O done; the Tokio client uses a connection for one origin only |
+| Alternative services (RFC 7838) | `Alt-Svc` and `Alt-Used` fields, `ALTSVC` frame, client cache | Done (sans-I/O and Tokio); the client uses `h2` and `http/1.1` alternatives of `https` origins, `h3` waits for HTTP/3 |
+| `ORIGIN` frame (RFC 8336) | Frame and origin set | Done (sans-I/O and Tokio), over `h2` only |
 
 ## WebSocket
 

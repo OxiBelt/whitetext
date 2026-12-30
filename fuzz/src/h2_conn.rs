@@ -399,6 +399,14 @@ impl Driver {
                     assert!(list.len() <= whitetext_core::alt_svc::Cache::MAX_ALTERNATIVES);
                 }
             }
+            Event::OriginSetChanged => {
+                assert_eq!(self.role, Role::Client);
+                assert!(
+                    self.conn
+                        .origin_set()
+                        .is_some_and(OriginSet::is_initialized)
+                );
+            }
             Event::PriorityUpdate { stream_id, .. } => {
                 assert_eq!(self.role, Role::Server);
                 assert!(self.streams.contains(&stream_id));

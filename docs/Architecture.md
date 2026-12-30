@@ -294,8 +294,8 @@ as RFC 9113 alone says.
 |---|---|---|---|---|
 | Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
-| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, without using alternatives |
-| `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | waits for `h2` | Sans-I/O done; unused over `h2c` |
+| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
+| `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
 
 #### Extended CONNECT (RFC 8441)
 
@@ -405,12 +405,21 @@ not schedule.
   `alt_svc::origin`, the ASCII serialization of RFC 6454 §6.2), on a
   clock in seconds that the caller chooses: an advertisement replaces the
   origin's entries, its freshness shortened by the response's age
-  (§3.1); `clear` removes them; `Cache::remove` drops an alternative that
-  answered 421; `Cache::network_changed` keeps only the `persist` ones
-  (§2.2). It holds at most 16 distinct alternatives per origin and the
-  number of origins it was created with; a new origin in a full cache
-  first drops the stale alternatives of every origin, then the origin
-  whose last alternative expires first.
+  (§3.1); `clear` removes them; `Cache::network_changed` keeps only the
+  `persist` ones (§2.2), and `Cache::clear` nothing. It holds at most 16
+  distinct alternatives per origin and the number of origins it was
+  created with; a new origin in a full cache first drops the stale
+  alternatives of every origin, then the origin whose last alternative
+  expires first.
+- The cache also remembers what did not work, so that a client falls back
+  to the origin (§2.4) without trying again for each request:
+  `Cache::failed` leaves an alternative out of `Cache::usable` for 5
+  minutes, twice as long each time it fails again and at most a day, and
+  `Cache::succeeded` ends that. `Cache::misdirected`, for one that
+  answered 421, removes it (§6) and counts as a failure too. A new
+  advertisement does not shorten the wait, since an origin repeats them.
+- `Alternative::alt_used` is the `Alt-Used` field (§5) of the requests to
+  an alternative.
 
 With the `alt-svc` feature of `whitetext-h2`, the `ALTSVC` frame (§4):
 
@@ -439,13 +448,40 @@ origins by default (`client::Builder::alt_svc_origins`): the field of
 every response but
 421, aged by its `Age`, and over HTTP/2 the `ALTSVC` frames for the
 connection's origin, the one origin a cleartext connection is
-authoritative for. `Client::alternatives` returns the fresh ones and
+authoritative for, or on a shared connection for the origin of the
+stream's request. `Client::alternatives` returns the fresh ones and
 `Client::network_changed` drops those without `persist`.
 
 A client may use an alternative only with reasonable assurance that it
-speaks for the origin, such as a TLS certificate (§2.1). The client does not
-connect to alternatives yet. The `Alt-Used` request field (§5) has the
-syntax of `Authority`.
+speaks for the origin, such as a TLS certificate (§2.1). With `tls` and
+`client::Builder::use_alternatives` (off by default, since it lets servers
+name hosts to connect to), the client sends `https` requests to them:
+
+- it takes the first alternative that is fresh, did not fail lately and
+  has a protocol it offers over TLS, `h2` or `http/1.1`; one at the
+  origin's own host and port means the origin. `http` requests, plain
+  `CONNECT`, WebSocket connections and tunnels over HTTP/1.1 go to the
+  origin, and so does everything without SNI (§2.3);
+- a connection to an alternative is one to the origin over another route:
+  the pool, the HTTP/2 connections and the shared attempts keep it under
+  the origin's key with the alternative in it. The server name, the
+  certificate check and `Host` are the origin's, ALPN offers only the
+  advertised protocol, which the server has to select (§2.4), and requests
+  carry `Alt-Used` (§5);
+- while the origin has a connection, requests use it until the one to the
+  alternative is there (§2.4). With `https_http2` off, the request that
+  finds no connection to the alternative makes it;
+- when connecting fails, requests go to the origin, and
+  `alt_svc::Cache::failed` keeps the alternative out for a while. Without
+  a connect timeout, an alternative has 10 seconds. A connection that ends
+  before it answered anything counts as failed too. A request whose
+  connection broke goes to the origin if it is idempotent, and one that
+  got a 421 or was refused unprocessed whatever its method (§6), if the
+  body is in memory and at most 64 KiB;
+- the origin is reached with the same checks, so falling back to it gives
+  up no security. A server can make the client open connections to any
+  host and port, which carry a TLS handshake only, unless the certificate
+  is valid for the origin.
 
 #### The `ORIGIN` frame (RFC 8336)
 
@@ -465,16 +501,41 @@ a proxy. With the `origin-frame` feature of `whitetext-h2`:
   response removes the origin of its request (`misdirected`), and the set
   holds at most 128 origins of at most 269 octets;
 - a client given `Config::initial_origin` processes the frames into
-  `Connection::origin_set`, and `Connection::origin_misdirected` applies a
-  421; without it, which is the only correct setting over `h2c`, the
-  frames are ignored like any unknown frame;
+  `Connection::origin_set`, with `Event::OriginSetChanged` when one changes
+  it, and `Connection::origin_misdirected` applies a 421; without it, which
+  is the only correct setting over `h2c`, the frames are ignored like any
+  unknown frame;
 - a server sends one with `Connection::send_origin` and ignores the ones
-  it receives.
+  it receives. In the `whitetext` crate, `server::Builder::origins` sends
+  the server's origins on every `h2` connection over TLS right after its
+  settings, before any response (Appendix B).
 
 `origin::parse` and `origin::serialize` give the ASCII serialization of
-origins (RFC 6454 §6.2) that `ALTSVC` uses too. Using the Origin Set to
-choose connections (§2.4) is optional, and the `whitetext` client does not:
-it sends a connection only the requests for its own origin, over TLS too.
+origins (RFC 6454 §6.2) that `ALTSVC` uses too.
+
+The `whitetext` client uses the Origin Set to choose connections (§2.4)
+when `client::Builder::coalescing` lets `https` origins share HTTP/2
+connections (RFC 9113 §9.1.1), which is off by default:
+
+- an origin joins a connection that was opened for another one if the
+  certificate is valid for its host, and the host resolves to the address
+  that the connection goes to. Without an `ORIGIN` frame the port must be
+  the same too; with one, the origin must be in the set.
+  `Coalescing::OriginSet` skips the DNS for origins in the set, with the
+  risk that §4 describes;
+- a 421 response takes the connection away from the origin, and the request
+  is sent once more on a connection of its own if its body is in memory and
+  at most 64 KiB;
+- a connection whose set is a proper subset of the set of another
+  connection to the same address gets no new requests, and closes when its
+  requests are done;
+- connections to alternative services (RFC 7838) are not shared. One whose
+  server sends an `ORIGIN` frame without the origin counts as an
+  alternative that does not work.
+
+Only the names of the certificate are compared again, not what else a
+custom verifier checks, and never for a client whose TLS configuration has
+client certificates.
 
 ### Upgrade from HTTP/1.1
 
@@ -578,7 +639,8 @@ In the client:
   connection (RFC 8446 §D.3). The TLS session tells which protocol the
   request goes out in, HTTP/1.1 or HTTP/2 with the client's preface before
   it. Of the requests that share an attempt to connect, only the one that
-  started it goes out early.
+  started it goes out early. Alternative services (RFC 7838) get no early
+  data: they may be other servers than the one that the session is from.
 - The certificate must be valid for the host of the request
   (`ServerIdentity`), a name or an IP address. A host that no certificate can
   name fails before anything is sent.
@@ -1344,11 +1406,11 @@ from the newest RFC where two disagree:
 | `concealed` | `Concealed` authentication (RFC 9729): the exporter context and signed content, credentials and their verification with ECDSA P-256 and P-384, RSASSA-PSS and Ed25519 keys, `Concealed-Auth-Export` between frontend and backend; the caller exports the keying material from its TLS connection | Done |
 | `digest_auth` | `Digest` access authentication (RFC 7616) with `Authentication-Info` (RFC 9110 §11.6.3, obsoleting RFC 7615): `MD5`, `SHA-256`, `SHA-512-256` and `-sess`, `auth` and `auth-int`, `userhash`, `username*`, client sessions with `rspauth` checks, server verification against a password or `H(A1)`, and stateless HMAC nonces | Done |
 | `scram` | SCRAM authentication (RFC 7804): SCRAM-SHA-256 and the legacy SCRAM-SHA-1, client and server, without channel binding | Done |
-| `hoba` | HTTP Origin-Bound Authentication (RFC 7486): challenges, the to-be-signed blob, client results signed and verified with RSA-SHA256 or RSA-SHA1, `Hobareg`; not the registration and JavaScript flows | Done |
+| `hoba` | HTTP Origin-Bound Authentication (RFC 7486): challenges, the to-be-signed blob, client results signed and verified with RSA-SHA256 or RSA-SHA1, registrations of keys (§6.1) and their key identifiers, `Hobareg`, challenges that a server knows again without keeping them (`ChallengeKey`); not the JavaScript flow | Done |
 | `mutual` | Mutual authentication (RFC 8120) with the KAM3 algorithms of RFC 8121 (2048- and 4096-bit MODP groups, P-256, P-521) through the provider's KAM3 groups: every message and parameter of §4 with strict value parsing and bounds, `Optional-WWW-Authenticate` (RFC 8053), client and server state machines, stored `J(pi)` credentials, fake sessions for unknown users, a bounded `nc` window, `host` validation; `tls-server-end-point` and `tls-unique` only with caller-given channel binding data until the TLS integration | Done |
-| `ece` | The `aes128gcm` encrypted content coding (RFC 8188) | Done |
-| `digest_fields` | `Content-Digest`, `Repr-Digest` and `Want-*` (RFC 9530, obsoleting RFC 3230's `Digest` and `Want-Digest`, which are not implemented) | Done |
-| `signatures` | HTTP Message Signatures (RFC 9421): component values, signature bases, `Signature-Input`, `Signature`, `Accept-Signature`, signing and verification with a caller-given policy and time | Done |
+| `ece` | The `aes128gcm` encrypted content coding (RFC 8188); `whitetext::encryption` applies it to bodies, and the client and the server to messages ([Encrypted content](#encrypted-content-rfc-8188)) | Done |
+| `digest_fields` | `Content-Digest`, `Repr-Digest` and `Want-*` (RFC 9530, obsoleting RFC 3230's `Digest` and `Want-Digest`, which are not implemented); `whitetext::integrity` (Tokio) adds and checks them on bodies | Done |
+| `signatures` | HTTP Message Signatures (RFC 9421): component values, signature bases, `Signature-Input`, `Signature`, `Accept-Signature`, signing and verification with a caller-given policy and time; `whitetext::message_signatures` signs and verifies whole messages ([Message signatures](#message-signatures-rfc-9421)) | Done |
 
 The authentication framework of RFC 9110 §11 (challenges, credentials and
 their parameters) and Structured Fields (RFC 9651), which signatures and
@@ -1518,6 +1580,35 @@ messages of RFC 5802):
   its response gets `Authentication-Info`; a failed one gets the first
   challenge again, and a malformed message `400`.
 
+With `h1`, `hoba` adds `client::HobaAuthenticator` and `server::RequireHoba`
+(RFC 7486):
+
+- The authenticator signs the first `HOBA` challenge of its protection space
+  with an RSA key that is for this space only, over the space's origin with
+  its port. A request answers one challenge, and an `http` origin needs
+  `allow_insecure_http`. With `preemptive`, credentials for a challenge whose
+  `max-age` is not 0 go with later requests too, for half of that time.
+- The wrapper finds the key and whose it is by the `kid` with the caller's
+  lookup, and checks the signature over the origin that the application names,
+  since a request can name any, and that the request went to its host and port
+  (§3; `any_host` for a proxy that changes `Host`). `HobaChallenges` makes
+  the challenges, with an HMAC (`hoba::ChallengeKey`) instead of a store, so
+  that clients that never answer cost no memory. By default a challenge takes
+  one signature within a minute: the server remembers the used ones until they
+  expire, and if there are too many, it refuses unused ones that are as old as
+  those that it forgot, whose clients then get a new one. A failed signature
+  does not use a challenge up. Several servers with one secret know each other's
+  challenges but not which ones are used: that takes `max_age` or one server. A
+  server that restarts with the same secret has forgotten them too.
+- `Client::hoba_register`, `hoba_challenge` and `hoba_logout` use the
+  well-known URIs of §6, and `server::HobaEndpoints` serves them: it reads and
+  checks the registration form, whose key goes to a service of the application,
+  and answers with new challenges. Logging out goes on to the service that
+  `RequireHoba` wraps. The client does not send these requests in cleartext,
+  nor follow redirects to it, and the server refuses them with 403, as §6
+  requires TLS. Ending TLS session resumption for a session that logged out
+  (§6.3) is left to the application.
+
 With `h1`, `mutual` adds `client::MutualAuthenticator` and
 `server::RequireMutual` (RFC 8120, with the KAM3 algorithms of RFC 8121):
 
@@ -1609,6 +1700,113 @@ challenges, so none of them is like the authenticators and wrappers above:
 On `http`, the opt-in above stands in for rules such as sending `Bearer`
 tokens over TLS only. Other authenticators, closures included, need one too
 ([Transport security](#transport-security)).
+
+### Message signatures (RFC 9421)
+
+`whitetext::message_signatures` (feature `signatures`, which turns
+`digest-fields` on) puts the `signatures` module to use on whole messages.
+`MessageSigner` signs a request or a response with a private key or a shared
+HMAC-SHA256 key, and `MessageVerifier` checks signatures against the keys of a
+`KeyLookup`, for which `VerifyKeys` is a simple one.
+
+- **Covered by default:** `@method` and `@target-uri` of a request; `@status`
+  of a response with `@method` and `@target-uri` of its request, so that it
+  cannot pass for that to another method or URI; `content-digest` if there is
+  content, and `content-type` and `content-encoding` if they are there. The
+  verifier requires the same, without the two fields, and a signature at most
+  5 minutes old. Both sides can be told otherwise.
+- **Content** is covered through `Content-Digest` (RFC 9530), which the signer
+  adds for a body in memory. The head of a streamed body goes out before its
+  digest is known, so the caller has to give the digest, or signing fails. The
+  verifier refuses content that the signature does not cover, requires a
+  digest in the header section that it can compute, and checks it with
+  `Integrity` while the body is read. An emptied message is refused at once.
+  For a response that cannot have content (to `HEAD`, 204, 304), the digest is
+  signed if the service gives one, and not compared with anything.
+- **`Accept-Signature`:** the verifier writes the field for either kind of
+  message. A response gets the signature that its request asks for, with that
+  label, if the signer has the key, algorithm and tag; otherwise it gets the
+  signer's own. Either covers what the signer covers by itself, and the first
+  also the components asked for that the response has. §5.2 would have it cover
+  those alone, but then nobody could rely on `content-type` being covered: a
+  verifier cannot ask for a field that a response may lack, and whoever is on
+  the path could add an `Accept-Signature` that asks for less.
+- **Recorded responses** pass for the answer to a later request with the same
+  method and URI until they are too old. `MessageVerifier::ask_nonce` asks for
+  a random nonce and refuses a signature without it. It is off by default,
+  since servers need not heed `Accept-Signature`.
+- **Redirects** to another origin take `Signature` and `Signature-Input` off a
+  request, as they do credentials.
+- **Proxies:** scheme and authority of the target can be set on both sides,
+  for servers that see others than the client.
+
+With `h1`, `client::Builder::sign_requests` and `verify_responses` take a
+signer or a verifier for one origin:
+
+- A request is signed last, when it goes to the network, so that the signature
+  covers what the client added. Each redirect hop within the origin, each
+  attempt after a challenge and each revalidation gets its own; a request that
+  leaves the origin gets none. Only what the client sends again by itself
+  repeats a signature: on a new connection after a pooled one turned out to be
+  closed, after `REFUSED_STREAM`, and after early data. A request that cannot
+  be signed is not sent.
+- `verify_responses` asks with `Accept-Signature` and fails the request with
+  `ErrorKind::Signature` when the response from the network has no good
+  signature, before cookies, policies, redirects, challenges or the cache see
+  it.
+- A shared `MemoryCache` bypasses requests that will be signed, as it does for
+  the `Concealed` scheme.
+- `CONNECT` requests and WebSocket handshakes take no part in this.
+
+On the server, two wrappers:
+
+- `server::RequireSignature` lets only requests with a good signature reach a
+  `server::AuthenticatedService`, which gets the `Verified` result. Others get
+  403 (Forbidden) with `Accept-Signature`: a 401 needs a challenge of an
+  authentication scheme, and signatures are none. `unique_nonces` accepts each
+  signature once. The bounded store keeps a nonce until its signature is too
+  old. Without room, the key with the most nonces loses its oldest, and its
+  signatures from then or before are refused, so nothing is accepted twice and
+  a busy key gets in the way of no other.
+- `server::SignResponses` signs all responses, with `Accept-Signature` in
+  `Vary`. A response that cannot be signed, above all a streamed one without
+  `Content-Digest`, becomes a 500 without content.
+
+Signatures in trailers, and `Signature` fields that a proxy adds over those of
+the client, need the sans-I/O module.
+
+### Encrypted content (RFC 8188)
+
+`whitetext::encryption` (feature `ece`) encrypts and decrypts the content of
+messages in the `aes128gcm` coding, with keys that the application shares with
+the other end. `Encryption` has one key, and `Decryption` finds the key of a
+message by the key ID in its content.
+
+- **Bodies.** Content in memory is encrypted at once, so that its length is
+  known and the message can be signed; streamed content as it is read, in the
+  reader's task, like the content codings. A decrypted body hands out the data
+  of whole records only, and ends with `ErrorKind::Encryption` if a record does
+  not decrypt or the last one is missing.
+- **Plain content is refused** (§4.1), and so are parts of encrypted content,
+  which this module does not decrypt. What passes without encryption is what
+  has no content by its status or method, a request without content, and an
+  error response. `accept_plain` turns the check off.
+- **Fields.** Encryption is the last entry of `Content-Encoding`, and
+  decryption takes only that one off, so that compressed content under it goes
+  on to `decompress`. `Content-Length`, `Content-Digest` and `Repr-Digest` go
+  in both directions. Encryption also removes `Unencoded-Digest`, which would
+  tell what short content is. An encrypted response has a weak `ETag`, since
+  the same content is encrypted differently each time.
+- **Client.** `client::Builder::decrypt` asks for the coding and decrypts
+  responses, above redirects and the cache, which stores the encrypted
+  content, and below `decompress`. Requests with `Range` pass unchanged. The
+  caller encrypts requests with `Encryption::encrypt_request`: which key a
+  server knows is up to the application.
+- **Server.** `server::Decrypt` answers content that is not encrypted with 415
+  and `Accept-Encoding: aes128gcm`. `server::Encrypt` encrypts responses with
+  the key that a function gives for the request. It hides `Range` from the
+  service and turns a partial response into a 500 rather than let it out in
+  cleartext. The order is `SignResponses(Encrypt(Compress(service)))`.
 
 ## Open design questions
 

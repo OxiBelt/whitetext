@@ -130,6 +130,17 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutu
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutual,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,unencoded-digest,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features unencoded-digest --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,digest-fields,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features digest-fields --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,ece,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,ece --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features ece --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,hoba,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,hoba --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features hoba --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features signatures --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features basic --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features bearer --locked -- -D warnings
@@ -180,6 +191,8 @@ cargo clippy -p whitetext --all-targets --no-default-features --features cbor --
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,json,cbor --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features tls --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,alt-svc --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,origin-frame --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,early-data --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --features tls --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,multipart --locked -- -D warnings
