@@ -189,6 +189,11 @@ patch = ["whitetext-core/patch"]
 early-data = ["whitetext-core/early-data"]
 # Delta encoding negotiation (RFC 3229): `whitetext::delta`.
 delta = ["whitetext-core/delta"]
+# The delta codings `vcdiff` (RFC 3284), `gdiff` and `diffe`:
+# `whitetext::delta::DeltaCoding`, and with `h1` `server::DeltaEncode`,
+# which answers with deltas and with `gzip` or `deflate` compresses them,
+# and with `cache` `client::MemoryCache::deltas`, which asks for them.
+delta-codings = ["delta", "whitetext-core/delta-codings"]
 # Transparent content negotiation (RFC 2295): `whitetext::tcn`.
 tcn = ["whitetext-core/tcn"]
 # The QUERY method (RFC 10008): `whitetext::query`; enables `sf`.

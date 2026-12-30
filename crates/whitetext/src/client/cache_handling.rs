@@ -1,6 +1,7 @@
 //! How the client's cache handled a request, for `Cache-Status` (RFC
 //! 9211).
 
+use whitetext_core::StatusCode;
 use whitetext_core::cache::CachePolicy;
 use whitetext_core::date::HttpDate;
 
@@ -56,6 +57,14 @@ impl Handling {
             ttl: policy.is_storable().then(|| ttl(policy, received)),
             stored: None,
         }
+    }
+
+    /// The status of the next hop, if the response has another one now.
+    pub(super) fn with_status(mut self, next: Option<StatusCode>) -> Self {
+        if let Self::Forwarded { status, .. } = &mut self {
+            *status = next.map(StatusCode::as_u16);
+        }
+        self
     }
 
     pub(super) fn with_stored(mut self, kept: bool) -> Self {

@@ -625,3 +625,18 @@ sources = ["crates/whitetext-core/src/json_patch/**", "crates/whitetext-core/src
 harness = ["fuzz/src/json_patch.rs", "fuzz/src/seeds_data.rs"]
 topic = "data"
 sources = ["crates/whitetext-core/src/json_merge_patch.rs", "crates/whitetext-core/src/json/**"]
+
+[targets.delta_vcdiff]
+harness = ["fuzz/src/delta_codings.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/delta/coding.rs", "crates/whitetext-core/src/delta/matcher.rs", "crates/whitetext-core/src/delta/vcdiff.rs", "crates/whitetext-core/src/delta/vcdiff/**"]
+
+[targets.delta_gdiff]
+harness = ["fuzz/src/delta_codings.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/delta/coding.rs", "crates/whitetext-core/src/delta/matcher.rs", "crates/whitetext-core/src/delta/gdiff.rs", "crates/whitetext-core/src/delta/gdiff/**"]
+
+[targets.delta_diffe]
+harness = ["fuzz/src/delta_codings.rs"]
+topic = "data"
+sources = ["crates/whitetext-core/src/delta/coding.rs", "crates/whitetext-core/src/delta/diffe.rs", "crates/whitetext-core/src/delta/diffe/**"]

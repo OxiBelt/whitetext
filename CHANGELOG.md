@@ -18,6 +18,32 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `UNROUTABLE`, the prefixes that no proxy should route; `icmp_error`, the
   ICMP messages about packets that are not forwarded (§7.2.1); and
   `mtu_probe` and `echo_reply` for the check of the IPv6 minimum MTU.
+- `whitetext-core`: the `delta-codings` feature (passed on by `whitetext`)
+  adds the delta coding `vcdiff` (RFC 3284) to `delta`: `vcdiff::apply`
+  applies a delta to a base within a limit on the result, `vcdiff::encode`
+  makes one, and `DeltaCoding` has the codings of RFC 3229 §10.1 by name.
+  `gdiff` and `diffe` do the same for the other two registered codings,
+  the W3C's Generic Diff Format and the output of `diff -e`; the latter has
+  text of whole lines only, and other `ed` commands are refused. The new
+  fuzz targets `delta_vcdiff`, `delta_gdiff` and `delta_diffe` run them.
+- `whitetext` (`delta-codings`, `h1`): `server::DeltaEncode` wraps a service
+  so that clients which have an earlier version of a resource get a 226 (IM
+  Used) with the difference (RFC 3229). It keeps the last versions that the
+  service sent, as far as a shared cache may, and with `gzip` or `deflate`
+  compresses the deltas for clients that list that after the delta coding.
+- `whitetext` (`delta-codings`, `cache`, `h1`): `client::MemoryCache::deltas`
+  makes the cache ask for the difference to a stored response when it
+  revalidates it. The caller gets the current version as a 200, which the
+  cache stores; if a delta cannot be used, the client sends the request
+  again without asking for one.
+- `whitetext-compression`: the content of a 226 (IM Used) is neither encoded
+  nor decoded, since the content codings are those of the instance (RFC 3229
+  §10.7).
+- Docker end-to-end tests: delta encoding scenarios (`tests/e2e/deltas.py`,
+  in the jobs of the nginx suite) over HTTP/1.1, h2c, HTTPS and h2.
+  `whitetext-e2e delta-client` and `delta-server` exchange `vcdiff`, `gdiff`
+  and `diffe` with each other and with a peer that uses xdelta3, GNU diff
+  and ed.
 - `whitetext` (`early-data` with `tls`): `client::Builder::early_data` lets
   the client send requests in TLS early data (0-RTT, RFC 8470), off by
   default. The request that opens a connection to a server with a known TLS
