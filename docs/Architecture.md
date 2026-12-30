@@ -294,8 +294,8 @@ as RFC 9113 alone says.
 |---|---|---|---|---|
 | Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
-| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, without using alternatives |
-| `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | waits for `h2` | Sans-I/O done; unused over `h2c` |
+| Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
+| `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
 
 #### Extended CONNECT (RFC 8441)
 
@@ -448,12 +448,40 @@ origins by default (`client::Builder::alt_svc_origins`): the field of
 every response but
 421, aged by its `Age`, and over HTTP/2 the `ALTSVC` frames for the
 connection's origin, the one origin a cleartext connection is
-authoritative for. `Client::alternatives` returns the fresh ones and
+authoritative for, or on a shared connection for the origin of the
+stream's request. `Client::alternatives` returns the fresh ones and
 `Client::network_changed` drops those without `persist`.
 
 A client may use an alternative only with reasonable assurance that it
-speaks for the origin, such as a TLS certificate (§2.1). The client does not
-connect to alternatives yet.
+speaks for the origin, such as a TLS certificate (§2.1). With `tls` and
+`client::Builder::use_alternatives` (off by default, since it lets servers
+name hosts to connect to), the client sends `https` requests to them:
+
+- it takes the first alternative that is fresh, did not fail lately and
+  has a protocol it offers over TLS, `h2` or `http/1.1`; one at the
+  origin's own host and port means the origin. `http` requests, plain
+  `CONNECT`, WebSocket connections and tunnels over HTTP/1.1 go to the
+  origin, and so does everything without SNI (§2.3);
+- a connection to an alternative is one to the origin over another route:
+  the pool, the HTTP/2 connections and the shared attempts keep it under
+  the origin's key with the alternative in it. The server name, the
+  certificate check and `Host` are the origin's, ALPN offers only the
+  advertised protocol, which the server has to select (§2.4), and requests
+  carry `Alt-Used` (§5);
+- while the origin has a connection, requests use it until the one to the
+  alternative is there (§2.4). With `https_http2` off, the request that
+  finds no connection to the alternative makes it;
+- when connecting fails, requests go to the origin, and
+  `alt_svc::Cache::failed` keeps the alternative out for a while. Without
+  a connect timeout, an alternative has 10 seconds. A connection that ends
+  before it answered anything counts as failed too. A request whose
+  connection broke goes to the origin if it is idempotent, and one that
+  got a 421 or was refused unprocessed whatever its method (§6), if the
+  body is in memory and at most 64 KiB;
+- the origin is reached with the same checks, so falling back to it gives
+  up no security. A server can make the client open connections to any
+  host and port, which carry a TLS handshake only, unless the certificate
+  is valid for the origin.
 
 #### The `ORIGIN` frame (RFC 8336)
 
@@ -473,16 +501,41 @@ a proxy. With the `origin-frame` feature of `whitetext-h2`:
   response removes the origin of its request (`misdirected`), and the set
   holds at most 128 origins of at most 269 octets;
 - a client given `Config::initial_origin` processes the frames into
-  `Connection::origin_set`, and `Connection::origin_misdirected` applies a
-  421; without it, which is the only correct setting over `h2c`, the
-  frames are ignored like any unknown frame;
+  `Connection::origin_set`, with `Event::OriginSetChanged` when one changes
+  it, and `Connection::origin_misdirected` applies a 421; without it, which
+  is the only correct setting over `h2c`, the frames are ignored like any
+  unknown frame;
 - a server sends one with `Connection::send_origin` and ignores the ones
-  it receives.
+  it receives. In the `whitetext` crate, `server::Builder::origins` sends
+  the server's origins on every `h2` connection over TLS right after its
+  settings, before any response (Appendix B).
 
 `origin::parse` and `origin::serialize` give the ASCII serialization of
-origins (RFC 6454 §6.2) that `ALTSVC` uses too. Using the Origin Set to
-choose connections (§2.4) is optional, and the `whitetext` client does not:
-it sends a connection only the requests for its own origin, over TLS too.
+origins (RFC 6454 §6.2) that `ALTSVC` uses too.
+
+The `whitetext` client uses the Origin Set to choose connections (§2.4)
+when `client::Builder::coalescing` lets `https` origins share HTTP/2
+connections (RFC 9113 §9.1.1), which is off by default:
+
+- an origin joins a connection that was opened for another one if the
+  certificate is valid for its host, and the host resolves to the address
+  that the connection goes to. Without an `ORIGIN` frame the port must be
+  the same too; with one, the origin must be in the set.
+  `Coalescing::OriginSet` skips the DNS for origins in the set, with the
+  risk that §4 describes;
+- a 421 response takes the connection away from the origin, and the request
+  is sent once more on a connection of its own if its body is in memory and
+  at most 64 KiB;
+- a connection whose set is a proper subset of the set of another
+  connection to the same address gets no new requests, and closes when its
+  requests are done;
+- connections to alternative services (RFC 7838) are not shared. One whose
+  server sends an `ORIGIN` frame without the origin counts as an
+  alternative that does not work.
+
+Only the names of the certificate are compared again, not what else a
+custom verifier checks, and never for a client whose TLS configuration has
+client certificates.
 
 ### Upgrade from HTTP/1.1
 
@@ -586,7 +639,8 @@ In the client:
   connection (RFC 8446 §D.3). The TLS session tells which protocol the
   request goes out in, HTTP/1.1 or HTTP/2 with the client's preface before
   it. Of the requests that share an attempt to connect, only the one that
-  started it goes out early.
+  started it goes out early. Alternative services (RFC 7838) get no early
+  data: they may be other servers than the one that the session is from.
 - The certificate must be valid for the host of the request
   (`ServerIdentity`), a name or an IP address. A host that no certificate can
   name fails before anything is sent.
@@ -1163,7 +1217,11 @@ the `whitetext` crate re-exports:
 | `patch::AcceptPatch`: `Accept-Patch` parsing and writing, media type matching, the 415 answer | `patch` | RFC 5789 | Done |
 | `early_data`: marking, the default 425 policy for unsafe methods, removal from responses, `Connection` check; `server::RejectEarlyData` and, with `tls`, `client::Builder::early_data` ([in the client](#tls)) (Tokio); the server accepts no early data in its own TLS | `early-data` | RFC 8470 | Done |
 | `legal`: 451 answers with a `blocked-by` link | none | RFC 7725 | Done |
-| `delta`: `A-IM` with weights, `IM`, `Delta-Base`, a server's view of a delta request (`A-IM` with a delta coding and `If-None-Match` entity tags), the 226 and 406 heads, the `retain` hint (with `cache`); no delta or compression formats, and the cache never stores a 226 | `delta` | RFC 3229 | Done |
+| `delta`: `A-IM` with weights, `IM`, `Delta-Base`, a server's view of a delta request (`A-IM` with a delta coding and `If-None-Match` entity tags), the 226 and 406 heads, the `retain` hint (with `cache`); the cache never stores a 226 | `delta` | RFC 3229 | Done |
+| `delta::vcdiff`: applies deltas within a limit on the result, application-defined code tables included, without secondary compressors (none is registered) or the extensions of xdelta3; encodes in linear time with one index of the base, in windows of 1 MiB with the default code table; `delta::DeltaCoding` has the delta codings by name | `delta-codings` | RFC 3284 | Done |
+| `delta::gdiff`: the Generic Diff Format, with the index of `vcdiff`; `delta::diffe`: the output of `diff -e`, applied without an editor: only the commands that `diff -e` uses, from the last change to the first, and only text of whole lines | `delta-codings` | RFC 3229 §10.1, W3C NOTE-gdiff-19970901 | Done |
+| `server::DeltaEncode`: keeps the last versions of each resource that a service sent, within limits and only what a shared cache may keep, and turns a 200 into a 226 for a client that has one of them; content in memory with a strong `ETag`; `no-store, im` on every 226; `gzip` or `deflate` after the delta coding in the order of `A-IM`; 406 for `identity;q=0` | `delta-codings`, `h1` | RFC 3229 §10 | Done |
+| `client::MemoryCache::deltas`: `A-IM` on the revalidation of a stored 200 with a strong `ETag`, unless its `retain` has run out; undoes compressions, content codings of the base (§10.7.2) and the delta within the largest body of the cache, and stores and returns the current version as a 200; sends the request again without `A-IM` if a delta cannot be used | `delta-codings`, `cache`, `h1` | RFC 3229 §10 | Done |
 | `tcn`: `Negotiate`, `TCN`, `Variant-Vary`, structured entity tags, list and choice responses with the 506 check; feature tags, sets, predicates and features attributes, `Accept-Features` with three-valued truth; `Alternates` with variant descriptions; no remote variant selection algorithm (RFC 2295 defines none) | `tcn` | RFC 2295 | Done |
 | `range::live`: live content of unknown length, `LIVE_LAST_BYTE_POS` (2^53 - 1), `ByteRanges::live`, reading `bytes a-b/*` answers, and the server's choice between a live answer, what is held now (shift buffers that dropped their start included) and `416`; `server::LiveContent` (Tokio), a shift buffer in memory that serves live `206` responses as content is appended, and `Client::get_live` | `live-ranges` | RFC 8673 | Done |
 | `memento`: `Accept-Datetime` and `Memento-Datetime` (IMF-fixdates only, strictly), TimeMaps in `application/link-format` (reading, writing, choosing the closest Memento), the 302 answer of a TimeGate with its `400` and `404`, the fields of Mementos and Original Resources, reading Memento links; `server::timegate_response` and `server::timemap_response` (Tokio), and `Client::get_memento`, which goes from an Original Resource through its TimeGate to the Memento | `memento` | RFC 7089 | Done |

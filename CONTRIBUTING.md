@@ -172,10 +172,16 @@ cargo clippy -p whitetext --all-targets --no-default-features --features json-po
 cargo clippy -p whitetext --all-targets --no-default-features --features json-patch --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features json-merge-patch --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,json-patch,json-merge-patch --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features delta-codings --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,delta-codings --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,cache,delta-codings --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,delta-codings,gzip,deflate --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features cbor --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,json,cbor --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features tls --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,alt-svc --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,origin-frame --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,early-data --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --features tls --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,multipart --locked -- -D warnings
