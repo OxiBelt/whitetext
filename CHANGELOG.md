@@ -14,6 +14,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
   the W3C's Generic Diff Format and the output of `diff -e`; the latter has
   text of whole lines only, and other `ed` commands are refused. The new
   fuzz targets `delta_vcdiff`, `delta_gdiff` and `delta_diffe` run them.
+- `whitetext` (`delta-codings`, `h1`): `server::DeltaEncode` wraps a service
+  so that clients which have an earlier version of a resource get a 226 (IM
+  Used) with the difference (RFC 3229). It keeps the last versions that the
+  service sent, as far as a shared cache may, and with `gzip` or `deflate`
+  compresses the deltas for clients that list that after the delta coding.
+- `whitetext-compression`: the content of a 226 (IM Used) is neither encoded
+  nor decoded, since the content codings are those of the instance (RFC 3229
+  §10.7).
 - `whitetext` (`early-data` with `tls`): `client::Builder::early_data` lets
   the client send requests in TLS early data (0-RTT, RFC 8470), off by
   default. The request that opens a connection to a server with a known TLS
