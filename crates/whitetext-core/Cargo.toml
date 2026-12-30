@@ -149,6 +149,8 @@ patch = []
 early-data = []
 # Delta encoding in HTTP (RFC 3229), its negotiation only: `delta`.
 delta = []
+# The delta formats `vcdiff` (RFC 3284), `gdiff` and `diffe`, in `delta`.
+delta-codings = ["delta"]
 # Transparent content negotiation (RFC 2295): `tcn`.
 tcn = []
 # The QUERY method (RFC 10008): `whitetext_core::query`, with the

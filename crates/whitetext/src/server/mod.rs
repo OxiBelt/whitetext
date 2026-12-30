@@ -151,6 +151,8 @@ mod connect_tcp;
 mod connect_udp;
 #[cfg(feature = "credential-protection")]
 mod credentials;
+#[cfg(feature = "delta-codings")]
+mod delta;
 #[cfg(feature = "compression-dictionary")]
 mod dictionary;
 #[cfg(feature = "digest-auth")]
@@ -245,6 +247,8 @@ pub use connect_tcp::TcpProxy;
 pub use connect_udp::UdpProxy;
 #[cfg(feature = "credential-protection")]
 pub use credentials::{DEFAULT_EXPOSED_PERIOD, DEFAULT_MAX_EXPOSED, ProtectCredentials};
+#[cfg(feature = "delta-codings")]
+pub use delta::{DEFAULT_MAX_INSTANCE, DEFAULT_MAX_STORED, DEFAULT_MAX_VERSIONS, DeltaEncode};
 #[cfg(feature = "compression-dictionary")]
 pub use dictionary::Dictionaries;
 #[cfg(feature = "digest-auth")]
