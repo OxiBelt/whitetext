@@ -113,6 +113,7 @@ fn responses_that_stay_as_they_are() {
         (get(), 204, &[TEXT], None),
         (get(), 205, &[TEXT], None),
         (get(), 206, &[TEXT, ("content-range", "bytes 0-1/2")], None),
+        (get(), 226, &[TEXT, ("im", "vcdiff")], None),
         (get(), 200, &[TEXT, ("content-encoding", "br")], None),
         (get(), 200, &[TEXT, ("content-encoding", "identity")], None),
         (
@@ -230,7 +231,7 @@ fn decodable_responses() {
     assert!(is_decodable(&Method::GET, &response(404, &gzip)));
     assert!(!is_decodable(&Method::HEAD, &response(200, &gzip)));
     assert!(!is_decodable(&Method::CONNECT, &response(200, &gzip)));
-    for status in [204, 206, 304] {
+    for status in [204, 206, 226, 304] {
         assert!(!is_decodable(&Method::GET, &response(status, &gzip)));
     }
     let plain = response(200, &[("content-encoding", "identity")]);
