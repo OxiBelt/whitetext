@@ -63,6 +63,10 @@
 //! - `protection-server <protocol> <port> <host>` and
 //!   `protection-client <protocol> <base> <case>`: message signatures,
 //!   encrypted content and HOBA ([`protection`]);
+//! - `connections-server <protocol> <port> <name> <any | strict | none>
+//!   <alternative> <origin>...` and `connections-client <protocol>
+//!   <off | address | origins> <on | off> <url>...`: alternative services
+//!   and connections that origins share ([`connections`]);
 //! - `cookie-client <protocol> <base>` and
 //!   `cookie-server <protocol> <port>`: cookies ([`cookies`]);
 //! - `compression-client <protocol> <base> <codings>` and
@@ -102,6 +106,7 @@ mod caching;
 mod caldav;
 mod carddav;
 mod compression;
+mod connections;
 mod cookies;
 mod data;
 mod drafts;
@@ -193,6 +198,10 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      protection-server <protocol> <port> <host> | \
                      protection-client <protocol> <base> <case> | \
                      concealed-client <protocol> <url> <algorithm> <key ID> | \
+                     connections-server <protocol> <port> <name> \
+                     <any | strict | none> <alternative> <origin>... | \
+                     connections-client <protocol> <off | address | origins> \
+                     <on | off> <url>... | \
                      cookie-client <protocol> <base> | \
                      cookie-server <protocol> <port> | \
                      compression-client <protocol> <base> <codings> | \
@@ -395,6 +404,38 @@ fn main() -> ExitCode {
         }
         ["protection-client", protocol, base, case] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(show(protection::client(protocol, base, case))),
+            Err(code) => code,
+        },
+        [
+            "connections-server",
+            protocol,
+            port,
+            name,
+            mode,
+            alternative,
+            origins @ ..,
+        ] => match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+            Ok(port) => runtime(report(connections::server(
+                protocol,
+                port,
+                [name, mode, alternative],
+                origins,
+            ))),
+            Err(code) => code,
+        },
+        [
+            "connections-client",
+            protocol,
+            coalescing,
+            alternatives,
+            urls @ ..,
+        ] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(show(connections::client(
+                protocol,
+                coalescing,
+                alternatives,
+                urls,
+            ))),
             Err(code) => code,
         },
         ["cookie-client", protocol, base] => match check_proxy_protocol(protocol) {

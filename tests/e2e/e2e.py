@@ -26,8 +26,10 @@ Patch (`patches.py`) follow them. The authentication
 scenarios (`security.py`) run next, then those of client certificates
 behind a reverse proxy and of Concealed authentication (`identity.py`, in
 the jobs of one suite), those of message signatures, encrypted content and
-HOBA (`protection.py`, in the same jobs), and the groupware scenarios
-(`groupware.py`: CalDAV, CardDAV, collection synchronization and scheduling against Radicale and a
+HOBA (`protection.py`, in the same jobs), those of alternative services and
+shared connections (`connections.py`, in the same jobs), and the groupware
+scenarios (`groupware.py`: CalDAV, CardDAV, collection synchronization and
+scheduling against Radicale and a
 Python client) run next, in the jobs of the same suite, and so do the
 WebSocket compression scenarios (`wsinterop.py`: permessage-deflate
 against the websockets library), which run last.
@@ -76,6 +78,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import codings
+import connections
 import cookies
 import data
 import drafts
@@ -210,7 +213,7 @@ ALIASES = (
 
 def certificate_names() -> list[str]:
     """The names of the run's server certificate."""
-    return ["server", *identity.NAMES, *protection.NAMES] + [
+    return ["server", *identity.NAMES, *protection.NAMES, *connections.NAMES] + [
         alias.format(name) for name, spec in PROTOCOLS.items()
         if spec.scheme in ("https", "wss") for alias in ALIASES
     ]
@@ -483,9 +486,9 @@ def build(arch_name: str) -> None:
 
 def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
-    its server, the reference client and the images of the groupware and
-    client identity, message protection and WebSocket compression scenarios for
-    the suites that run them."""
+    its server, the reference client and the images of the groupware, client
+    identity, message protection, connection and WebSocket compression
+    scenarios for the suites that run them."""
     images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE)]
     if suite == groupware.SUITE:
         images.append((groupware.IMAGE, groupware.DOCKERFILE))
@@ -493,6 +496,8 @@ def peer_images(suite: str) -> list[tuple[str, str]]:
         images.append((identity.IMAGE, identity.DOCKERFILE))
     if suite == protection.SUITE:
         images.append((protection.IMAGE, protection.DOCKERFILE))
+    if suite == connections.SUITE:
+        images.append((connections.IMAGE, connections.DOCKERFILE))
     if suite == wsinterop.SUITE:
         images.append((wsinterop.IMAGE, wsinterop.DOCKERFILE))
     return images
@@ -1081,6 +1086,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
             failures += protection.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), log,
+            )
+            failures += connections.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), peer_image(suite_name), CLIENT_IMAGE, log,
             )
             failures += drafts.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,

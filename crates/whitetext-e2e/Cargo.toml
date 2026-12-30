@@ -78,6 +78,9 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "ece",
     "hoba",
     "signatures",
+    # The connection scenarios (src/connections.rs).
+    "alt-svc",
+    "origin-frame",
     # The proxy and tunnel scenarios (src/proxy.rs).
     "bhttp",
     "cdn-loop",
