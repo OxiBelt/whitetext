@@ -60,11 +60,17 @@
 //!   `concealed-client <protocol> <url> <algorithm> <key ID>`: client
 //!   certificates behind a reverse proxy and `Concealed` authentication
 //!   ([`identity`]);
+//! - `connections-server <protocol> <port> <name> <any | strict | none>
+//!   <alternative> <origin>...` and `connections-client <protocol>
+//!   <off | address | origins> <on | off> <url>...`: alternative services
+//!   and connections that origins share ([`connections`]);
 //! - `cookie-client <protocol> <base>` and
 //!   `cookie-server <protocol> <port>`: cookies ([`cookies`]);
 //! - `compression-client <protocol> <base> <codings>` and
 //!   `compression-server <protocol> <port>`: content codings and
 //!   compression dictionaries ([`compression`]);
+//! - `delta-client <protocol> <base>` and `delta-server <protocol> <port>`:
+//!   delta encoding ([`deltas`]);
 //! - `form-client <protocol> <base> <whitetext | httpd | nginx>` and
 //!   `form-server <protocol> <port>`: forms and `multipart` bodies
 //!   ([`forms`]);
@@ -81,7 +87,9 @@
 //!   `hsts-client <protocol> <cleartext base> <TLS base>`: HTTP Strict
 //!   Transport Security and credentials in cleartext ([`strict`]);
 //! - `early-data-client <protocol> <base> <declining base>`: requests in TLS
-//!   early data ([`early_data`]).
+//!   early data ([`early_data`]);
+//! - `relay <host> <port>...`: TCP connections to a server, with a
+//!   round-trip time ([`relay`]).
 //!
 //! `capabilities` also names the extensions of [`FEATURES`] after the
 //! protocols; the harness runs them over cleartext `http/1.1` and `h2c`.
@@ -99,8 +107,10 @@ mod caching;
 mod caldav;
 mod carddav;
 mod compression;
+mod connections;
 mod cookies;
 mod data;
+mod deltas;
 mod drafts;
 mod early_data;
 mod fields;
@@ -110,6 +120,7 @@ mod hints;
 mod identity;
 mod patches;
 mod proxy;
+mod relay;
 mod schedule;
 mod semantics;
 mod strict;
@@ -187,10 +198,16 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      identity-server <protocol> <port> | \
                      identity-frontend <protocol> <port> <backend protocol> <backend> | \
                      concealed-client <protocol> <url> <algorithm> <key ID> | \
+                     connections-server <protocol> <port> <name> \
+                     <any | strict | none> <alternative> <origin>... | \
+                     connections-client <protocol> <off | address | origins> \
+                     <on | off> <url>... | \
                      cookie-client <protocol> <base> | \
                      cookie-server <protocol> <port> | \
                      compression-client <protocol> <base> <codings> | \
                      compression-server <protocol> <port> | \
+                     delta-client <protocol> <base> | \
+                     delta-server <protocol> <port> | \
                      form-client <protocol> <base> <whitetext | httpd | nginx> | \
                      form-server <protocol> <port> | \
                      data-client <protocol> <base> <convert | store> | \
@@ -202,7 +219,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      strict-client <protocol> <cleartext base> <TLS base> <file> | \
                      strict-server <protocol> <cleartext port> <TLS port> | \
                      hsts-client <protocol> <cleartext base> <TLS base> | \
-                     early-data-client <protocol> <base> <declining base>>";
+                     early-data-client <protocol> <base> <declining base> | \
+                     relay <host> <port>...>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -381,6 +399,38 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        [
+            "connections-server",
+            protocol,
+            port,
+            name,
+            mode,
+            alternative,
+            origins @ ..,
+        ] => match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+            Ok(port) => runtime(report(connections::server(
+                protocol,
+                port,
+                [name, mode, alternative],
+                origins,
+            ))),
+            Err(code) => code,
+        },
+        [
+            "connections-client",
+            protocol,
+            coalescing,
+            alternatives,
+            urls @ ..,
+        ] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(show(connections::client(
+                protocol,
+                coalescing,
+                alternatives,
+                urls,
+            ))),
+            Err(code) => code,
+        },
         ["cookie-client", protocol, base] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(cookies::client(protocol, base))),
             Err(code) => code,
@@ -398,6 +448,16 @@ fn main() -> ExitCode {
         ["compression-server", protocol, port] => {
             match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
                 Ok(port) => runtime(report(compression::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["delta-client", protocol, base] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(deltas::client(protocol, base))),
+            Err(code) => code,
+        },
+        ["delta-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(deltas::server(protocol, port))),
                 Err(code) => code,
             }
         }
@@ -459,6 +519,10 @@ fn main() -> ExitCode {
         },
         ["early-data-client", protocol, base, declining] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(early_data::client(protocol, base, declining))),
+            Err(code) => code,
+        },
+        ["relay", host, ports @ ..] => match ports.iter().map(|port| parse_port(port)).collect() {
+            Ok(ports) => runtime(report(relay::server(host, ports))),
             Err(code) => code,
         },
         _ => {

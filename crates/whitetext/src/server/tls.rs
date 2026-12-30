@@ -66,6 +66,58 @@ impl TlsSettings {
     }
 }
 
+#[cfg(feature = "origin-frame")]
+impl super::Builder {
+    /// Tells clients which origins they may send requests for on an HTTP/2
+    /// connection over TLS, with an `ORIGIN` frame (RFC 8336) before
+    /// anything else. `None` (the default) sends no frame, and leaves it to
+    /// clients to find out (RFC 9113 §9.1.1).
+    ///
+    /// A client then uses a connection for these origins, if the
+    /// certificate is valid for their hosts, and for the one it connected
+    /// to: the server name it asked for, at the port of the server. So an
+    /// empty list keeps connections to one origin. If the server is reached
+    /// at another port than its origins have, behind a port mapping or as
+    /// an alternative service (RFC 7838) say, list every origin (§2.3):
+    /// a client may not use it for the others.
+    ///
+    /// Origins other than `http` and `https` ones are left out, and those
+    /// with a host longer than a domain name can be. The service
+    /// still gets every request, also for origins that are not listed, and
+    /// can answer those with 421 (Misdirected Request).
+    pub fn origins(mut self, origins: Option<Vec<whitetext_core::origin::Origin>>) -> Self {
+        self.config.origins = origins.map(|origins| {
+            origins
+                .iter()
+                .filter_map(|o| whitetext_h2::origin::parse(o.to_string().as_bytes()))
+                .filter(|o| o.len() <= whitetext_h2::origin::OriginSet::MAX_ORIGIN_LEN)
+                .collect()
+        });
+        self
+    }
+}
+
+/// Lists `origins` in as many `ORIGIN` frames as they take.
+#[cfg(feature = "origin-frame")]
+fn send_origins(conn: &mut whitetext_h2::Connection, origins: &[String]) {
+    // What every client takes (RFC 9113 §4.2).
+    const MAX_PAYLOAD: usize = 16_384;
+    let mut frame = Vec::new();
+    let mut len = 0;
+    for origin in origins {
+        let entry = 2 + origin.len();
+        if len + entry > MAX_PAYLOAD && !frame.is_empty() {
+            let _ = conn.send_origin(&frame);
+            frame.clear();
+            len = 0;
+        }
+        frame.push(origin.as_str());
+        len += entry;
+    }
+    // It fails only on a connection that already did.
+    let _ = conn.send_origin(&frame);
+}
+
 /// `given` with what HTTP needs: the ALPN protocols, no early data, and
 /// client authentication during the handshake only.
 fn for_http(given: &ServerConfig, http2: bool) -> ServerConfig {
@@ -145,6 +197,10 @@ where
             if adequate.is_err() {
                 let code = whitetext_h2::frame::ErrorCode::INADEQUATE_SECURITY;
                 conn.abort(code, "TLS parameters");
+            }
+            #[cfg(feature = "origin-frame")]
+            if let Some(origins) = &config.origins {
+                send_origins(&mut conn, origins);
             }
             let security = Security::tls(info);
             let served = super::h2::serve(stream, service, config, security, conn, &[]).await;
@@ -258,6 +314,52 @@ mod tests {
         ) -> ExternalPskReplayDecision {
             ExternalPskReplayDecision::FirstUse
         }
+    }
+
+    /// What a client learns from a server with `origins`.
+    #[cfg(feature = "origin-frame")]
+    fn learned(origins: &[&str]) -> (usize, Vec<String>) {
+        use whitetext_core::origin::Origin;
+        use whitetext_h2::{Connection, Event};
+
+        let origins = origins
+            .iter()
+            .map(|o| Origin::parse(o.as_bytes()).unwrap())
+            .chain([Origin::opaque()])
+            .collect();
+        let config = super::super::Server::builder()
+            .origins(Some(origins))
+            .config();
+        let mut server = Connection::server(whitetext_h2::Config::default());
+        send_origins(&mut server, config.origins.as_ref().unwrap());
+        let mut config = whitetext_h2::Config::default();
+        config.initial_origin = Some("https://a.example:8443".into());
+        let mut client = Connection::client(config);
+        client.recv(server.pending_transmit()).unwrap();
+        let mut changes = 0;
+        while let Some(event) = client.poll_event() {
+            changes += usize::from(event == Event::OriginSetChanged);
+        }
+        let set = client.origin_set().unwrap();
+        (changes, set.origins().map(str::to_owned).collect())
+    }
+
+    #[cfg(feature = "origin-frame")]
+    #[test]
+    fn clients_learn_the_origins() {
+        assert_eq!(learned(&[]), (1, vec!["https://a.example:8443".into()]));
+        let too_long = format!("https://{}", "a".repeat(300));
+        let (changes, origins) =
+            learned(&["https://B.example:443", "ftp://c.example:21", &too_long]);
+        assert_eq!(changes, 1);
+        assert_eq!(origins, ["https://a.example:8443", "https://b.example"]);
+        // More than one frame holds.
+        let many: Vec<_> = (0..100)
+            .map(|i| format!("https://{i}.{}", "a".repeat(200)))
+            .collect();
+        let many: Vec<_> = many.iter().map(String::as_str).collect();
+        let (changes, origins) = learned(&many);
+        assert_eq!((changes, origins.len()), (2, 101));
     }
 
     #[test]
