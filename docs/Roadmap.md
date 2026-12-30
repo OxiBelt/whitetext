@@ -77,7 +77,7 @@ then in the high-level API
 | Encrypted content coding | RFC 8188 | Done |
 | Digest Fields | RFC 9530 | Done |
 | Message Signatures | RFC 9421 | Done |
-| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM and Mutual authenticators and server wrappers and `Concealed` authentication bound to the TLS connection done; the Docker end-to-end matrix runs them, `Basic` with nginx and httpd and `Digest` with httpd too, and `Concealed` in both directions with an independent client and server on pyOpenSSL | In progress |
+| High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM, Mutual and HOBA authenticators and server wrappers, message signatures, encrypted content and `Concealed` authentication bound to the TLS connection done; the Docker end-to-end matrix runs them, `Basic` with nginx and httpd and `Digest` with httpd too, and `Concealed` in both directions with an independent client and server on pyOpenSSL | In progress |
 
 ## Content codings
 

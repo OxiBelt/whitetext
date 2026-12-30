@@ -74,6 +74,8 @@
 //! and [`Builder::verify_responses`] requires signatures of responses (RFC
 //! 9421). With the `ece` feature, [`Builder::decrypt`] decrypts the content of
 //! responses (RFC 8188).
+//! With the `hoba` feature, [`HobaAuthenticator`] signs the challenges of
+//! HOBA (RFC 7486) with a key of the client.
 //!
 //! With the `ws` feature, [`Client::websocket`] opens WebSocket
 //! connections ([`crate::websocket`]); other protocol switches (101
@@ -130,6 +132,8 @@ mod encryption;
 mod exchange;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(feature = "hoba")]
+mod hoba;
 #[cfg(feature = "hsts")]
 mod hsts;
 #[cfg(feature = "live-ranges")]
@@ -152,6 +156,7 @@ mod source;
     feature = "bearer",
     feature = "concealed",
     feature = "digest-auth",
+    feature = "hoba",
     feature = "mutual",
     feature = "scram",
     feature = "signatures"
@@ -203,6 +208,8 @@ pub(crate) use dictionary::Keeper;
 pub use dictionary::{DEFAULT_MAX_DICTIONARIES, DEFAULT_MAX_DICTIONARY, Dictionaries};
 #[cfg(feature = "digest-auth")]
 pub use digest::DigestAuthenticator;
+#[cfg(feature = "hoba")]
+pub use hoba::HobaAuthenticator;
 #[cfg(feature = "hsts")]
 pub use hsts::Hsts;
 #[cfg(feature = "live-ranges")]
@@ -220,6 +227,7 @@ pub use scram::ScramAuthenticator;
     feature = "bearer",
     feature = "concealed",
     feature = "digest-auth",
+    feature = "hoba",
     feature = "mutual",
     feature = "scram",
     feature = "signatures"

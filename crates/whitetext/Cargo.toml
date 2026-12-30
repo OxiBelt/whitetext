@@ -320,7 +320,7 @@ security = ["dep:whitetext-security"]
 rustcrypto = ["whitetext-security?/rustcrypto"]
 # The mechanisms of `whitetext::security`, each with its module; see the
 # manifest of `whitetext-security`. With `h1`, `basic`, `bearer`,
-# `digest-auth`, `mutual` and `scram` also add an authenticator to the
+# `digest-auth`, `hoba`, `mutual` and `scram` also add an authenticator to the
 # client (so they turn `auth` on) and a wrapper that requires the scheme
 # to the server; `basic`, `digest-auth`, `mutual` and `scram` take
 # `zeroize` for the passwords and secrets they hold.
@@ -340,7 +340,7 @@ unencoded-digest = ["digest-fields", "whitetext-security/unencoded-digest"]
 # The `aes128gcm` content coding (RFC 8188), and `whitetext::encryption`,
 # which encrypts and decrypts bodies.
 ece = ["security", "dep:zeroize", "whitetext-security/ece"]
-hoba = ["security", "whitetext-security/hoba"]
+hoba = ["security", "auth", "whitetext-core/origin", "whitetext-security/hoba"]
 mutual = ["security", "auth", "dep:zeroize", "whitetext-security/mutual"]
 precis = ["security", "whitetext-security/precis"]
 scram = ["security", "auth", "dep:zeroize", "whitetext-security/scram"]

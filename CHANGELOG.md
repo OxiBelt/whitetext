@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: HOBA authentication (RFC 7486, feature `hoba`):
+  `client::HobaAuthenticator` signs challenges, and `server::RequireHoba`
+  with `server::HobaChallenges` requires signatures of known keys, one for
+  each challenge by default. The feature now enables `auth`.
 - `whitetext-security`: `hoba::Registration` writes and reads the form that
   registers a HOBA key (RFC 7486 §6.1), with `hashed_kid` and `KidType` for
   its identifier, and `hoba::ChallengeKey` makes challenges that a server

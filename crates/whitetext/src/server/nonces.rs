@@ -1,4 +1,5 @@
-//! The nonces of the signatures that a server accepted.
+//! The nonces of the signatures that a server accepted, and the HOBA
+//! challenges that it saw used.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
