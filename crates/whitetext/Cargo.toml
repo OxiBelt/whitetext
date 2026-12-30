@@ -35,9 +35,10 @@ extended-connect = ["h2", "whitetext-h2/extended-connect"]
 # order of their priorities.
 priority = ["h2", "whitetext-core/priority", "whitetext-h2/priority"]
 # The `ORIGIN` frame (RFC 8336): `whitetext::h2` gets the frame and the
-# Origin Set of a connection. They apply to `h2` only; the high-level client
-# uses a connection for one origin and leaves them off.
-origin-frame = ["h2", "whitetext-h2/origin-frame"]
+# Origin Set of a connection. They apply to `h2` only: with `h1` and `tls`,
+# the server lists its origins (`server::Builder::origins`), and the client
+# shares connections accordingly (`client::Builder::coalescing`).
+origin-frame = ["h2", "origin", "whitetext-h2/origin-frame"]
 # The WebSocket Protocol (RFC 6455): `whitetext::ws` (`whitetext-ws`), and
 # with `h1` `whitetext::websocket`, WebSocket connections of the client
 # (`ws://`) and the server over HTTP/1.1 `Upgrade`, and over `h2c` with
@@ -112,8 +113,9 @@ link = ["ext-value", "whitetext-core/link"]
 uri-template = ["whitetext-core/uri-template"]
 # The `Link-Template` field (RFC 9652): `whitetext::link_template`.
 link-template = ["sf", "uri-template", "link", "whitetext-core/link-template"]
-# The `Accept-CH` field (RFC 8942): `whitetext::client_hints`.
-client-hints = ["sf", "whitetext-core/client-hints"]
+# HTTP Client Hints (RFC 8942): `whitetext::client_hints`, and with `h1` and
+# `tls`, `client::ClientHints`.
+client-hints = ["origin", "sf", "whitetext-core/client-hints"]
 # The `Deprecation` field (RFC 9745): `whitetext::deprecation`.
 deprecation = ["sf", "whitetext-core/deprecation"]
 # The `Sunset` field (RFC 8594): `whitetext::sunset`.
@@ -143,7 +145,8 @@ api-catalog = ["linkset", "whitetext-core/api-catalog"]
 # field and a cache of advertised alternatives, and with `h2` the `ALTSVC`
 # frame in `whitetext::h2`. With `h1`, the client keeps what servers
 # advertise (`Client::alternatives`) and the server advertises
-# (`server::Builder::alt_svc`); nothing connects to alternatives.
+# (`server::Builder::alt_svc`), and with `tls` the client sends requests to
+# them (`client::Builder::use_alternatives`).
 alt-svc = ["whitetext-core/alt-svc", "whitetext-h2?/alt-svc"]
 
 # Extensions, passed on to `whitetext-core`; see its manifest.
@@ -318,7 +321,7 @@ security = ["dep:whitetext-security"]
 rustcrypto = ["whitetext-security?/rustcrypto"]
 # The mechanisms of `whitetext::security`, each with its module; see the
 # manifest of `whitetext-security`. With `h1`, `basic`, `bearer`,
-# `digest-auth`, `mutual` and `scram` also add an authenticator to the
+# `digest-auth`, `hoba`, `mutual` and `scram` also add an authenticator to the
 # client (so they turn `auth` on) and a wrapper that requires the scheme
 # to the server; `basic`, `digest-auth`, `mutual` and `scram` take
 # `zeroize` for the passwords and secrets they hold.
@@ -329,17 +332,23 @@ bearer = ["security", "auth", "whitetext-security/bearer"]
 # `server::AcceptConcealed` and `server::ForwardConcealed`; enables `tls`.
 concealed = ["security", "auth", "sf", "tls", "whitetext-security/concealed"]
 digest-auth = ["security", "auth", "dep:zeroize", "whitetext-security/digest-auth"]
+# Digest Fields (RFC 9530), and `whitetext::integrity`, which adds and checks
+# the integrity fields of bodies.
 digest-fields = ["security", "whitetext-security/digest-fields"]
-# `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05) in
-# `whitetext::security::digest_fields`, and `whitetext::integrity`, which adds
-# and checks the integrity fields of bodies.
+# `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05), in
+# `whitetext::security::digest_fields` and `whitetext::integrity`.
 unencoded-digest = ["digest-fields", "whitetext-security/unencoded-digest"]
-ece = ["security", "whitetext-security/ece"]
-hoba = ["security", "whitetext-security/hoba"]
+# The `aes128gcm` content coding (RFC 8188), and `whitetext::encryption`,
+# which encrypts and decrypts bodies.
+ece = ["security", "dep:zeroize", "whitetext-security/ece"]
+hoba = ["security", "auth", "whitetext-core/origin", "whitetext-security/hoba"]
 mutual = ["security", "auth", "dep:zeroize", "whitetext-security/mutual"]
 precis = ["security", "whitetext-security/precis"]
 scram = ["security", "auth", "dep:zeroize", "whitetext-security/scram"]
-signatures = ["security", "whitetext-security/signatures"]
+# HTTP Message Signatures (RFC 9421), and `whitetext::message_signatures`,
+# which signs messages and verifies them; their content is covered by
+# `Content-Digest`.
+signatures = ["security", "sf", "digest-fields", "negotiation", "whitetext-security/signatures"]
 
 [dependencies]
 whitetext-core = { workspace = true }

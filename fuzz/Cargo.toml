@@ -606,6 +606,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "hint_store"
+path = "fuzz_targets/hint_store.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "hsts_fields"
 path = "fuzz_targets/hsts_fields.rs"
 test = false

@@ -1,5 +1,5 @@
-//! Seeds of the targets for HSTS and exposed credentials (`hsts_fields`,
-//! `hsts_hosts`, `credential_protection`).
+//! Seeds of the targets for HSTS, Client Hints and exposed credentials
+//! (`hsts_fields`, `hsts_hosts`, `hint_store`, `credential_protection`).
 
 use crate::input::put_short_field;
 
@@ -53,6 +53,35 @@ pub(crate) fn hsts_hosts() -> Vec<Vec<u8>> {
             0, 0, 9, 0, 3, 8, 0, 5, 7, 0, 6, 9, 0, 7, 9, 0, 8, 9, 0, 9, 9, 0, 10, 1, 5, 0, 6, 0, 2,
             5, 0,
         ],
+    ]
+}
+
+pub(crate) fn hint_store() -> Vec<Vec<u8>> {
+    vec![
+        // Two hints with values; an origin asks for both and one unknown
+        // one, gets them in another spelling, and takes the opt-in back.
+        vec![
+            4, 0, 0, 1, 4, 0, 2, 2, 0, 0, 3, 0, 2, 4, 2, 1, 0x02, 9, 0, 2, 0, 2, 0,
+        ],
+        // More origins than fit; the first one is used in between.
+        vec![
+            4, 0, 3, 5, 0, 0, 1, 3, 0, 3, 1, 3, 0, 4, 1, 3, 0, 5, 1, 3, 2, 0, 0, 6, 1, 3, 2, 3, 2,
+            0,
+        ],
+        // Hints up to the limit on two lines, removed, cleared, and unset.
+        vec![
+            0xc0, 7, 5, 0, 2, 3, 4, 5, 4, 7, 5, 1, 0x32, 8, 6, 7, 0x86, 0, 5, 0, 5,
+        ],
+        // Fields as they come.
+        [
+            &[7, 0, 14][..],
+            b"DPR, a/b, *h;q",
+            &[7, 0, 3],
+            b"(a)",
+            &[7, 9, 1],
+            b"a",
+        ]
+        .concat(),
     ]
 }
 

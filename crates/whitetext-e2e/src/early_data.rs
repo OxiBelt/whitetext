@@ -4,10 +4,12 @@
 //! `early-data-client <protocol> <base> <declining base>` sends requests to
 //! two servers of a suite (`tests/e2e/peer/nginx-early-data.conf`) that take
 //! each other's TLS sessions: the first accepts early data, the second
-//! declines it. They answer with whether the request came in early data and
-//! whether its connection resumed a session, and the first has
-//! `/too-early`, which is 425 (Too Early) in early data. It prints `PASS
-//! <check>` or `FAIL <check>: <why>` for each check.
+//! declines it. The harness puts a [`relay`](crate::relay) before them, or
+//! nginx might not tell early data from the rest. They answer with whether
+//! the request came in early data and whether its connection resumed a
+//! session, and the first has `/too-early`, which is 425 (Too Early) in
+//! early data. It prints `PASS <check>` or `FAIL <check>: <why>` for each
+//! check.
 
 use std::time::Duration;
 

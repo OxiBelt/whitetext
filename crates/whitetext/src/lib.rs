@@ -60,7 +60,7 @@
 //! | `link` (default) | `whitetext::link` | The `Link` field (RFC 8288) |
 //! | `uri-template` (default) | `whitetext::uri_template` | URI Templates (RFC 6570) |
 //! | `link-template` (default) | `whitetext::link_template` | The `Link-Template` field (RFC 9652) |
-//! | `client-hints` (default) | `whitetext::client_hints` | The `Accept-CH` field (RFC 8942) |
+//! | `client-hints` (default) | `whitetext::client_hints` | HTTP Client Hints (RFC 8942): the `Accept-CH` field and the opt-ins of a user agent; with `h1` and `tls`, `client::ClientHints` |
 //! | `deprecation` (default) | `whitetext::deprecation` | The `Deprecation` field (RFC 9745) |
 //! | `sunset` (default) | `whitetext::sunset` | The `Sunset` field (RFC 8594) |
 //! | `json` (default) | `whitetext::json` | JSON (RFC 8259), and reading and writing it as message content |
@@ -85,8 +85,8 @@
 //! |---|---|---|
 //! | `extended-connect` | RFC 8441 | `server::Builder::extended_connect`, [`RequestHead::protocol`] in the client, `client::Builder::https_extended_connect` with `tls` |
 //! | `priority` | RFC 9218 | `whitetext::priority`; the `h2c` server sends responses in the order of their priorities |
-//! | `alt-svc` | RFC 7838 | `whitetext::alt_svc`, `server::Builder::alt_svc`, `client::Client::alternatives` |
-//! | `origin-frame` | RFC 8336 | None yet: `whitetext::h2` only, since the frame applies to `h2` over TLS |
+//! | `alt-svc` | RFC 7838 | `whitetext::alt_svc`, `server::Builder::alt_svc`, `client::Client::alternatives`, `client::Builder::use_alternatives` with `tls` |
+//! | `origin-frame` | RFC 8336 | `server::Builder::origins` with `tls`, since the frame applies to `h2` over TLS; the client heeds it with `client::Builder::coalescing` |
 //! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: WebSocket in the client and the server, `wss://` with `tls`, and over HTTP/2 with `extended-connect` |
 //! | `permessage-deflate` | RFC 7692 | Enables `ws`; with `h1`, compressed WebSocket messages: `websocket::Options::deflate` and `websocket::Accept::deflate` |
 //!
@@ -224,9 +224,12 @@
 //! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
 //! `precis`, `scram` and `signatures`, and `unencoded-digest`
 //! (draft-ietf-httpbis-unencoded-digest-05), which enables
-//! `digest-fields` and adds `whitetext::integrity`, which adds the
-//! integrity fields to bodies as they are sent and checks them as they
-//! are read. With `h1`, the authentication schemes also reach the
+//! `digest-fields`. `digest-fields` adds `whitetext::integrity`, which adds
+//! the integrity fields to bodies as they are sent and checks them as they
+//! are read. `signatures` adds `whitetext::message_signatures`, which signs
+//! requests and responses and verifies them (RFC 9421), and `ece`
+//! `whitetext::encryption`, which encrypts and decrypts their content (RFC
+//! 8188). With `h1`, the authentication schemes and these two also reach the
 //! client and the server:
 //!
 //! | Feature | Client | Server |
@@ -236,7 +239,10 @@
 //! | `digest-auth` | `client::DigestAuthenticator` | `server::RequireDigest` |
 //! | `scram` | `client::ScramAuthenticator` | `server::RequireScram` |
 //! | `mutual` | `client::MutualAuthenticator` | `server::RequireMutual` |
+//! | `hoba` | `client::HobaAuthenticator` | `server::RequireHoba` |
 //! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
+//! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | `server::RequireSignature`, `server::SignResponses` |
+//! | `ece` | `client::Builder::decrypt` | `server::Decrypt`, `server::Encrypt` |
 //!
 //! The authenticators send credentials only to their
 //! `client::ProtectionSpace` (an origin and, optionally, a realm), and
@@ -279,12 +285,14 @@ pub mod connect_tcp;
 pub mod connect_udp;
 #[cfg(any(feature = "json", feature = "cbor"))]
 pub mod content;
+#[cfg(feature = "ece")]
+pub mod encryption;
 mod error;
 #[cfg(feature = "form-data")]
 pub mod form_data;
 #[cfg(all(feature = "h1", feature = "h2"))]
 mod http2;
-#[cfg(feature = "unencoded-digest")]
+#[cfg(feature = "digest-fields")]
 pub mod integrity;
 #[cfg(feature = "json")]
 pub mod json;
@@ -292,6 +300,8 @@ pub mod json;
 pub mod json_merge_patch;
 #[cfg(feature = "json-patch")]
 pub mod json_patch;
+#[cfg(feature = "signatures")]
+pub mod message_signatures;
 #[cfg(feature = "multipart")]
 pub mod multipart;
 #[cfg(all(feature = "json-patch", feature = "json-merge-patch"))]
