@@ -500,11 +500,14 @@ a proxy. With the `origin-frame` feature of `whitetext-h2`:
   response removes the origin of its request (`misdirected`), and the set
   holds at most 128 origins of at most 269 octets;
 - a client given `Config::initial_origin` processes the frames into
-  `Connection::origin_set`, and `Connection::origin_misdirected` applies a
-  421; without it, which is the only correct setting over `h2c`, the
-  frames are ignored like any unknown frame;
+  `Connection::origin_set`, with `Event::OriginSetChanged` when one changes
+  it, and `Connection::origin_misdirected` applies a 421; without it, which
+  is the only correct setting over `h2c`, the frames are ignored like any
+  unknown frame;
 - a server sends one with `Connection::send_origin` and ignores the ones
-  it receives.
+  it receives. In the `whitetext` crate, `server::Builder::origins` sends
+  the server's origins on every `h2` connection over TLS right after its
+  settings, before any response (Appendix B).
 
 `origin::parse` and `origin::serialize` give the ASCII serialization of
 origins (RFC 6454 §6.2) that `ALTSVC` uses too. Using the Origin Set to

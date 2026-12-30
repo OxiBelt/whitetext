@@ -1,7 +1,7 @@
 //! The Origin Set (RFC 8336) on a connection: `ORIGIN` frames, which a
 //! client given an initial origin processes and a server sends.
 
-use super::{Connection, ConnectionError, Role, SendError};
+use super::{Connection, ConnectionError, Event, Role, SendError};
 use crate::frame::{self, FrameError, OriginFrame, Unknown};
 use crate::origin::{OriginSet, parse};
 
@@ -19,7 +19,11 @@ impl Connection {
             None => Ok(()),
             Some(Ok(frame)) => {
                 if let Some(set) = &mut self.origin_set {
+                    let before = (set.is_initialized(), set.origins().count());
                     set.receive(&frame);
+                    if before != (set.is_initialized(), set.origins().count()) {
+                        self.push_event(Event::OriginSetChanged);
+                    }
                 }
                 Ok(())
             }
@@ -31,7 +35,8 @@ impl Connection {
 
     /// The Origin Set of a client given
     /// [`Config::initial_origin`](super::Config::initial_origin), `None`
-    /// otherwise. It changes as `ORIGIN` frames arrive with the input.
+    /// otherwise. It changes as `ORIGIN` frames arrive with the input,
+    /// which [`Event::OriginSetChanged`] tells.
     pub fn origin_set(&self) -> Option<&OriginSet> {
         self.origin_set.as_ref()
     }

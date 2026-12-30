@@ -38,7 +38,10 @@ fn a_server_sends_and_the_client_keeps_the_origins() {
     s.send_origin(&["HTTPS://Other.example:443", "https://a.example:8443"])
         .unwrap();
     pump(&mut c, &mut s);
-    // No event: the set is read from the connection.
+    assert_eq!(events(&mut c), [Event::OriginSetChanged]);
+    // The same origins again are no change.
+    s.send_origin(&["https://other.example"]).unwrap();
+    pump(&mut c, &mut s);
     assert!(events(&mut c).is_empty());
     assert_eq!(
         origins(&c),
@@ -68,7 +71,17 @@ fn a_server_sends_and_the_client_keeps_the_origins() {
     // An empty frame adds nothing.
     s.send_origin(&[]).unwrap();
     pump(&mut c, &mut s);
+    assert!(!events(&mut c).contains(&Event::OriginSetChanged));
     assert_eq!(origins(&c).len(), 2);
+}
+
+#[test]
+fn an_empty_first_frame_is_a_change() {
+    let (mut c, mut s) = connected(h2_client(), Config::default());
+    s.send_origin(&[]).unwrap();
+    pump(&mut c, &mut s);
+    assert_eq!(events(&mut c), [Event::OriginSetChanged]);
+    assert_eq!(origins(&c), ["https://example.com"]);
 }
 
 #[test]

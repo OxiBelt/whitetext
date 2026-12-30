@@ -35,9 +35,9 @@ extended-connect = ["h2", "whitetext-h2/extended-connect"]
 # order of their priorities.
 priority = ["h2", "whitetext-core/priority", "whitetext-h2/priority"]
 # The `ORIGIN` frame (RFC 8336): `whitetext::h2` gets the frame and the
-# Origin Set of a connection. They apply to `h2` only; the high-level client
-# uses a connection for one origin and leaves them off.
-origin-frame = ["h2", "whitetext-h2/origin-frame"]
+# Origin Set of a connection. They apply to `h2` only: with `h1` and `tls`,
+# the server lists its origins (`server::Builder::origins`).
+origin-frame = ["h2", "origin", "whitetext-h2/origin-frame"]
 # The WebSocket Protocol (RFC 6455): `whitetext::ws` (`whitetext-ws`), and
 # with `h1` `whitetext::websocket`, WebSocket connections of the client
 # (`ws://`) and the server over HTTP/1.1 `Upgrade`, and over `h2c` with
