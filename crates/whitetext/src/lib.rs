@@ -227,8 +227,10 @@
 //! `digest-fields`. `digest-fields` adds `whitetext::integrity`, which adds
 //! the integrity fields to bodies as they are sent and checks them as they
 //! are read. `signatures` adds `whitetext::message_signatures`, which signs
-//! requests and responses and verifies them (RFC 9421). With `h1`, the
-//! authentication schemes also reach the client and the server:
+//! requests and responses and verifies them (RFC 9421), and `ece`
+//! `whitetext::encryption`, which encrypts and decrypts their content (RFC
+//! 8188). With `h1`, the authentication schemes and these two also reach the
+//! client and the server:
 //!
 //! | Feature | Client | Server |
 //! |---|---|---|
@@ -281,6 +283,8 @@ pub mod connect_tcp;
 pub mod connect_udp;
 #[cfg(any(feature = "json", feature = "cbor"))]
 pub mod content;
+#[cfg(feature = "ece")]
+pub mod encryption;
 mod error;
 #[cfg(feature = "form-data")]
 pub mod form_data;

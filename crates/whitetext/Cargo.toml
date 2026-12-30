@@ -337,7 +337,9 @@ digest-fields = ["security", "whitetext-security/digest-fields"]
 # `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05), in
 # `whitetext::security::digest_fields` and `whitetext::integrity`.
 unencoded-digest = ["digest-fields", "whitetext-security/unencoded-digest"]
-ece = ["security", "whitetext-security/ece"]
+# The `aes128gcm` content coding (RFC 8188), and `whitetext::encryption`,
+# which encrypts and decrypts bodies.
+ece = ["security", "dep:zeroize", "whitetext-security/ece"]
 hoba = ["security", "whitetext-security/hoba"]
 mutual = ["security", "auth", "dep:zeroize", "whitetext-security/mutual"]
 precis = ["security", "whitetext-security/precis"]
