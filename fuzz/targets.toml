@@ -496,6 +496,11 @@ sources = ["crates/whitetext-core/src/cookie/set_cookie.rs", "crates/whitetext-c
 topic = "cookie"
 sources = ["crates/whitetext-core/src/cookie/**", "crates/whitetext-core/src/date.rs"]
 
+[targets.hint_store]
+topic = "transport-security"
+harness = ["fuzz/src/hint_store.rs", "fuzz/src/seeds_transport.rs"]
+sources = ["crates/whitetext-core/src/client_hints.rs", "crates/whitetext-core/src/client_hints/**", "crates/whitetext-core/src/origin.rs", "crates/whitetext-core/src/sf/**", "crates/whitetext-core/src/uri.rs", "crates/whitetext-core/src/uri/**"]
+
 [targets.hsts_fields]
 topic = "transport-security"
 harness = ["fuzz/src/hsts_fields.rs", "fuzz/src/seeds_transport.rs"]
