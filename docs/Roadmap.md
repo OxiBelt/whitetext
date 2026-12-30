@@ -153,6 +153,7 @@ the `whitetext` crate adds the Tokio API on top. It lands in this order:
 | QUERY in the high-level API | RFC 10008: `Client::query`, `server::query`, client caching keyed on the content (`cache`), end-to-end scenarios | Done |
 | Incremental forwarding | RFC 10036: `Incremental` field and refusals, `incremental` module (sans-I/O) | Done |
 | Incremental forwarding in the high-level API | RFC 10036: streaming both ways without buffering, end-to-end scenarios | Done |
+| Delta encoding | RFC 3229: the formats `vcdiff` (RFC 3284), `gdiff` and `diffe`, `server::DeltaEncode` and `client::MemoryCache::deltas`, with end-to-end scenarios against xdelta3, GNU diff and ed | Done |
 
 ## Caching extensions
 
