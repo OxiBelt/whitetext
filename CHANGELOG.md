@@ -10,7 +10,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
   adds the delta coding `vcdiff` (RFC 3284) to `delta`: `vcdiff::apply`
   applies a delta to a base within a limit on the result, `vcdiff::encode`
   makes one, and `DeltaCoding` has the codings of RFC 3229 §10.1 by name.
-  The new `delta_vcdiff` fuzz target runs it.
+  `gdiff` and `diffe` do the same for the other two registered codings,
+  the W3C's Generic Diff Format and the output of `diff -e`; the latter has
+  text of whole lines only, and other `ed` commands are refused. The new
+  fuzz targets `delta_vcdiff`, `delta_gdiff` and `delta_diffe` run them.
 - `whitetext` (`early-data` with `tls`): `client::Builder::early_data` lets
   the client send requests in TLS early data (0-RTT, RFC 8470), off by
   default. The request that opens a connection to a server with a known TLS

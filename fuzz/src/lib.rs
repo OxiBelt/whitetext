@@ -140,7 +140,7 @@ pub use core_tls::core_tls;
 pub use core_types::core_types;
 pub use core_uri::core_uri;
 pub use credential_protection::credential_protection;
-pub use delta_codings::delta_vcdiff;
+pub use delta_codings::{delta_diffe, delta_gdiff, delta_vcdiff};
 pub use draft_fields::draft_fields;
 pub use form_data::form_data;
 pub use h1_chunked::h1_chunked;

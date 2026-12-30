@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use super::{VCDIFF, vcdiff};
+use super::{DIFFE, GDIFF, VCDIFF, diffe, gdiff, vcdiff};
 
 /// A delta coding: a format in which a server sends the difference between
 /// a base instance and the current one (RFC 3229 §10.1).
@@ -23,16 +23,22 @@ use super::{VCDIFF, vcdiff};
 pub enum DeltaCoding {
     /// `vcdiff` (RFC 3284): any content, and the smallest deltas.
     Vcdiff,
+    /// `gdiff` (the W3C Note on the Generic Diff Format): any content.
+    Gdiff,
+    /// `diffe`, the output of `diff -e`: only text of whole lines.
+    Diffe,
 }
 
 impl DeltaCoding {
     /// Every coding, those that make smaller deltas first.
-    pub const ALL: &'static [Self] = &[Self::Vcdiff];
+    pub const ALL: &'static [Self] = &[Self::Vcdiff, Self::Gdiff, Self::Diffe];
 
     /// The name of the coding as an instance manipulation.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Vcdiff => VCDIFF,
+            Self::Gdiff => GDIFF,
+            Self::Diffe => DIFFE,
         }
     }
 
@@ -45,11 +51,13 @@ impl DeltaCoding {
     }
 
     /// The delta that makes `target` of `base`. `None` if the coding cannot
-    /// express it, which `vcdiff` always can. The delta may be longer than
-    /// `target`.
+    /// express it, which only happens to [`Diffe`](Self::Diffe)
+    /// ([`diffe::encode`]). The delta may be longer than `target`.
     pub fn encode(self, base: &[u8], target: &[u8]) -> Option<Vec<u8>> {
         match self {
             Self::Vcdiff => Some(vcdiff::encode(base, target)),
+            Self::Gdiff => Some(gdiff::encode(base, target)),
+            Self::Diffe => diffe::encode(base, target),
         }
     }
 
@@ -63,6 +71,8 @@ impl DeltaCoding {
     ) -> Result<Vec<u8>, ApplyError> {
         match self {
             Self::Vcdiff => vcdiff::apply(base, delta, max_output),
+            Self::Gdiff => gdiff::apply(base, delta, max_output),
+            Self::Diffe => diffe::apply(base, delta, max_output),
         }
     }
 }
@@ -98,6 +108,15 @@ impl fmt::Display for ApplyError {
 }
 
 impl core::error::Error for ApplyError {}
+
+/// Appends `data` to `out`, within `max_output` bytes.
+pub(super) fn append(out: &mut Vec<u8>, data: &[u8], max_output: usize) -> Result<(), ApplyError> {
+    if data.len() > max_output.saturating_sub(out.len()) {
+        return Err(ApplyError::TooLarge);
+    }
+    out.extend_from_slice(data);
+    Ok(())
+}
 
 /// The rest of a binary delta.
 pub(super) struct Reader<'a> {

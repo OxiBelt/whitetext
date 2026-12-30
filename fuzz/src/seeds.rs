@@ -263,6 +263,16 @@ pub const TARGETS: &[Target] = &[
         crate::delta_codings::delta_vcdiff_seeds,
     ),
     (
+        "delta_gdiff",
+        crate::delta_gdiff,
+        crate::delta_codings::delta_gdiff_seeds,
+    ),
+    (
+        "delta_diffe",
+        crate::delta_diffe,
+        crate::delta_codings::delta_diffe_seeds,
+    ),
+    (
         "compression_decode",
         crate::compression_decode,
         crate::seeds_compression::compression_decode,

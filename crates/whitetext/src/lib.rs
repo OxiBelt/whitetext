@@ -119,8 +119,8 @@
 //! server wrapper that answers 425 (Too Early), and with `tls` lets the
 //! client send requests in TLS early data; `delta` adds
 //! `whitetext::delta`, the negotiation of delta encoding (RFC 3229), and
-//! `delta-codings` its format `vcdiff` (RFC 3284); `tcn` adds
-//! `whitetext::tcn`, transparent content negotiation (RFC 2295);
+//! `delta-codings` its formats `vcdiff` (RFC 3284), `gdiff` and `diffe`;
+//! `tcn` adds `whitetext::tcn`, transparent content negotiation (RFC 2295);
 //! `forwarded` adds `whitetext::forwarded`, the `Forwarded` field of
 //! proxies (RFC 7239), and with `h1` `server::Builder::forwarded`, which
 //! adds an element for each request's connection; `proxy-status` adds
