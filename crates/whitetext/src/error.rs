@@ -7,6 +7,9 @@ use std::io;
 #[derive(Debug)]
 pub struct Error {
     kind: ErrorKind,
+    /// Whether the body of the request failed, not the exchange.
+    #[cfg(all(feature = "h1", feature = "tls", feature = "alt-svc"))]
+    of_request_body: bool,
 }
 
 /// What went wrong.
@@ -129,8 +132,17 @@ pub enum ErrorKind {
     /// draft-ietf-httpbis-unencoded-digest-05): a digest does not match,
     /// or a required field is unusable. The data read so far is not to be
     /// trusted.
-    #[cfg(feature = "unencoded-digest")]
+    #[cfg(feature = "digest-fields")]
     Integrity(crate::integrity::IntegrityError),
+    /// A message could not be signed, or a response has no signature that is
+    /// accepted (RFC 9421).
+    #[cfg(feature = "signatures")]
+    Signature(crate::message_signatures::MessageSignatureError),
+    /// A body could not be encrypted or decrypted (RFC 8188), or a response
+    /// that should be encrypted is not. The data of a body read so far is
+    /// authentic but not complete.
+    #[cfg(feature = "ece")]
+    Encryption(crate::encryption::EncryptionError),
     /// A body could not be decoded: it is not valid in its content coding,
     /// or longer than the limit. The data read so far is what came before.
     #[cfg(feature = "compression")]
@@ -153,7 +165,27 @@ pub enum ErrorKind {
 
 impl Error {
     pub(crate) fn new(kind: ErrorKind) -> Self {
-        Self { kind }
+        Self {
+            kind,
+            #[cfg(all(feature = "h1", feature = "tls", feature = "alt-svc"))]
+            of_request_body: false,
+        }
+    }
+
+    /// Notes that this is why the body of a request ended, for which the
+    /// server is not to blame.
+    #[cfg(feature = "h1")]
+    pub(crate) fn of_request_body(self) -> Self {
+        Self {
+            #[cfg(all(feature = "tls", feature = "alt-svc"))]
+            of_request_body: true,
+            ..self
+        }
+    }
+
+    #[cfg(all(feature = "h1", feature = "tls", feature = "alt-svc"))]
+    pub(crate) fn is_of_request_body(&self) -> bool {
+        self.of_request_body
     }
 
     /// What went wrong.
@@ -267,6 +299,20 @@ impl From<whitetext_core::connect_tcp::StreamError> for Error {
     }
 }
 
+#[cfg(feature = "signatures")]
+impl From<crate::message_signatures::MessageSignatureError> for Error {
+    fn from(error: crate::message_signatures::MessageSignatureError) -> Self {
+        Self::new(ErrorKind::Signature(error))
+    }
+}
+
+#[cfg(feature = "ece")]
+impl From<crate::encryption::EncryptionError> for Error {
+    fn from(error: crate::encryption::EncryptionError) -> Self {
+        Self::new(ErrorKind::Encryption(error))
+    }
+}
+
 #[cfg(feature = "compression")]
 impl From<whitetext_compression::DecodeError> for Error {
     fn from(error: whitetext_compression::DecodeError) -> Self {
@@ -331,8 +377,12 @@ impl fmt::Display for Error {
             ErrorKind::TunnelAborted => f.write_str("tunnel closed abruptly"),
             #[cfg(feature = "bhttp")]
             ErrorKind::BinaryMessage(error) => error.fmt(f),
-            #[cfg(feature = "unencoded-digest")]
+            #[cfg(feature = "digest-fields")]
             ErrorKind::Integrity(error) => write!(f, "integrity check failed: {error}"),
+            #[cfg(feature = "signatures")]
+            ErrorKind::Signature(error) => write!(f, "message signature: {error}"),
+            #[cfg(feature = "ece")]
+            ErrorKind::Encryption(error) => write!(f, "encrypted content: {error}"),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => error.fmt(f),
             #[cfg(feature = "multipart")]
@@ -377,8 +427,12 @@ impl std::error::Error for Error {
             ErrorKind::TcpStream(error) => Some(error),
             #[cfg(feature = "bhttp")]
             ErrorKind::BinaryMessage(error) => Some(error),
-            #[cfg(feature = "unencoded-digest")]
+            #[cfg(feature = "digest-fields")]
             ErrorKind::Integrity(error) => Some(error),
+            #[cfg(feature = "signatures")]
+            ErrorKind::Signature(error) => Some(error),
+            #[cfg(feature = "ece")]
+            ErrorKind::Encryption(error) => Some(error),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => Some(error),
             #[cfg(feature = "multipart")]

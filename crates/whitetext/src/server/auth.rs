@@ -11,6 +11,7 @@ use crate::body::Body;
     feature = "bearer",
     feature = "concealed",
     feature = "digest-auth",
+    feature = "hoba",
     feature = "mutual",
     feature = "scram"
 ))]
@@ -19,6 +20,7 @@ pub(super) use schemes::authorization;
     feature = "basic",
     feature = "bearer",
     feature = "digest-auth",
+    feature = "hoba",
     feature = "mutual",
     feature = "scram"
 ))]
@@ -73,6 +75,7 @@ where
     feature = "bearer",
     feature = "concealed",
     feature = "digest-auth",
+    feature = "hoba",
     feature = "mutual",
     feature = "scram"
 ))]
@@ -102,6 +105,7 @@ mod schemes {
         feature = "basic",
         feature = "bearer",
         feature = "digest-auth",
+        feature = "hoba",
         feature = "mutual",
         feature = "scram"
     ))]

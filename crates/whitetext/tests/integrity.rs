@@ -70,7 +70,7 @@ async fn server() -> SocketAddr {
         }
         let response = Response::new(head, body);
         if path.starts_with("/all") || path == "/stream-all" {
-            integrity().add_to_response(&request.head.method, response, &IntegrityField::ALL)
+            integrity().add_to_response(&request.head.method, response, IntegrityField::ALL)
         } else {
             integrity().answer_preferences(&request.head, response)
         }
@@ -230,7 +230,7 @@ async fn partial_and_head_responses_carry_content_digests_only() {
     let response = integrity().add_to_response(
         &Method::GET,
         head_response(StatusCode::PARTIAL_CONTENT),
-        &IntegrityField::ALL,
+        IntegrityField::ALL,
     );
     assert!(response.headers().contains(IntegrityField::Content.name()));
     assert!(
@@ -245,7 +245,7 @@ async fn partial_and_head_responses_carry_content_digests_only() {
     );
     // A service may answer HEAD with its GET body, which is never sent.
     let response = head_response(StatusCode::OK);
-    let response = integrity().add_to_response(&Method::HEAD, response, &IntegrityField::ALL);
+    let response = integrity().add_to_response(&Method::HEAD, response, IntegrityField::ALL);
     // The digest of no content (RFC 9530 Appendix B.2).
     assert_eq!(
         response

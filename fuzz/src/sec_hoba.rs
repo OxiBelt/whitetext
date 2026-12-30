@@ -27,6 +27,12 @@
 //! - Appendix B: the RSA-SHA256 example of RFC 7486 verifies with the real
 //!   RSA key while fresh, and a change to one octet of the result, or
 //!   another origin, makes it fail.
+//! - Registration: a form, or the fields of one for the key of Appendix B.
+//!   A form that parses writes one that parses equal, and a key identifier
+//!   that passes is a hash of the key if it says so.
+//! - Challenge key: times, a `max-age`, a realm, a changed character and
+//!   text. A challenge of the key is known again with its settings unless
+//!   it is from the future, and nothing else is.
 
 use std::net::Ipv6Addr;
 use std::sync::OnceLock;
@@ -44,14 +50,18 @@ use whitetext_security::hoba::{
     MAX_RESULT_LEN, MAX_SIGNATURE_LEN, parse_getchal_body, to_be_signed,
 };
 
+mod registration;
+
 /// The `sec_hoba` fuzz target.
 pub fn sec_hoba(data: &[u8]) {
     let mut input = Input::new(data);
-    match input.byte() % 4 {
+    match input.byte() % 6 {
         0 => fields(input.rest()),
         1 => origins(input.rest()),
         2 => round_trip(&mut input),
-        _ => appendix_b(&mut input),
+        3 => appendix_b(&mut input),
+        4 => registration::registration(&mut input),
+        _ => registration::challenge_key(&mut input),
     }
 }
 
@@ -801,5 +811,6 @@ pub(crate) fn seeds() -> Vec<Vec<u8>> {
         seed.extend_from_slice(origin.as_bytes());
         seeds.push(seed);
     }
+    seeds.extend(registration::seeds());
     seeds
 }

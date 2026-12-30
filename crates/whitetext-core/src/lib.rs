@@ -50,7 +50,7 @@
 //! | `link` | [`link`] | The `Link` field (RFC 8288); enables `ext-value` |
 //! | `uri-template` | [`uri_template`] | URI Templates (RFC 6570) |
 //! | `link-template` | [`link_template`] | The `Link-Template` field (RFC 9652); enables `sf`, `uri-template` and `link` |
-//! | `client-hints` | [`client_hints`] | The `Accept-CH` field (RFC 8942); enables `sf` |
+//! | `client-hints` | [`client_hints`] | The `Accept-CH` field and the opt-ins of a user agent (RFC 8942); enables `sf` and `origin` |
 //! | `deprecation` | [`deprecation`] | The `Deprecation` field (RFC 9745); enables `sf` |
 //! | `sunset` | [`sunset`] | The `Sunset` field (RFC 8594) |
 //! | `json` | [`json`] | JSON (RFC 8259), by default with the I-JSON rules |
@@ -100,7 +100,8 @@
 //! | `connect-udp` | [`connect_udp`] | Proxying UDP in HTTP (RFC 9298); enables `capsule` and `uri-template` |
 //! | `proxy-status` | [`proxy_status`] | The `Proxy-Status` field (RFC 9209, RFC 9532); enables `sf` |
 //! | `resumable-upload` | [`resumable_upload`] | Resumable uploads (draft-ietf-httpbis-resumable-upload-16); enables `sf` and `problem-details` |
-//! | `no-vary-search` | [`no_vary_search`] | The `No-Vary-Search` field (draft-ietf-httpbis-no-vary-search-11); enables `sf` |
+//! | `no-vary-search` | [`no_vary_search`] | The `No-Vary-Search` field (draft-ietf-httpbis-no-vary-search-11); enables `sf` and `urlencoded` |
+//! | `urlencoded` | [`urlencoded`] | The `application/x-www-form-urlencoded` format (WHATWG URL Standard) |
 //! | `pre-denied` | [`pre_denied`] | The 419 (Purpose Declined) status code and `Sec-Purpose` (draft-ietf-httpbis-pre-denied-01); enables `sf` |
 //! | `cookie` | [`cookie`] | Cookies: `Set-Cookie`, `Cookie` and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109) |
 //! | `hsts` | [`hsts`] | HTTP Strict Transport Security: `Strict-Transport-Security` and the Known HSTS Hosts of a user agent (RFC 6797) |
@@ -304,6 +305,8 @@ mod token;
 pub mod uri;
 #[cfg(feature = "uri-template")]
 pub mod uri_template;
+#[cfg(feature = "urlencoded")]
+pub mod urlencoded;
 #[cfg(feature = "vcard")]
 pub mod vcard;
 mod version;

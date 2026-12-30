@@ -1,17 +1,29 @@
 //! The `application/x-www-form-urlencoded` format of the WHATWG URL
-//! Standard, as far as No-Vary-Search needs it: its parser, percent-decoding
-//! and its serializer.
+//! Standard, of queries and of the content of simple forms: its parser and
+//! its serializer (feature `urlencoded`).
+//!
+//! ```
+//! use whitetext_core::urlencoded;
+//!
+//! let pairs = urlencoded::parse(b"q=a+b%21&empty");
+//! assert_eq!(pairs[0], ("q".to_owned(), "a b!".to_owned()));
+//! assert_eq!(pairs[1], ("empty".to_owned(), String::new()));
+//! assert_eq!(urlencoded::serialize(&pairs), "q=a+b%21&empty=");
+//! ```
 
 use alloc::string::String;
 use alloc::vec::Vec;
+#[cfg(feature = "no-vary-search")]
 use core::cmp::Ordering;
 
 /// The name-value pairs of a query (WHATWG URL, "application/
 /// x-www-form-urlencoded parser"), given the query's bytes: split on `&`,
 /// empty sequences skipped, each split at its first `=` (a missing value
 /// is empty), `+` replaced by a space, then percent-decoded and decoded as
-/// UTF-8 with U+FFFD for invalid sequences.
-pub(crate) fn parse(input: &[u8]) -> Vec<(String, String)> {
+/// UTF-8 with U+FFFD for invalid sequences. The pairs hold no more than
+/// three times the bytes of `input`, but there are as many of them as the
+/// sender likes: limit its length.
+pub fn parse(input: &[u8]) -> Vec<(String, String)> {
     input
         .split(|&b| b == b'&')
         .filter(|sequence| !sequence.is_empty())
@@ -74,6 +86,7 @@ fn hex(byte: u8) -> Option<u8> {
 /// Orders strings by their UTF-16 code units (WHATWG Infra, "code unit
 /// less than"), which differs from the order of their UTF-8 bytes for
 /// characters above U+FFFF against those from U+E000 to U+FFFF.
+#[cfg(feature = "no-vary-search")]
 pub(crate) fn cmp_code_units(a: &str, b: &str) -> Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
@@ -82,15 +95,15 @@ pub(crate) fn cmp_code_units(a: &str, b: &str) -> Ordering {
 /// x-www-form-urlencoded serializer"): each byte of their UTF-8 that is not
 /// an ASCII alphanumeric or one of `*-._` is percent-encoded, a space as
 /// `+`.
-pub(crate) fn serialize(pairs: &[(String, String)]) -> String {
+pub fn serialize<N: AsRef<str>, V: AsRef<str>>(pairs: &[(N, V)]) -> String {
     let mut out = String::new();
     for (index, (name, value)) in pairs.iter().enumerate() {
         if index > 0 {
             out.push('&');
         }
-        encode_into(&mut out, name, true);
+        encode_into(&mut out, name.as_ref(), true);
         out.push('=');
-        encode_into(&mut out, value, true);
+        encode_into(&mut out, value.as_ref(), true);
     }
     out
 }

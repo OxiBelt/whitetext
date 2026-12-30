@@ -1,17 +1,22 @@
 """Transport security scenarios of the Docker end-to-end matrix: HTTP
-Strict Transport Security (RFC 6797) and credentials in cleartext (RFC
-10095), for the protocols over TLS and the same HTTP versions in cleartext:
+Strict Transport Security (RFC 6797), credentials in cleartext (RFC 10095)
+and Client Hints (RFC 8942), for the protocols over TLS and the same HTTP
+versions in cleartext:
 
 - `whitetext -> whitetext`: `whitetext-e2e strict-client` against
   `whitetext-e2e strict-server` (`crates/whitetext-e2e/src/strict.rs`),
   reachable as `strict-<protocol>` on ports 80 and 443: the client learns
   the policy, keeps it in a file, and then asks over TLS at once; it sends no
   token in cleartext, and one that is sent anyway is refused and revoked;
+  and it sends a hint once the server asked for it, until it is told to
+  forget who asked;
 - `curl -> whitetext`: curl requests to the same server, one scenario per
   entry of `CURL_CHECKS`, and curl's own HSTS store (`HSTS`);
 - `whitetext -> <suite>`: `whitetext-e2e hsts-client` against `/hsts` of
   the suite's server (`peer/nginx.conf`, `peer/httpd.conf`), which has the
-  field over TLS and, although it should not, in cleartext.
+  field over TLS and, although it should not, in cleartext; and
+  `whitetext-e2e hint-client` against `/client-hints`, which asks for a hint
+  over both and says which one it got.
 
 `e2e.py run` calls `run()` after the Internet-Draft scenarios.
 """
@@ -81,6 +86,8 @@ CURL_CHECKS: tuple[tuple[str, CurlCheck], ...] = (
 # The scenario of curl's HSTS store: two requests for an `http` URI in one
 # run, the first one redirected, the second over TLS at once.
 HSTS = "hsts"
+# The scenario of the suite's server that asks for a Client Hint.
+HINTS = "client hints"
 
 
 def scenario_names(suite: str, protocols: list[str]) -> list[str]:
@@ -95,6 +102,7 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
         )
         names.append(f"curl -> whitetext ({protocol}, {HSTS})")
         names.append(f"whitetext -> {suite} ({protocol}, {HSTS})")
+        names.append(f"whitetext -> {suite} ({protocol}, {HINTS})")
     return names
 
 
@@ -178,11 +186,12 @@ def run(
         if done.returncode == 0:
             failure = check_hsts(done.stdout, alias)
         result(next(names), failure)
-        client = docker(
-            "run", "--rm", *current.options, image, "hsts-client", spec.capability,
-            f"http://server:{ports['http1']}", f"https://server:{ports[protocol]}",
-        )
-        result(next(names), client_failure(client))
+        for command in ("hsts-client", "hint-client"):
+            client = docker(
+                "run", "--rm", *current.options, image, command, spec.capability,
+                f"http://server:{ports['http1']}", f"https://server:{ports[protocol]}",
+            )
+            result(next(names), client_failure(client))
     return failures
 
 
