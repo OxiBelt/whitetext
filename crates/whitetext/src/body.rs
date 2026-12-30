@@ -238,6 +238,7 @@ impl Body {
     #[cfg(any(
         feature = "cache",
         feature = "compression",
+        feature = "delta-codings",
         feature = "pre-denied",
         feature = "resumable-upload",
         feature = "digest-fields",
@@ -327,6 +328,16 @@ impl Body {
             return None;
         };
         let data = data.as_deref().map_or(&[][..], Vec::as_slice);
+        (self.length == Some(data.len() as u64)).then_some(data)
+    }
+
+    /// [`full_data`](Self::full_data), to keep without a copy.
+    #[cfg(all(feature = "h1", feature = "delta-codings"))]
+    pub(crate) fn full_shared(&self) -> Option<Arc<Vec<u8>>> {
+        let Inner::Full(data) = &self.inner else {
+            return None;
+        };
+        let data = data.clone().unwrap_or_default();
         (self.length == Some(data.len() as u64)).then_some(data)
     }
 

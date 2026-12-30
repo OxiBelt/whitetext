@@ -6,6 +6,13 @@ take each other's TLS sessions: one accepts early data, the other declines
 it. Their answers say whether nginx got the request in early data and whether
 the connection resumed a session.
 
+nginx reads early data and the end of the handshake at once if both have
+arrived, as on a busy machine without a network between the containers, and
+then says that a request was not early although it was. So the clients reach
+nginx through `whitetext-e2e relay` (`crates/whitetext-e2e/src/relay.rs`),
+which holds what nginx sends for a while: a client cannot finish the
+handshake before nginx had the time to read the early data.
+
 - `curl -> nginx`: curl's own early data (`--tls-earlydata`) checks the
   servers, over HTTP/1.1, where curl can be made to open a connection per
   request: the second request comes early, and the third gets the 425 (Too
@@ -24,6 +31,7 @@ scenarios run in the jobs of one suite (`SUITE`).
 
 from __future__ import annotations
 
+import subprocess
 from typing import Any, Callable
 
 from drafts import client_failure, docker
@@ -32,6 +40,8 @@ SUITE = "nginx"
 # The ports of the servers in the suite's container.
 PORT = 8447
 DECLINING_PORT = 8448
+# The network alias of the relay to them, on the same ports.
+RELAY = "early-data"
 PROTOCOLS = ("http1-tls", "h2")
 CURL_PROTOCOL = "http1-tls"
 
@@ -52,6 +62,27 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
         if protocol in PROTOCOLS:
             names.append(f"whitetext -> {suite} ({protocol}, early data)")
     return names
+
+
+def start_relay(current: Any, image: str, client_image: str) -> str | None:
+    """Start the relay and wait until nginx answers through it; the failure,
+    or None."""
+    try:
+        current.start_server(
+            image, RELAY, "relay", "server", str(PORT), str(DECLINING_PORT)
+        )
+    except subprocess.CalledProcessError as error:
+        return f"the relay did not start: {error}"
+    for port in (PORT, DECLINING_PORT):
+        ready = docker(
+            "run", "--rm", *current.options, client_image,
+            "--silent", "--show-error", "--fail", "--cacert", "/pki/ca.crt",
+            "--retry", "30", "--retry-delay", "1", "--retry-all-errors",
+            "--max-time", "20", "--output", "/dev/null", f"https://{RELAY}:{port}/",
+        )
+        if ready.returncode != 0:
+            return f"no answer through the relay: {ready.stderr.strip()}"
+    return None
 
 
 def check_curl(status: int, output: str, errors: str) -> str | None:
@@ -87,7 +118,14 @@ def run(
             log(f"FAIL {name}: {failure}")
             failures += 1
 
-    base = f"https://server:{PORT}"
+    if suite != SUITE:
+        return 0
+    failure = start_relay(current, image, client_image)
+    if failure is not None:
+        for name in scenario_names(suite, list(ports)):
+            result(name, failure)
+        return failures
+    base = f"https://{RELAY}:{PORT}"
     for protocol in ports:
         names = iter(scenario_names(suite, [protocol]))
         spec = protocols[protocol]
@@ -106,7 +144,7 @@ def run(
             else:
                 client = docker(
                     "run", "--rm", *current.options, image, "early-data-client",
-                    spec.capability, base, f"https://server:{DECLINING_PORT}",
+                    spec.capability, base, f"https://{RELAY}:{DECLINING_PORT}",
                 )
                 result(name, client_failure(client))
     return failures
