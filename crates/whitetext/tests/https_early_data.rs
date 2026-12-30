@@ -31,6 +31,8 @@ enum Mode {
     Break,
     /// Takes its time for the handshake of the second connection.
     Slow,
+    /// Closes the first connection when it gets its second request.
+    HangUp,
 }
 
 const HTTP1: &str = "http/1.1";
@@ -166,7 +168,14 @@ async fn serve(
         } else {
             ""
         };
-        requests.lock().unwrap().push((number, is_early, line));
+        let count = {
+            let mut requests = requests.lock().unwrap();
+            requests.push((number, is_early, line));
+            requests.len()
+        };
+        if mode == Mode::HangUp && number == 1 && count == 2 {
+            return;
+        }
         let status = match mode {
             Mode::TooEarly if is_early => "425 Too Early",
             Mode::AlwaysTooEarly => "425 Too Early",
@@ -180,7 +189,8 @@ async fn serve(
 
 /// Like [`serve`], over HTTP/2, without content in requests. A request for
 /// `/slow` gets no answer; that the client resets it is noted. One for
-/// `/refused` is refused in early data.
+/// `/refused` is refused in early data. For `/origins` and `/misdirected`,
+/// the connection is for another origin (RFC 8336).
 #[cfg(feature = "h2")]
 async fn serve_h2(
     mut stream: TlsStream<TcpStream>,
@@ -225,6 +235,10 @@ async fn serve_h2(
                 conn.reset_stream(id, ErrorCode::REFUSED_STREAM).unwrap();
                 continue;
             }
+            #[cfg(feature = "origin-frame")]
+            if matches!(path, "/origins" | "/misdirected") {
+                conn.send_origin(&["https://a.example"]).unwrap();
+            }
             if path == "/hints" {
                 let hints = ResponseHead::new(StatusCode::EARLY_HINTS);
                 conn.send_response(id, &hints, false).unwrap();
@@ -232,6 +246,7 @@ async fn serve_h2(
             let status = match mode {
                 Mode::TooEarly if is_early => StatusCode::TOO_EARLY,
                 Mode::AlwaysTooEarly => StatusCode::TOO_EARLY,
+                _ if path == "/misdirected" => StatusCode::MISDIRECTED_REQUEST,
                 _ => StatusCode::OK,
             };
             let no_content = head.method == Method::HEAD;
@@ -706,4 +721,139 @@ async fn negotiated_early_requests_get_interim_responses() {
         hints(&negotiating(&tls), &server).await;
         server.assert_seen(&[(1, false, "GET /first"), (2, true, "GET /hints")]);
     }
+}
+
+/// The port of an origin with an alternative service (RFC 7838) at `other`.
+#[cfg(feature = "alt-svc")]
+async fn advertising(other: u16) -> u16 {
+    use whitetext::alt_svc::{AltSvc, Alternative};
+    use whitetext::{ResponseHead, StatusCode};
+
+    let service = Alternative::new(HTTP1, None, other).unwrap();
+    let origin = whitetext::server::Server::builder()
+        .tls(Pki::new().server_config())
+        .alt_svc(Some(AltSvc::Alternatives(vec![service])))
+        .bind("127.0.0.1:0")
+        .await
+        .unwrap();
+    let port = origin.local_addr().unwrap().port();
+    tokio::spawn(origin.serve(|_: Request<Body>| async {
+        Response::new(ResponseHead::new(StatusCode::OK), Body::from("ok"))
+    }));
+    port
+}
+
+#[cfg(feature = "alt-svc")]
+fn get(port: u16) -> Request<Body> {
+    let uri = Uri::from_bytes(format!("https://127.0.0.1:{port}/").as_bytes());
+    let head = RequestHead::from_uri(Method::GET, uri.unwrap());
+    Request::new(head, Body::empty())
+}
+
+/// An alternative service may be another server than the one a TLS session
+/// of the origin is from.
+#[cfg(feature = "alt-svc")]
+#[tokio::test]
+async fn alternatives_get_no_early_data() {
+    let other = Server::start(Mode::Accept).await;
+    let origin = advertising(other.port).await;
+    // Every request opens a connection.
+    let client = builder(&Pki::new().client_config(&[]))
+        .use_alternatives(true)
+        .max_idle_per_host(0)
+        .build();
+    for _ in 0..3 {
+        send(&client, get(origin)).await;
+    }
+    other.assert_seen(&[(1, false, "GET /"), (2, false, "GET /")]);
+    // The session is one for early data.
+    send(&client, other.get("/own")).await;
+    assert_eq!(other.seen().last().unwrap(), &(3, true, "GET /own".into()));
+}
+
+/// A connection that opens with early data heeds the origins that the
+/// server lists, like any other (RFC 8336 §2.3).
+#[cfg(all(feature = "h2", feature = "origin-frame"))]
+#[tokio::test]
+async fn connections_with_early_data_have_an_origin_set() {
+    use whitetext::client::Coalescing;
+
+    let server = Server::with_alpn(Mode::Accept, &[H2]).await;
+    let tls = with_negotiated_session(&server).await;
+    let client = Client::builder()
+        .tls(tls)
+        .early_data(true)
+        .coalescing(Coalescing::SameAddress)
+        .build();
+    let other = || {
+        let uri = format!("https://localhost:{}/other", server.port);
+        let uri = Uri::from_bytes(uri.as_bytes()).unwrap();
+        Request::new(RequestHead::from_uri(Method::GET, uri), Body::empty())
+    };
+    send(&client, server.get("/a")).await;
+    send(&client, other()).await;
+    // The set has the origin of the connection, but not the other one.
+    send(&client, server.get("/origins")).await;
+    send(&client, server.get("/b")).await;
+    send(&client, other()).await;
+    server.assert_seen(&[
+        (1, false, "GET /first"),
+        (2, true, "GET /a"),
+        (2, false, "GET /other"),
+        (2, false, "GET /origins"),
+        (2, false, "GET /b"),
+        (3, false, "GET /other"),
+    ]);
+}
+
+/// Also when the answer comes to the request in early data, the connection
+/// loses an origin with a 421.
+#[cfg(all(feature = "h2", feature = "origin-frame"))]
+#[tokio::test]
+async fn misdirected_early_requests_end_the_use_of_a_connection() {
+    use whitetext::client::Coalescing;
+
+    let server = Server::with_alpn(Mode::Accept, &[H2]).await;
+    let tls = with_negotiated_session(&server).await;
+    let client = Client::builder()
+        .tls(tls)
+        .early_data(true)
+        .coalescing(Coalescing::SameAddress)
+        .build();
+    let response = send(&client, server.get("/misdirected")).await;
+    assert_eq!(response.status().as_u16(), 421);
+    send(&client, server.get("/a")).await;
+    server.assert_seen(&[
+        (1, false, "GET /first"),
+        (2, true, "GET /misdirected"),
+        (3, true, "GET /a"),
+    ]);
+}
+
+/// Nor when the request that goes to one needs another connection.
+#[cfg(all(feature = "alt-svc", feature = "h2"))]
+#[tokio::test]
+async fn alternatives_get_no_early_data_on_another_connection() {
+    let other = Server::start(Mode::HangUp).await;
+    let origin = advertising(other.port).await;
+    let client = Client::builder()
+        .tls(Pki::new().client_config(&[]))
+        .early_data(true)
+        .use_alternatives(true)
+        .build();
+    let moved = async {
+        // The origin answers until the alternative is connected.
+        while other.seen().is_empty() {
+            send(&client, get(origin)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), moved)
+        .await
+        .unwrap();
+    send(&client, get(origin)).await;
+    other.assert_seen(&[
+        (1, false, "GET /"),
+        (1, false, "GET /"),
+        (2, false, "GET /"),
+    ]);
 }

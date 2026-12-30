@@ -74,6 +74,9 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "client-cert",
     "concealed",
     "tls12",
+    # The connection scenarios (src/connections.rs).
+    "alt-svc",
+    "origin-frame",
     # The proxy and tunnel scenarios (src/proxy.rs).
     "bhttp",
     "cdn-loop",
@@ -90,6 +93,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "deflate",
     "gzip",
     "zstd",
+    # The delta encoding scenarios (src/deltas.rs).
+    "delta-codings",
     # The form and multipart scenarios (src/forms.rs).
     "form-data",
     "multipart",

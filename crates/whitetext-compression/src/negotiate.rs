@@ -100,8 +100,9 @@ impl ResponsePolicy {
     /// These responses stay as they are:
     ///
     /// - those without content (1xx, 204, 205, 304), partial ones (206,
-    ///   whose ranges are of the representation that the origin has), and
-    ///   the answers to `CONNECT`;
+    ///   whose ranges are of the representation that the origin has), those
+    ///   to be combined with another one (226, RFC 3229), and the answers to
+    ///   `CONNECT`;
     /// - those with a `Content-Encoding`, with `Cache-Control:
     ///   no-transform` (RFC 9110 §7.7), or with a `Content-Digest` or
     ///   `Repr-Digest`, which would no longer hold;
@@ -243,7 +244,7 @@ impl ResponsePolicy {
     fn applies(&self, method: &Method, response: &ResponseHead, length: Option<u64>) -> bool {
         let headers = &response.headers;
         if response.status.is_informational()
-            || matches!(response.status.as_u16(), 204..=206)
+            || matches!(response.status.as_u16(), 204..=206 | 226)
             || headers.contains(HeaderName::CONTENT_ENCODING)
             || headers.contains(HeaderName::CONTENT_RANGE)
             || CODED_DIGESTS.iter().any(|name| headers.contains(name))
@@ -383,12 +384,12 @@ pub fn unsupported_coding(codings: &[ContentCoding]) -> ResponseHead {
 
 /// Whether a response to a `method` request has content that can be
 /// decoded: a coding, and all of the content rather than a part of the
-/// encoded data (206).
+/// encoded data (206) or its difference to other data (226, RFC 3229 §10.7).
 pub fn is_decodable(method: &Method, response: &ResponseHead) -> bool {
     *method != Method::HEAD
         && !(*method == Method::CONNECT && response.status.is_success())
         && !response.status.is_informational()
-        && !matches!(response.status.as_u16(), 204..=206 | 304)
+        && !matches!(response.status.as_u16(), 204..=206 | 226 | 304)
         && !response.headers.contains(HeaderName::CONTENT_RANGE)
         && !content_codings(&response.headers).is_empty()
 }

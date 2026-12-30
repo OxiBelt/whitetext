@@ -263,6 +263,21 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_data::json_merge_patch,
     ),
     (
+        "delta_vcdiff",
+        crate::delta_vcdiff,
+        crate::delta_codings::delta_vcdiff_seeds,
+    ),
+    (
+        "delta_gdiff",
+        crate::delta_gdiff,
+        crate::delta_codings::delta_gdiff_seeds,
+    ),
+    (
+        "delta_diffe",
+        crate::delta_diffe,
+        crate::delta_codings::delta_diffe_seeds,
+    ),
+    (
         "compression_decode",
         crate::compression_decode,
         crate::seeds_compression::compression_decode,

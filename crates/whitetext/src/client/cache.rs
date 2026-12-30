@@ -20,6 +20,9 @@ use super::{Client, Commit, Confirmation, OnInformational, Source};
 #[cfg(feature = "stale-content")]
 #[path = "cache_background.rs"]
 mod background;
+#[cfg(feature = "delta-codings")]
+#[path = "cache_delta.rs"]
+mod delta;
 #[path = "cache_handling.rs"]
 mod handling;
 #[cfg(feature = "cache-status")]
@@ -111,6 +114,10 @@ const OWN_PRECONDITIONS: [HeaderName; 6] = [
 /// stored ones its request would have been served, and invalidation drops
 /// the equivalent ones too.
 ///
+/// With the `delta-codings` feature (RFC 3229),
+/// [`deltas`](Self::deltas) makes the cache ask for the difference to a
+/// stored response when it revalidates it.
+///
 /// A private cache serves stored responses whatever the request's
 /// credentials: do not share one between users. When the cache holds
 /// more than its size, the least recently used responses are dropped.
@@ -121,6 +128,9 @@ pub struct MemoryCache {
     store: Arc<Mutex<Store>>,
     options: CacheOptions,
     max_body: usize,
+    /// The deltas to ask for (RFC 3229), if any.
+    #[cfg(feature = "delta-codings")]
+    deltas: Option<Arc<whitetext_core::delta::AcceptIm>>,
     /// The name of the cache in `Cache-Status` (RFC 9211), if it adds a
     /// member.
     #[cfg(feature = "cache-status")]
@@ -176,11 +186,16 @@ impl Entry {
 }
 
 /// A stored response chosen for a request.
+#[derive(Clone)]
 struct Hit {
     id: u64,
     policy: CachePolicy,
     body: Arc<Vec<u8>>,
     decision: BeforeRequest,
+    /// Whether it is stored for the URI of the request, and not for an
+    /// equivalent one (`No-Vary-Search`).
+    #[cfg(feature = "delta-codings")]
+    is_exact: bool,
 }
 
 impl MemoryCache {
@@ -198,6 +213,8 @@ impl MemoryCache {
             })),
             options: CacheOptions::private(),
             max_body: max_bytes / 8,
+            #[cfg(feature = "delta-codings")]
+            deltas: None,
             #[cfg(feature = "cache-status")]
             status_name: None,
         }
@@ -298,6 +315,8 @@ impl MemoryCache {
             policy: entry.policy.clone(),
             body: entry.body.clone(),
             decision,
+            #[cfg(feature = "delta-codings")]
+            is_exact: entry.key == *key,
         })
     }
 
@@ -565,11 +584,9 @@ async fn handle(
     };
     let conditional = hit.policy.revalidation_request(&head);
     let sent = clock::now();
-    let response = match client
-        .transmit(Request::new(conditional.clone(), body), on_informational)
-        .await
-    {
-        Ok(response) => response,
+    let result = transmit(client, cache, &hit, &conditional, body, on_informational).await;
+    let (response, status) = match result {
+        Ok(answer) => answer,
         Err(error) => {
             let now = clock::now();
             if hit.policy.serves_stale_on_error(&head, now) {
@@ -622,7 +639,7 @@ async fn handle(
             Ok((served, Source::Revalidated(confirmation), handling))
         }
         Revalidation::Modified(policy) => {
-            let handling = Handling::received(reason, &policy, received);
+            let handling = Handling::received(reason, &policy, received).with_status(status);
             let (response, commit) = store(cache, key, &head, policy, response);
             let handling = handling.with_stored(commit.is_some());
             Ok((response, Source::Network(commit), handling))
@@ -645,6 +662,38 @@ async fn handle(
             fetch(client, cache, key, head, replay, on_informational, reason).await
         }
     }
+}
+
+/// Sends `conditional`, which revalidates `hit`. With the feature
+/// `delta-codings` it may ask for a delta; a response with one is returned
+/// as the 200 that it stands for, with the status that it had. If it cannot
+/// be used, the request is sent again without asking.
+async fn transmit(
+    client: &Client,
+    cache: &MemoryCache,
+    hit: &Hit,
+    conditional: &RequestHead,
+    body: Body,
+    on_informational: Option<&OnInformational>,
+) -> Result<(Response<Body>, Option<StatusCode>), Error> {
+    #[cfg(feature = "delta-codings")]
+    if body.is_empty()
+        && let Some(asking) = cache.ask_delta(hit, conditional, clock::now())
+    {
+        let request = Request::new(asking, Body::empty());
+        let response = client.transmit(request, on_informational).await?;
+        if response.status() != StatusCode::IM_USED {
+            return Ok((response, None));
+        }
+        if let Some(response) = cache.undo_delta(hit, response).await? {
+            return Ok((response, Some(StatusCode::IM_USED)));
+        }
+    }
+    #[cfg(not(feature = "delta-codings"))]
+    let _ = (cache, hit);
+    let request = Request::new(conditional.clone(), body);
+    let response = client.transmit(request, on_informational).await?;
+    Ok((response, None))
 }
 
 /// The fields that describe request content (RFC 9110 §8), which the key

@@ -127,8 +127,8 @@ followed: RFC 9113 for RFC 7540, and RFC 9110 for RFC 7230 and RFC 7231.
 |---|---|---|
 | Extended `CONNECT` (RFC 8441) | `SETTINGS_ENABLE_CONNECT_PROTOCOL`, `:protocol`, tunnels over `h2c` streams | Done (sans-I/O and Tokio), in the Docker end-to-end matrix with WebSockets through Apache httpd |
 | Priorities (RFC 9218) | `Priority` field, `PRIORITY_UPDATE`, `SETTINGS_NO_RFC7540_PRIORITIES`, server scheduling | Done (sans-I/O and Tokio `h2c` server) |
-| Alternative services (RFC 7838) | `Alt-Svc` and `Alt-Used` fields, `ALTSVC` frame, client cache | Done (sans-I/O and Tokio); the client does not use alternatives yet |
-| `ORIGIN` frame (RFC 8336) | Frame and origin set | Sans-I/O done; the Tokio client uses a connection for one origin only |
+| Alternative services (RFC 7838) | `Alt-Svc` and `Alt-Used` fields, `ALTSVC` frame, client cache | Done (sans-I/O and Tokio); the client uses `h2` and `http/1.1` alternatives of `https` origins, `h3` waits for HTTP/3 |
+| `ORIGIN` frame (RFC 8336) | Frame and origin set | Done (sans-I/O and Tokio), over `h2` only |
 
 ## WebSocket
 
@@ -154,6 +154,7 @@ the `whitetext` crate adds the Tokio API on top. It lands in this order:
 | QUERY in the high-level API | RFC 10008: `Client::query`, `server::query`, client caching keyed on the content (`cache`), end-to-end scenarios | Done |
 | Incremental forwarding | RFC 10036: `Incremental` field and refusals, `incremental` module (sans-I/O) | Done |
 | Incremental forwarding in the high-level API | RFC 10036: streaming both ways without buffering, end-to-end scenarios | Done |
+| Delta encoding | RFC 3229: the formats `vcdiff` (RFC 3284), `gdiff` and `diffe`, `server::DeltaEncode` and `client::MemoryCache::deltas`, with end-to-end scenarios against xdelta3, GNU diff and ed | Done |
 
 ## Caching extensions
 
