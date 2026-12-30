@@ -19,7 +19,9 @@
 //! - [`DigestHasher`] computes [`Digests`] incrementally, over bytes the
 //!   caller feeds it, and [`Digests::to_header_value`] builds the field;
 //! - [`WantDigest`] reads and builds the preference fields, and
-//!   [`WantDigest::preferred`] chooses the algorithm to send.
+//!   [`WantDigest::preferred`] chooses the algorithm to send;
+//! - [`IntegrityField`] names the integrity fields and their preference
+//!   fields and reads them from a header or trailer section.
 //!
 //! # Which bytes to digest
 //!
@@ -68,12 +70,11 @@
 //! put together from ranges with different codings (§1, §6).
 //! `Want-Unencoded-Digest` is read and built with [`WantDigest`].
 //!
-//! [`IntegrityField`] names the three integrity fields and their preference
-//! fields and reads them from a header or trailer section. A sender leaves
-//! `Unencoded-Digest` out of an `aes128gcm` message, whose digest would leak
-//! information about the plaintext ([`unencoded_digest_is_sensitive`],
-//! §7). Decoding to verify feeds attacker-controlled data to a decoder: a
-//! recipient can verify `Content-Digest` or `Repr-Digest` first (§7).
+//! A sender leaves `Unencoded-Digest` out of an `aes128gcm` message, whose
+//! digest would leak information about the plaintext
+//! ([`unencoded_digest_is_sensitive`], §7). Decoding to verify feeds
+//! attacker-controlled data to a decoder: a recipient can verify
+//! `Content-Digest` or `Repr-Digest` first (§7).
 //!
 //! ```
 //! # #[cfg(all(feature = "rustcrypto", feature = "unencoded-digest"))] {
@@ -160,6 +161,7 @@ use crate::crypto::{CryptoError, HashAlgorithm};
 
 mod compute;
 mod field;
+mod integrity;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "unencoded-digest")]
@@ -169,9 +171,10 @@ mod unencoded_tests;
 
 pub use compute::{DigestHasher, Digests, Verified, VerifyError};
 pub use field::{DigestField, FieldError, WantDigest};
+pub use integrity::IntegrityField;
 #[cfg(feature = "unencoded-digest")]
 pub use unencoded::{
-    IntegrityField, UNENCODED_DIGEST, WANT_UNENCODED_DIGEST, content_codings, is_unencoded,
+    UNENCODED_DIGEST, WANT_UNENCODED_DIGEST, content_codings, is_unencoded,
     unencoded_digest_is_sensitive,
 };
 

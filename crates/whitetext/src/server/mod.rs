@@ -62,11 +62,21 @@
 //! [`AuthenticatedService`] so that only requests with credentials of
 //! that scheme (RFC 7617, RFC 6750, RFC 7616, RFC 7804, RFC 8120) that a
 //! caller's check accepts reach it; others get the scheme's challenge.
+//! [`RequireHoba`] of the `hoba` feature does so for signatures of keys that
+//! clients registered (RFC 7486), with [`HobaChallenges`], and
+//! [`HobaEndpoints`] takes those registrations.
 //!
 //! With the `concealed` feature, [`AcceptConcealed`] tells its
 //! [`AuthenticatedService`] who made a request by the `Concealed` scheme
 //! (RFC 9729), without ever asking for credentials, and
 //! [`ForwardConcealed`] lets the server behind a reverse proxy do so.
+//!
+//! With the `signatures` feature, [`RequireSignature`] lets only requests
+//! with a signature that it accepts reach its [`AuthenticatedService`], and
+//! [`SignResponses`] signs the responses of a service (RFC 9421).
+//!
+//! With the `ece` feature, [`Decrypt`] decrypts the content of requests, and
+//! [`Encrypt`] encrypts that of responses (RFC 8188).
 //!
 //! Request and response bodies are never buffered whole: a service reads
 //! the request content as it arrives and can send its response, and
@@ -112,8 +122,10 @@
     feature = "client-cert",
     feature = "concealed",
     feature = "digest-auth",
+    feature = "hoba",
     feature = "mutual",
-    feature = "scram"
+    feature = "scram",
+    feature = "signatures"
 ))]
 mod auth;
 #[cfg(feature = "basic")]
@@ -122,7 +134,7 @@ mod basic;
 mod bearer;
 #[cfg(feature = "cdn-loop")]
 mod cdn_loop;
-#[cfg(any(feature = "credential-protection", feature = "hsts"))]
+#[cfg(any(feature = "credential-protection", feature = "hoba", feature = "hsts"))]
 mod channel;
 #[cfg(feature = "client-cert")]
 mod client_cert;
@@ -149,12 +161,18 @@ mod dictionary;
 mod digest;
 #[cfg(feature = "early-data")]
 mod early_data;
+#[cfg(feature = "ece")]
+mod encryption;
 #[cfg(feature = "form-data")]
 pub mod form_data;
 #[cfg(feature = "forwarded")]
 mod forwarded;
 #[cfg(feature = "h2")]
 mod h2;
+#[cfg(feature = "hoba")]
+mod hoba;
+#[cfg(feature = "hoba")]
+mod hoba_endpoints;
 #[cfg(feature = "hsts")]
 mod hsts;
 mod informational;
@@ -166,6 +184,8 @@ mod memento;
 mod mutual;
 #[cfg(feature = "negotiation")]
 mod negotiation;
+#[cfg(any(feature = "hoba", feature = "signatures"))]
+mod nonces;
 #[cfg(feature = "pre-denied")]
 mod pre_denied;
 #[cfg(feature = "query")]
@@ -177,6 +197,8 @@ mod refusal;
 #[cfg(feature = "scram")]
 mod scram;
 mod security;
+#[cfg(feature = "signatures")]
+mod signatures;
 #[cfg(feature = "tls")]
 mod tls;
 #[cfg(feature = "resumable-upload")]
@@ -202,8 +224,10 @@ use crate::body::Body;
     feature = "client-cert",
     feature = "concealed",
     feature = "digest-auth",
+    feature = "hoba",
     feature = "mutual",
-    feature = "scram"
+    feature = "scram",
+    feature = "signatures"
 ))]
 pub use auth::AuthenticatedService;
 #[cfg(feature = "basic")]
@@ -237,8 +261,14 @@ pub use dictionary::Dictionaries;
 pub use digest::{DEFAULT_MAX_NONCES, NONCE_COUNT_WINDOW, RequireDigest};
 #[cfg(feature = "early-data")]
 pub use early_data::RejectEarlyData;
+#[cfg(feature = "ece")]
+pub use encryption::{Decrypt, Encrypt};
 #[cfg(feature = "forwarded")]
 pub use forwarded::{Disclose, Forwarding, Incoming};
+#[cfg(feature = "hoba")]
+pub use hoba::{HobaChallenges, RequireHoba};
+#[cfg(feature = "hoba")]
+pub use hoba_endpoints::{HobaEndpoints, HobaRegistration};
 #[cfg(feature = "hsts")]
 pub use hsts::StrictTransport;
 pub use informational::Informational;
@@ -256,6 +286,8 @@ pub use pre_denied::DeclinePurpose;
 pub use range::{MAX_RANGES, respond_with_ranges};
 #[cfg(feature = "scram")]
 pub use scram::{DEFAULT_MAX_SESSIONS, MAX_CLIENT_FIRST_LEN, RequireScram};
+#[cfg(feature = "signatures")]
+pub use signatures::{RequireSignature, SignResponses};
 #[cfg(feature = "tls")]
 pub use tls::serve_tls_connection;
 #[cfg(feature = "resumable-upload")]
@@ -373,6 +405,9 @@ pub struct Config {
     /// The alternative services advertised, and their field value.
     #[cfg(feature = "alt-svc")]
     pub(crate) alt_svc: Option<(whitetext_core::alt_svc::AltSvc, whitetext_core::HeaderValue)>,
+    /// The origins that `ORIGIN` frames list, in their serialization.
+    #[cfg(all(feature = "origin-frame", feature = "tls"))]
+    origins: Option<Vec<String>>,
     /// The `Forwarded` element added to requests (RFC 7239).
     #[cfg(feature = "forwarded")]
     pub(crate) forwarded: Option<Forwarding>,
@@ -392,6 +427,8 @@ impl Default for Config {
             http2: Some(whitetext_h2::Config::default()),
             #[cfg(feature = "alt-svc")]
             alt_svc: None,
+            #[cfg(all(feature = "origin-frame", feature = "tls"))]
+            origins: None,
             #[cfg(feature = "forwarded")]
             forwarded: None,
             on_upgrade: None,
@@ -412,6 +449,8 @@ impl std::fmt::Debug for Config {
         f.field("http2", &self.http2);
         #[cfg(feature = "alt-svc")]
         f.field("alt_svc", &self.alt_svc.as_ref().map(|(a, _)| a));
+        #[cfg(all(feature = "origin-frame", feature = "tls"))]
+        f.field("origins", &self.origins);
         #[cfg(feature = "forwarded")]
         f.field("forwarded", &self.forwarded);
         #[cfg(feature = "tls")]

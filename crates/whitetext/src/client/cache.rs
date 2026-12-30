@@ -276,7 +276,9 @@ impl MemoryCache {
         self.len() == 0
     }
 
-    /// Drops every stored response.
+    /// Drops every stored response. A user agent that does this MUST forget
+    /// the opt-ins to Client Hints too (RFC 8942 §4.1): with the
+    /// `client-hints` feature, `client::ClientHints` tells how.
     pub fn clear(&self) {
         let mut store = self.lock();
         store.entries.clear();
@@ -516,6 +518,9 @@ async fn handle(
     // (RFC 9111 §3.5), which this will be only on its connection.
     #[cfg(feature = "concealed")]
     let own = own || (cache.options.is_shared() && client.will_authenticate(&head));
+    // A signature authenticates a request too, without the cache knowing.
+    #[cfg(feature = "signatures")]
+    let own = own || (cache.options.is_shared() && client.will_sign(&head));
     let mut key = CacheKey::new(&head).filter(|key| sent_as(key, &head));
     if query && cacheable && !own {
         key = key.and_then(|key| with_content(key, &head, &body, cache.max_body));

@@ -436,7 +436,8 @@ sources = ["crates/whitetext-security/src/scram/**", "crates/whitetext-security/
 
 [targets.sec_hoba]
 topic = "security"
-sources = ["crates/whitetext-security/src/hoba/**", "crates/whitetext-security/src/crypto/mod.rs", "crates/whitetext-security/src/crypto/signature.rs", "crates/whitetext-security/src/crypto/hmac.rs", "crates/whitetext-security/src/crypto/rustcrypto.rs", "crates/whitetext-security/src/crypto/rustcrypto/signature.rs", "crates/whitetext-core/src/auth.rs", "crates/whitetext-core/src/encoding.rs"]
+harness = ["fuzz/src/sec_hoba.rs", "fuzz/src/sec_hoba/**"]
+sources = ["crates/whitetext-security/src/hoba/**", "crates/whitetext-security/src/crypto/mod.rs", "crates/whitetext-security/src/crypto/signature.rs", "crates/whitetext-security/src/crypto/hmac.rs", "crates/whitetext-security/src/crypto/rustcrypto.rs", "crates/whitetext-security/src/crypto/rustcrypto/signature.rs", "crates/whitetext-core/src/auth.rs", "crates/whitetext-core/src/encoding.rs", "crates/whitetext-core/src/urlencoded.rs"]
 
 [targets.sec_concealed]
 topic = "security"
@@ -489,7 +490,7 @@ sources = ["crates/whitetext-core/src/bhttp/**", "crates/whitetext-core/src/caps
 
 [targets.draft_fields]
 topic = "drafts"
-sources = ["crates/whitetext-core/src/pre_denied/**", "crates/whitetext-core/src/no_vary_search/**", "crates/whitetext-core/src/resumable_upload/fields.rs", "crates/whitetext-core/src/resumable_upload/limits.rs", "crates/whitetext-security/src/digest_fields/unencoded.rs", "crates/whitetext-core/src/sf/**", "crates/whitetext-core/src/uri/**", "crates/whitetext-core/src/field.rs"]
+sources = ["crates/whitetext-core/src/pre_denied/**", "crates/whitetext-core/src/no_vary_search/**", "crates/whitetext-core/src/urlencoded.rs", "crates/whitetext-core/src/resumable_upload/fields.rs", "crates/whitetext-core/src/resumable_upload/limits.rs", "crates/whitetext-security/src/digest_fields/unencoded.rs", "crates/whitetext-core/src/sf/**", "crates/whitetext-core/src/uri/**", "crates/whitetext-core/src/field.rs"]
 
 [targets.upload_state]
 topic = "drafts"
@@ -502,6 +503,11 @@ sources = ["crates/whitetext-core/src/cookie/set_cookie.rs", "crates/whitetext-c
 [targets.cookie_jar]
 topic = "cookie"
 sources = ["crates/whitetext-core/src/cookie/**", "crates/whitetext-core/src/date.rs"]
+
+[targets.hint_store]
+topic = "transport-security"
+harness = ["fuzz/src/hint_store.rs", "fuzz/src/seeds_transport.rs"]
+sources = ["crates/whitetext-core/src/client_hints.rs", "crates/whitetext-core/src/client_hints/**", "crates/whitetext-core/src/origin.rs", "crates/whitetext-core/src/sf/**", "crates/whitetext-core/src/uri.rs", "crates/whitetext-core/src/uri/**"]
 
 [targets.hsts_fields]
 topic = "transport-security"

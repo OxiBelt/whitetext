@@ -314,6 +314,83 @@ The whitetext servers are `whitetext-e2e identity-server <capability>
 and the body. The keys are made for each run
 ([gen-pki.sh](gen-pki.sh)).
 
+## Message protection scenarios
+
+[`protection.py`](protection.py) defines the scenarios of message signatures
+(RFC 9421), encrypted content (RFC 8188) and HOBA authentication (RFC 7486).
+Their peers are the same on every suite, so they run in the jobs of the
+`nginx` suite only, over `http1-tls` and `h2`:
+
+| Client | Server | Protocols |
+|---|---|---|
+| whitetext | whitetext | `http1-tls`, `h2` |
+| curl, which knows none of the three | whitetext | `http1-tls`, `h2` |
+| whitetext | Python | `http1-tls` |
+| Python | whitetext | `http1-tls` |
+| Python | Python | `http1-tls` |
+
+Each client but curl runs every case:
+
+| Case | Response |
+|---|---|
+| `signed`: an Ed25519 signature of the request and its content | 200, signed with ECDSA P-256, which the client checks |
+| `unknown-key`: a signature of a key that the server does not know | 403, signed |
+| `changed`: other content than was signed | 400, or 403 by the Python server |
+| `encrypted`: content of several records | 200, encrypted, which the client decrypts |
+| `unknown-content-key`: encrypted with the identifier of another key | 400, encrypted |
+| `plain`: content that is not encrypted | 415 |
+| `hoba`: a key that the client registers | 401 before the registration, then 200 for a challenge of a response, for one that the client asked for, and for the logout; 401 for the same signature again and for one for another origin |
+
+Python is [protection_peer.py](peer/protection_peer.py), a client and server
+on the packages http-message-signatures, http-ece and cryptography that
+shares no code with whitetext, in the protection image
+([protection.Dockerfile](peer/protection.Dockerfile)); its packages are pinned
+with their hashes in
+[protection-requirements.txt](peer/protection-requirements.txt), compiled from
+[protection-requirements.in](peer/protection-requirements.in) with pip-tools.
+
+The whitetext server is `whitetext-e2e protection-server <capability> <port>
+<host>`, where the host is the name that clients use, and the client
+`protection-client <capability> <base> <case>`, which prints the status, a
+newline, the HTTP version, a newline and the content. The signing keys are
+the Concealed keys of the run ([gen-pki.sh](gen-pki.sh)).
+
+## Connection scenarios
+
+[`connections.py`](connections.py) defines the scenarios of which
+connection a client uses: that of an alternative service (RFC 7838), or an
+HTTP/2 connection that several origins share (RFC 9113 §9.1.1) within the
+origins that a server lists (RFC 8336). They run in the jobs of the `nginx`
+suite only, over `http1-tls` and `h2`. Each server answers with its name,
+the HTTP version, the TLS server name of the connection and the `Alt-Used`
+field, so the answers to requests that a client sends one after the other
+tell which connection each of them took.
+
+| Client | Server | Protocols | Cases |
+|---|---|---|---|
+| whitetext | whitetext | `http1-tls`, `h2` | an alternative service, one that takes no connections, one that answers 421, alternatives turned off |
+| whitetext | nginx ([nginx-connections.conf](peer/nginx-connections.conf)) | `http1-tls`, `h2` | an alternative service |
+| curl | nginx | `http1-tls`, `h2` | an alternative service |
+| curl | whitetext | `http1-tls` | an alternative service |
+| whitetext | Node.js | `h2` | an alternative service in an `ALTSVC` frame |
+| whitetext | whitetext, nginx | `h2` | two names of one server, with connections shared and not, and 421 on a shared connection |
+| whitetext | whitetext | `h2` | an `ORIGIN` frame without the other name |
+| whitetext | whitetext, Node.js | `h2` | an `ORIGIN` frame with another name, and with one that has no address |
+| Node.js | whitetext, Node.js | `h2` | the `ORIGIN` and `ALTSVC` frames that arrive |
+
+Node.js is [connections_peer.mjs](peer/connections_peer.mjs), a client and
+server on its `http2` module, which has both frames of nghttp2, in the
+connections image ([connections.Dockerfile](peer/connections.Dockerfile),
+the official `node` image pinned by digest); it needs no package. curl
+reads the `Alt-Svc` field but not the frame, which whitetext sends over
+`h2`.
+
+The whitetext server is `whitetext-e2e connections-server <capability>
+<port> <name> <any | strict | none> <alternative> <origin>...`, and the
+client `connections-client <capability> <off | address | origins>
+<on | off> <url>...`, whose settings are how it shares connections and
+whether it uses alternative services; it prints the answers.
+
 ## Groupware scenarios
 
 [`groupware.py`](groupware.py) defines the scenarios of CalDAV (RFC 4791)
@@ -642,11 +719,11 @@ The peer's commands are `drafts-server <capability> <port>` and
 ## Transport security scenarios
 
 [`strict.py`](strict.py) defines the scenarios of HTTP Strict Transport
-Security (RFC 6797) and of credentials in cleartext (RFC 10095), for
-`http1-tls` and `h2`. Their server is `whitetext-e2e strict-server`
-(`crates/whitetext-e2e/src/strict.rs`), `ProtectCredentials` around
-`StrictTransport` on ports 80 and 443, which the harness starts per protocol
-as `strict-<protocol>`.
+Security (RFC 6797), of credentials in cleartext (RFC 10095) and of Client
+Hints (RFC 8942), for `http1-tls` and `h2`. Their server is `whitetext-e2e
+strict-server` (`crates/whitetext-e2e/src/strict.rs`), `ProtectCredentials`
+around `StrictTransport` on ports 80 and 443, which the harness starts per
+protocol as `strict-<protocol>`.
 
 - **HSTS**: the whitetext client follows the redirect of an `http` URI,
   learns the policy, saves it, and with the saved hosts asks over TLS at
@@ -657,11 +734,17 @@ as `strict-<protocol>`.
   Told to, it gets the same 403 for a good and an unknown token, and the good
   one no longer works over TLS. curl sees the same for tokens, a cookie, an
   API key and a token in the query.
+- **Client Hints**: the whitetext client sends `Sec-CH-UA-Platform` from the
+  second request on to a server that asks for it with `Accept-CH`, and no
+  more once its opt-ins are cleared. Against nginx and httpd, which ask for
+  it on `/client-hints` over TLS and in cleartext, only TLS opts in and only
+  TLS carries the hint.
 
 The peer's commands are `strict-server <capability> <cleartext port> <TLS
-port>`, `strict-client <capability> <cleartext base> <TLS base> <file>` and
-`hsts-client <capability> <cleartext base> <TLS base>`; the clients print
-`PASS <check>` or `FAIL <check>: <why>` per check.
+port>`, `strict-client <capability> <cleartext base> <TLS base> <file>`,
+`hsts-client <capability> <cleartext base> <TLS base>` and `hint-client` with
+the same arguments; the clients print `PASS <check>` or `FAIL <check>: <why>`
+per check.
 
 ## Early data scenarios
 
@@ -673,6 +756,14 @@ one on port 8448 declines it. They answer with `$ssl_early_data` and
 `$ssl_session_reused`. httpd has no early data and the whitetext server does
 not accept it, so the scenarios run in the jobs of the nginx suite only.
 
+nginx reads early data and the end of the handshake at once if both have
+arrived, which happens on a busy machine without a network between the
+containers. `$ssl_early_data` is then empty for a request that was early. So
+the clients reach nginx through `whitetext-e2e relay`
+(`crates/whitetext-e2e/src/relay.rs`), reachable as `early-data`, which holds
+what nginx sends for 250 ms: a client cannot finish the handshake before nginx
+had the time to read the early data.
+
 - **curl** checks the server with its own early data (`--tls-earlydata`),
   over HTTP/1.1: the first request is not early, the second is, and the third
   gets 425 (Too Early).
@@ -681,8 +772,9 @@ not accept it, so the scenarios run in the jobs of the nginx suite only.
   again after the handshake, unless the request has an `Early-Data` field. It
   also sends the request again if the server declines the early data.
 
-The peer's command is `early-data-client <capability> <base> <declining
-base>`, which prints `PASS <check>` or `FAIL <check>: <why>` per check.
+The peer's commands are `early-data-client <capability> <base> <declining
+base>`, which prints `PASS <check>` or `FAIL <check>: <why>` per check, and
+`relay <host> <port>...`.
 
 The httpd suite uses the Debian image of httpd: mod_dav_fs keeps dead
 properties in a database of APR's default DBM driver, which the Alpine
@@ -712,7 +804,8 @@ each architecture even for protocols whose scenarios are pending.
 the network aliases of its servers: `server` and those of the `whitetext-e2e`
 servers over TLS (`certificate_names` in `e2e.py`). curl and the whitetext
 client trust only that CA. It also makes a client certificate and the
-Concealed keys of the client identity scenarios. The harness copies them
+Concealed keys of the client identity scenarios, with which the message
+protection scenarios sign too. The harness copies them
 into a Docker volume of the run with `docker cp`, which also works with a
 remote daemon, and mounts the volume read-only at `/pki`. No key is
 committed.
@@ -728,7 +821,7 @@ rustup target add x86_64-unknown-linux-musl
 python3 -B tests/e2e/e2e.py run --arch amd64 --suite nginx
 ```
 
-The groupware, identity and websockets images install their Python
+The groupware, identity, protection and websockets images install their Python
 packages from PyPI while they are built; behind a proxy that intercepts
 TLS, give pip the proxy's CA (`PIP_CERT`) in a local copy of the
 Dockerfiles and build the images yourself before `run --skip-build`. The

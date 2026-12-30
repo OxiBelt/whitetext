@@ -1,5 +1,6 @@
 //! The transport security scenarios: HTTP Strict Transport Security
-//! (RFC 6797) and credentials in cleartext (RFC 10095).
+//! (RFC 6797), credentials in cleartext (RFC 10095) and Client Hints, which
+//! only an `https` origin can ask for (RFC 8942).
 //!
 //! `strict-server <protocol> <cleartext port> <TLS port>` serves one
 //! [`ProtectCredentials`] around one [`StrictTransport`] on both ports:
@@ -7,20 +8,24 @@
 //! - `GET /api`: [`BODY`] for the `Bearer` token of [`Tokens::valid`],
 //!   which is `valid-` and any text; 401 for another token, and once a
 //!   token was exposed in cleartext;
+//! - `GET /client-hints`: [`BODY`] with an `Accept-CH` that asks for
+//!   [`PLATFORM`], and a field that says whether the request had it;
 //! - anything else: [`BODY`].
 //!
 //! `strict-client <protocol> <cleartext base> <TLS base> <file>` checks both
 //! from the whitetext client, keeping its Known HSTS Hosts in `file`, and
 //! `hsts-client <protocol> <cleartext base> <TLS base>` checks what the
 //! client learns from the `Strict-Transport-Security` field that a suite's
-//! server sends on `/hsts`. They print `PASS <check>` or `FAIL <check>:
+//! server sends on `/hsts`. `hint-client <protocol> <cleartext base> <TLS
+//! base>` checks that `Accept-CH` of `/client-hints` on a suite's server
+//! counts over TLS only. They print `PASS <check>` or `FAIL <check>:
 //! <why>` for each.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use whitetext::client::{Client, Hsts};
+use whitetext::client::{Client, ClientHints, Hsts};
 use whitetext::credential_protection::{Credential, Detector};
 use whitetext::hsts::Policy;
 use whitetext::server::{ProtectCredentials, Service, StrictTransport};
@@ -36,6 +41,11 @@ use crate::{BODY, transport};
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the policy of the server lasts, in seconds.
 const MAX_AGE: u64 = 3600;
+/// The hint that the servers ask for on `/client-hints`, its value, and the
+/// response field that repeats it after `platform=`.
+const PLATFORM: HeaderName = HeaderName::from_static("sec-ch-ua-platform");
+const PLATFORM_VALUE: &str = "\"Linux\"";
+const HINT: HeaderName = HeaderName::from_static("hint");
 
 type Failure = String;
 
@@ -60,6 +70,20 @@ impl Tokens {
     }
 }
 
+/// The answer on `/client-hints` to a request with the hint `platform`.
+fn hinted(platform: Option<&HeaderValue>) -> Response<Body> {
+    let mut head = ResponseHead::new(StatusCode::OK);
+    let asked = HeaderValue::from_static("Sec-CH-UA-Platform");
+    head.headers.insert(HeaderName::ACCEPT_CH, asked.clone());
+    head.headers.insert(HeaderName::VARY, asked);
+    let mut hint = b"platform=".to_vec();
+    hint.extend(platform.map_or(&b""[..], HeaderValue::as_bytes));
+    if let Ok(hint) = HeaderValue::from_vec(hint) {
+        head.headers.insert(HINT, hint);
+    }
+    Response::new(head, Body::from(BODY))
+}
+
 fn service(tokens: Tokens, https_port: u16) -> impl Service + Clone {
     let checked = tokens.clone();
     let route = move |request: Request<Body>| {
@@ -67,7 +91,9 @@ fn service(tokens: Tokens, https_port: u16) -> impl Service + Clone {
         eprintln!("{} {path} {}", request.method(), request.head.version);
         let authorization = request.headers().get(HeaderName::AUTHORIZATION);
         let good = authorization.is_some_and(|value| checked.valid(value.as_bytes()));
-        let response = if path != "/api" || good {
+        let response = if path == "/client-hints" {
+            hinted(request.headers().get(PLATFORM))
+        } else if path != "/api" || good {
             Response::new(ResponseHead::new(StatusCode::OK), Body::from(BODY))
         } else {
             let mut head = ResponseHead::new(StatusCode::UNAUTHORIZED);
@@ -239,6 +265,56 @@ async fn learned(protocol: &str, cleartext: &str, tls: &str) -> Result<(), Failu
     send(&client, protocol, request, ok, true).await.map(|_| ())
 }
 
+/// Asks for `/client-hints` and checks which hint the server got.
+async fn hint(client: &Client, base: &str, tls: bool, expected: &str) -> Result<(), Failure> {
+    let request = get(base, "/client-hints", None)?;
+    let response = client.request(request).await;
+    let response = response.map_err(|error| format!("request failed: {error}"))?;
+    let over_tls = TlsInfo::for_response(&response).is_some();
+    let hint = response.head.headers.get(HINT);
+    let hint = hint.map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+    if response.status() != StatusCode::OK || over_tls != tls {
+        return Err(format!("{} (TLS: {over_tls})", response.status()));
+    }
+    match hint
+        .as_deref()
+        .and_then(|hint| hint.strip_prefix("platform="))
+    {
+        Some(platform) if platform == expected => Ok(()),
+        _ => Err(format!("the server got {hint:?}, expected {expected:?}")),
+    }
+}
+
+/// The client sends its hint from the second request on, and no more once
+/// the opt-ins are cleared.
+async fn hints_over_tls(protocol: &str, tls: &str) -> Result<(), Failure> {
+    let hints = ClientHints::new()
+        .with_hint(PLATFORM, HeaderValue::from_static(PLATFORM_VALUE))
+        .map_err(|error| error.to_string())?;
+    let builder = transport::client(protocol)?.client_hints(hints.clone());
+    let client = builder.build();
+    for expected in ["", PLATFORM_VALUE, PLATFORM_VALUE] {
+        hint(&client, tls, true, expected).await?;
+    }
+    hints.lock().clear();
+    hint(&client, tls, true, "").await
+}
+
+/// The field counts over TLS only, and only TLS carries the hint.
+async fn hints_over_both(protocol: &str, cleartext: &str, tls: &str) -> Result<(), Failure> {
+    let hints = ClientHints::new()
+        .with_hint(PLATFORM, HeaderValue::from_static(PLATFORM_VALUE))
+        .map_err(|error| error.to_string())?;
+    let builder = transport::client(protocol)?.client_hints(hints.clone());
+    let client = builder.build();
+    for _ in 0..2 {
+        hint(&client, cleartext, false, "").await?;
+    }
+    hint(&client, tls, true, "").await?;
+    hint(&client, tls, true, PLATFORM_VALUE).await?;
+    hint(&client, cleartext, false, "").await
+}
+
 /// Prints a line per check and names those that failed.
 pub(crate) fn print(results: Vec<(&str, Result<(), Failure>)>) -> Result<(), Failure> {
     let mut failed = Vec::new();
@@ -268,6 +344,7 @@ pub(crate) async fn client(
         print(vec![
             ("hsts", strict(protocol, cleartext, file).await),
             ("credentials", credentials(protocol, cleartext, tls).await),
+            ("client hints", hints_over_tls(protocol, tls).await),
         ])
     };
     let done = tokio::time::timeout(TIMEOUT, checks).await;
@@ -276,6 +353,17 @@ pub(crate) async fn client(
 
 pub(crate) async fn hsts_client(protocol: &str, cleartext: &str, tls: &str) -> Result<(), Failure> {
     let checks = async { print(vec![("hsts", learned(protocol, cleartext, tls).await)]) };
+    let done = tokio::time::timeout(TIMEOUT, checks).await;
+    done.unwrap_or_else(|_| Err(format!("not done within {TIMEOUT:?}")))
+}
+
+pub(crate) async fn hint_client(protocol: &str, cleartext: &str, tls: &str) -> Result<(), Failure> {
+    let checks = async {
+        print(vec![
+            ("client hints", hints_over_tls(protocol, tls).await),
+            ("cleartext", hints_over_both(protocol, cleartext, tls).await),
+        ])
+    };
     let done = tokio::time::timeout(TIMEOUT, checks).await;
     done.unwrap_or_else(|_| Err(format!("not done within {TIMEOUT:?}")))
 }

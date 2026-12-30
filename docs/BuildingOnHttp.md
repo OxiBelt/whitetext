@@ -74,6 +74,10 @@ relations. whitetext has the building blocks: `media_type`, `link` and
   RFC 9110 §4.3.4. **Follows.**
 - **HSTS** (RFC 6797): `Builder::hsts` (feature `hsts`) sends requests to
   the hosts that ask for it over TLS only. **Follows.**
+- **Client Hints** (RFC 8942): none unless `Builder::client_hints` (features
+  `client-hints` and `tls`) gives the client some, and then only for the
+  origins that asked for them with `Accept-CH` over `https`. An application
+  that clears cookies or its cache clears the opt-ins too. **Follows.**
 - **Negotiated features**: the client asks for content codings only with
   `Builder::decompress` (features `gzip`, `deflate`, `brotli` and `zstd`),
   and then only for those it decodes; `negotiation` (RFC 9110 §12) lets
@@ -192,7 +196,9 @@ resources (CORS, content sniffing, `X-Content-Type-Options`, framing);
   application's or the deployment's policy. The origin boundary is kept
   where whitetext acts on its own: redirects across origins drop
   credentials, authenticators send credentials only to their protection
-  space, and HTTP/2 coalescing (RFC 8336 `ORIGIN`) waits for TLS.
+  space, and origins share an HTTP/2 connection only if the application
+  turns it on (`client::Builder::coalescing`), and then only where the
+  certificate, the address and the server's `ORIGIN` frame allow it.
 - The E2E proxy peer allows UDP tunnels only to its own loopback echo;
   `server::UdpProxy` refuses unspecified, broadcast and multicast
   destinations always, loopback and link-local ones by default (checking
@@ -235,5 +241,4 @@ dropped (RFC 9298 §4), as their RFCs require. **Follows.**
 
 ## Follow-up
 
-- TLS (browntls): HTTP/2 coalescing.
 - Optional helpers for browser-facing deployments (§4.13).

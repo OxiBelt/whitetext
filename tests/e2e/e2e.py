@@ -26,12 +26,15 @@ Patch (`patches.py`) follow them. The authentication
 scenarios (`security.py`) run next, then those of client certificates
 behind a reverse proxy and of Concealed authentication (`identity.py`, in
 the jobs of one suite), those of IP proxying between interfaces of the
-kernel (`tunnels.py`), and the groupware scenarios (`groupware.py`: CalDAV,
-CardDAV, collection synchronization and scheduling against Radicale and a
-Python client) run next, in the jobs of the same suite, and so do the
-WebSocket compression scenarios (`wsinterop.py`: permessage-deflate
-against the websockets library) and those of delta encoding (`deltas.py`:
-against xdelta3, diff and ed), which run last.
+kernel (`tunnels.py`), those of message signatures, encrypted content and
+HOBA (`protection.py`, in the jobs of that one suite), those of alternative
+services and shared connections (`connections.py`, in the same jobs), and
+the groupware scenarios (`groupware.py`: CalDAV, CardDAV, collection
+synchronization and scheduling against Radicale and a Python client) run
+next, in the jobs of the same suite, and so do the WebSocket compression
+scenarios (`wsinterop.py`: permessage-deflate against the websockets
+library) and those of delta encoding (`deltas.py`: against xdelta3, diff
+and ed), which run last.
 Scenarios of HTTP extensions (WebDAV and Early Hints) run the same way as
 the plain ones, for the HTTP protocols whitetext has; `extensions.py`
 defines their requests and checks. The proxy and tunnel scenarios
@@ -39,8 +42,8 @@ defines their requests and checks. The proxy and tunnel scenarios
 binary HTTP) are `proxy.py`'s. The scenarios of Internet-Drafts (resumable
 uploads, 419, `Unencoded-Digest`, `No-Vary-Search`) are `drafts.py`'s and
 run after the authentication ones, then those of transport security (HSTS,
-credentials in cleartext), `strict.py`'s, and then those of TLS early data
-(`early_data.py`, in the jobs of one suite).
+credentials in cleartext, Client Hints), `strict.py`'s, and then those of TLS
+early data (`early_data.py`, in the jobs of one suite).
 
 The WebSocket protocols have no server among the peers: the suite's server
 is a proxy to a `whitetext-e2e` server, so their curl scenario through the
@@ -77,6 +80,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import codings
+import connections
 import cookies
 import data
 import deltas
@@ -87,6 +91,7 @@ import forms
 import groupware
 import identity
 import patches
+import protection
 import proxy
 import security
 import semantics
@@ -205,14 +210,15 @@ PROTOCOLS: dict[str, Protocol] = {
 ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
     "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}", "strict-{}",
-    "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}",
+    "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}", "protection-{}",
     "websockets-{}", "ip-{}", "delta-{}", "delta-python-{}",
 )
 
 
 def certificate_names() -> list[str]:
     """The names of the run's server certificate."""
-    return ["server", *identity.NAMES] + [
+    names = (early_data.RELAY, *identity.NAMES, *protection.NAMES, *connections.NAMES)
+    return ["server", *names] + [
         alias.format(name) for name, spec in PROTOCOLS.items()
         if spec.scheme in ("https", "wss") for alias in ALIASES
     ]
@@ -486,15 +492,19 @@ def build(arch_name: str) -> None:
 def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
     its server, the reference client, the hosts of the IP proxying
-    scenarios and the images of the groupware and client identity,
-    WebSocket compression and delta encoding scenarios for the suites that
-    run them."""
+    scenarios and the images of the groupware, client identity, message
+    protection, connection, WebSocket compression and delta encoding
+    scenarios for the suites that run them."""
     images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE),
               (tunnels.IMAGE, tunnels.DOCKERFILE)]
     if suite == groupware.SUITE:
         images.append((groupware.IMAGE, groupware.DOCKERFILE))
     if suite == identity.SUITE:
         images.append((identity.IMAGE, identity.DOCKERFILE))
+    if suite == protection.SUITE:
+        images.append((protection.IMAGE, protection.DOCKERFILE))
+    if suite == connections.SUITE:
+        images.append((connections.IMAGE, connections.DOCKERFILE))
     if suite == wsinterop.SUITE:
         images.append((wsinterop.IMAGE, wsinterop.DOCKERFILE))
     if suite == deltas.SUITE:
@@ -1085,6 +1095,14 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
             failures += tunnels.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), log,
+            )
+            failures += protection.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), log,
+            )
+            failures += connections.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), peer_image(suite_name), CLIENT_IMAGE, log,
             )
             failures += drafts.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
