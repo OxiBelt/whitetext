@@ -194,7 +194,11 @@ impl Decompressor {
         if !tail {
             self.fed = self.fed.saturating_add(input.len());
         }
-        while !input.is_empty() {
+        // Output the inflater still holds once it has taken all the input,
+        // as the end of a long match does: it belongs to this input, not
+        // to the next (and the tail must produce none).
+        let mut pending = false;
+        while !input.is_empty() || pending {
             if self.ended {
                 if tail {
                     return Ok(());
@@ -226,6 +230,7 @@ impl Decompressor {
                 return Err(InflateError::TooBig);
             }
             input = &input[progress.consumed..];
+            pending = false;
             match progress.status {
                 Status::Done => self.ended = true,
                 Status::NeedsInput => return Ok(()),
@@ -234,7 +239,7 @@ impl Decompressor {
                 _ if progress.consumed == 0 && progress.produced == 0 => {
                     return Err(InflateError::Invalid);
                 }
-                _ => {}
+                _ => pending = true,
             }
         }
         Ok(())
