@@ -1729,6 +1729,20 @@ signer or a verifier for one origin:
   the `Concealed` scheme.
 - `CONNECT` requests and WebSocket handshakes take no part in this.
 
+On the server, two wrappers:
+
+- `server::RequireSignature` lets only requests with a good signature reach a
+  `server::AuthenticatedService`, which gets the `Verified` result. Others get
+  403 (Forbidden) with `Accept-Signature`: a 401 needs a challenge of an
+  authentication scheme, and signatures are none. `unique_nonces` accepts each
+  signature once. The bounded store keeps a nonce until its signature is too
+  old. Without room, the key with the most nonces loses its oldest, and its
+  signatures from then or before are refused, so nothing is accepted twice and
+  a busy key gets in the way of no other.
+- `server::SignResponses` signs all responses, with `Accept-Signature` in
+  `Vary`. A response that cannot be signed, above all a streamed one without
+  `Content-Digest`, becomes a 500 without content.
+
 Signatures in trailers, and `Signature` fields that a proxy adds over those of
 the client, need the sans-I/O module.
 
