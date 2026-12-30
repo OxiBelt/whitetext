@@ -476,6 +476,46 @@ one of the WebSocket scenarios above. The client script runs as `python
 /opt/whitetext-e2e/websockets_peer.py client <offer> <url>`, the server as
 `python /opt/whitetext-e2e/websockets_peer.py server <port> [tls]`.
 
+## Delta encoding scenarios
+
+[`deltas.py`](deltas.py) defines the scenarios of delta encoding (RFC
+3229) between whitetext and other implementations of the delta formats:
+without them only whitetext would apply the deltas that it makes. They are
+the same on every suite, so they run in the jobs of the `nginx` suite only,
+once per architecture. The delta image
+([delta.Dockerfile](peer/delta.Dockerfile), the official `ubuntu` image
+pinned by digest, with packages of that release) holds
+[delta_peer.py](peer/delta_peer.py), a client on curl and a server on
+Python's standard library:
+
+| Coding | Other implementation |
+|---|---|
+| `vcdiff` (RFC 3284) | xdelta3 |
+| `diffe` | GNU `diff -e` makes it, GNU ed applies it |
+| `gdiff` (W3C NOTE-gdiff-19970901) | code of the script, written from the specification |
+
+| Client | Server | Protocols |
+|---|---|---|
+| Python | Python | `http1`, `http1-tls` |
+| Python | whitetext | `http1`, `h2c`, `http1-tls`, `h2` |
+| whitetext | Python | `http1`, `http1-tls` |
+| whitetext | whitetext | `http1`, `h2c`, `http1-tls`, `h2` |
+
+Both servers (`delta-python-<protocol>`, and `whitetext-e2e delta-server`
+as `delta-<protocol>`, on port 8095) have two resources in three versions,
+`/delta/text`, whose lines change, and `/delta/data`, which does not
+compress. They answer with the version after the one in `If-None-Match`, so
+that a client sees all of them in turn. The Python client applies each delta
+and compares the result; it also asks for deltas that are compressed with
+gzip, and expects a 200 without `A-IM`, for a coding that nobody knows and
+for `/delta/data` in `diffe`, which only has whole lines, and a 304 for the
+last version. The whitetext client (`delta-client`) has a cache that asks
+for deltas (`client::MemoryCache::deltas`), and checks the content and that
+`Cache-Status` names the 226, 200 or 304. Each prints a `PASS` or `FAIL`
+line per coding and resource. The script runs as `python3
+/opt/whitetext-e2e/delta_peer.py client <protocol> <base>` and `python3
+/opt/whitetext-e2e/delta_peer.py server <port> [tls]`.
+
 ## Extension scenarios
 
 [`extensions.py`](extensions.py) defines scenarios of HTTP extensions. As
@@ -631,6 +671,14 @@ one on port 8448 declines it. They answer with `$ssl_early_data` and
 `$ssl_session_reused`. httpd has no early data and the whitetext server does
 not accept it, so the scenarios run in the jobs of the nginx suite only.
 
+nginx reads early data and the end of the handshake at once if both have
+arrived, which happens on a busy machine without a network between the
+containers. `$ssl_early_data` is then empty for a request that was early. So
+the clients reach nginx through `whitetext-e2e relay`
+(`crates/whitetext-e2e/src/relay.rs`), reachable as `early-data`, which holds
+what nginx sends for 250 ms: a client cannot finish the handshake before nginx
+had the time to read the early data.
+
 - **curl** checks the server with its own early data (`--tls-earlydata`),
   over HTTP/1.1: the first request is not early, the second is, and the third
   gets 425 (Too Early).
@@ -639,8 +687,9 @@ not accept it, so the scenarios run in the jobs of the nginx suite only.
   again after the handshake, unless the request has an `Early-Data` field. It
   also sends the request again if the server declines the early data.
 
-The peer's command is `early-data-client <capability> <base> <declining
-base>`, which prints `PASS <check>` or `FAIL <check>: <why>` per check.
+The peer's commands are `early-data-client <capability> <base> <declining
+base>`, which prints `PASS <check>` or `FAIL <check>: <why>` per check, and
+`relay <host> <port>...`.
 
 The httpd suite uses the Debian image of httpd: mod_dav_fs keeps dead
 properties in a database of APR's default DBM driver, which the Alpine
@@ -689,7 +738,8 @@ python3 -B tests/e2e/e2e.py run --arch amd64 --suite nginx
 The groupware, identity and websockets images install their Python
 packages from PyPI while they are built; behind a proxy that intercepts
 TLS, give pip the proxy's CA (`PIP_CERT`) in a local copy of the
-Dockerfiles and build the images yourself before `run --skip-build`.
+Dockerfiles and build the images yourself before `run --skip-build`. The
+delta image installs packages from the Ubuntu archive in the same way.
 
 `run` builds the images first unless `--skip-build` is given (then build them
 with `build --arch` and `build-peer --suite`). `--arch` must match the host;
