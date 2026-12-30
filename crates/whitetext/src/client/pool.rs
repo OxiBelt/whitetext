@@ -1,9 +1,13 @@
 //! The pool of idle persistent connections.
 
 use std::collections::HashMap;
+#[cfg(all(feature = "alt-svc", feature = "tls"))]
+use std::sync::Arc;
 use std::sync::{Mutex, Weak};
 use std::time::{Duration, Instant};
 
+#[cfg(all(feature = "alt-svc", feature = "tls"))]
+use whitetext_core::alt_svc::Alternative;
 use whitetext_h1::conn::ClientConnection;
 
 use super::stream::Stream;
@@ -15,6 +19,48 @@ pub(super) struct Key {
     pub(super) secure: bool,
     pub(super) host: String,
     pub(super) port: u16,
+    /// The alternative service to reach it through (RFC 7838), with the
+    /// parameters that do not name it at their defaults.
+    #[cfg(all(feature = "alt-svc", feature = "tls"))]
+    pub(super) via: Option<Arc<Alternative>>,
+}
+
+impl Key {
+    pub(super) fn new(secure: bool, host: String, port: u16) -> Self {
+        Self {
+            secure,
+            host,
+            port,
+            #[cfg(all(feature = "alt-svc", feature = "tls"))]
+            via: None,
+        }
+    }
+
+    /// Whether it is an alternative service of its origin.
+    #[cfg(feature = "tls")]
+    pub(super) fn is_alternative(&self) -> bool {
+        #[cfg(feature = "alt-svc")]
+        return self.via.is_some();
+        #[cfg(not(feature = "alt-svc"))]
+        false
+    }
+
+    /// The host and port to connect to.
+    pub(super) fn address(&self) -> (&str, u16) {
+        #[cfg(all(feature = "alt-svc", feature = "tls"))]
+        if let Some(via) = &self.via {
+            let host = via.host().map_or(self.host.as_str(), unbracketed);
+            return (host, via.port());
+        }
+        (&self.host, self.port)
+    }
+}
+
+/// A URI host without the brackets of an IP literal.
+pub(super) fn unbracketed(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host)
 }
 
 /// A connection with its transport.

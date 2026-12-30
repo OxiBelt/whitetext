@@ -58,7 +58,8 @@ impl Builder {
     /// configuration ([`tls`](Self::tls)) keeps (`ClientConfig::resumption`).
     /// Without them the request waits for the handshake, as it does if it
     /// does not fit in what the server accepts, or if `ConcealedKeys`
-    /// authenticate it, which takes a complete handshake.
+    /// authenticate it, which takes a complete handshake. Alternative
+    /// services (RFC 7838) get no early data.
     ///
     /// A server that refuses the early data gets the request again after
     /// the handshake, and so does one that answers 425 (Too Early), once:
@@ -92,7 +93,7 @@ pub(super) enum InFlight {
 /// Where the response to a request that went out in early data comes from.
 #[cfg(feature = "h2")]
 #[derive(Debug)]
-pub(super) enum Sent {
+pub(in crate::client) enum Sent {
     /// An HTTP/1.1 connection of its own.
     Http1(Box<Pooled>),
     /// The HTTP/2 connection of the host.
@@ -144,8 +145,13 @@ impl InFlight {
 impl Client {
     /// Whether a request may go out in early data: only one that does no
     /// harm when it is replayed (RFC 8470 §4), and whose credentials do not
-    /// come from the complete handshake.
-    pub(super) fn may_go_early(&self, head: &RequestHead, body: &Body) -> bool {
+    /// come from the complete handshake. An alternative service may be
+    /// another server than the one that the TLS session is from, so it gets
+    /// none.
+    pub(super) fn may_go_early(&self, key: &Key, head: &RequestHead, body: &Body) -> bool {
+        if key.is_alternative() {
+            return false;
+        }
         #[cfg(feature = "concealed")]
         if self.inner.config.concealed.covers(head) {
             return false;
@@ -178,7 +184,7 @@ impl Client {
             return Ok(response);
         }
         drop(response);
-        self.dispatch_http1(key, head, Body::empty(), on_informational)
+        self.dispatch_http1(key, None, head, Body::empty(), on_informational)
             .await
     }
 
@@ -251,7 +257,7 @@ impl Inner {
                 }
             }
         };
-        self.within_connect_timeout(open).await
+        self.within_connect_timeout(key, open).await
     }
 
     /// Sends `head` on `stream`, which waits for early data, if it fits,

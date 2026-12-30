@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext` (`alt-svc` with `tls`): the client sends `https` requests to
+  the alternative services of their origin (RFC 7838) with
+  `client::Builder::use_alternatives`, off by default: over HTTP/2 or
+  HTTP/1.1, with the certificate checked for the origin and `Alt-Used` in
+  the request. It falls back to the origin when an alternative does not
+  work or answers 421, and does not try it again for a while.
+  `Client::forget_alternatives` forgets what servers advertised.
 - `whitetext-core`: `alt_svc::Cache` remembers which alternative services
   did not work (RFC 7838 §2.4): `Cache::failed` and `Cache::succeeded`,
   `Cache::usable` for the ones to try, with a wait of 5 minutes that
