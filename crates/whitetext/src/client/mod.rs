@@ -75,7 +75,8 @@
 //! 9421). With the `ece` feature, [`Builder::decrypt`] decrypts the content of
 //! responses (RFC 8188).
 //! With the `hoba` feature, [`HobaAuthenticator`] signs the challenges of
-//! HOBA (RFC 7486) with a key of the client.
+//! HOBA (RFC 7486) with a key of the client, which
+//! [`Client::hoba_register`] registers.
 //!
 //! With the `ws` feature, [`Client::websocket`] opens WebSocket
 //! connections ([`crate::websocket`]); other protocol switches (101

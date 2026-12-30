@@ -1600,6 +1600,14 @@ With `h1`, `hoba` adds `client::HobaAuthenticator` and `server::RequireHoba`
   does not use a challenge up. Several servers with one secret know each other's
   challenges but not which ones are used: that takes `max_age` or one server. A
   server that restarts with the same secret has forgotten them too.
+- `Client::hoba_register`, `hoba_challenge` and `hoba_logout` use the
+  well-known URIs of §6, and `server::HobaEndpoints` serves them: it reads and
+  checks the registration form, whose key goes to a service of the application,
+  and answers with new challenges. Logging out goes on to the service that
+  `RequireHoba` wraps. The client does not send these requests in cleartext,
+  nor follow redirects to it, and the server refuses them with 403, as §6
+  requires TLS. Ending TLS session resumption for a session that logged out
+  (§6.3) is left to the application.
 
 With `h1`, `mutual` adds `client::MutualAuthenticator` and
 `server::RequireMutual` (RFC 8120, with the KAM3 algorithms of RFC 8121):

@@ -5,14 +5,21 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use whitetext_core::auth::Credentials;
-use whitetext_core::{RequestHead, StatusCode};
+use whitetext_core::media_type::MediaType;
+use whitetext_core::{
+    HeaderName, HeaderValue, Method, Request, RequestHead, Response, StatusCode, Uri,
+};
 use whitetext_security::crypto::{CryptoProvider, SigningKey};
 use whitetext_security::hoba::{
-    Algorithm, ClientResult, Error, HobaChallenge, hashed_kid, to_be_signed,
+    Algorithm, ClientResult, Error, HobaChallenge, MAX_FIELD_LEN, Registration, WELL_KNOWN_GETCHAL,
+    WELL_KNOWN_LOGOUT, WELL_KNOWN_REGISTER, hashed_kid, parse_getchal_body, to_be_signed,
 };
 
+use super::Client;
 use super::auth::{AuthError, AuthSession, Authenticator, Completed, Unauthorized};
 use super::space::ProtectionSpace;
+use crate::body::Body;
+use crate::error::ErrorKind;
 
 /// Answers HOBA challenges (RFC 7486) of one [`ProtectionSpace`] with
 /// signatures of a key that the client has for that space only.
@@ -255,5 +262,103 @@ impl fmt::Debug for HobaAuthenticator {
             .field("allow_insecure_http", &self.allow_insecure_http)
             .field("preemptive", &self.preemptive)
             .finish_non_exhaustive()
+    }
+}
+
+impl Client {
+    /// Registers a key at `origin`, such as `https://example.com` (RFC 7486
+    /// §6.1).
+    ///
+    /// Registrations can take more than this request, such as a page to fill
+    /// in: the key is good once
+    /// [`Hobareg::of_response`](whitetext_security::hoba::Hobareg::of_response)
+    /// says so of a response.
+    ///
+    /// Fails with [`ErrorKind::InvalidUri`] if `origin` is no origin, and
+    /// with [`ErrorKind::InsecureCredentials`] if the request would go out in
+    /// cleartext to another host (§6), unless
+    /// [`Builder::allow_insecure_credentials`](super::Builder::allow_insecure_credentials)
+    /// allows it.
+    ///
+    /// ```no_run
+    /// # async fn run(
+    /// #     client: whitetext::client::Client,
+    /// #     key: &dyn whitetext::security::crypto::SigningKey,
+    /// # ) -> Result<(), Box<dyn std::error::Error>> {
+    /// use whitetext::security::hoba::{Hobareg, Registration};
+    ///
+    /// let registration = Registration::new(&*key.verifying_key())?.with_device("laptop")?;
+    /// let response = client
+    ///     .hoba_register("https://example.com", &registration)
+    ///     .await?;
+    /// if Hobareg::of_response(response.status(), response.headers()) == Some(Hobareg::RegOk) {
+    ///     // Requests can use a `HobaAuthenticator` with the key now.
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn hoba_register(
+        &self,
+        origin: &str,
+        registration: &Registration,
+    ) -> Result<Response<Body>, crate::Error> {
+        let form = Body::from(registration.encode());
+        self.hoba_post(origin, WELL_KNOWN_REGISTER, form).await
+    }
+
+    /// Asks `origin` for a challenge to sign before a request needs one (RFC
+    /// 7486 §6.4), or `None` if it gives none.
+    ///
+    /// The server does not say how long it lasts, nor for which realm it is:
+    /// the caller knows from an earlier challenge.
+    /// [`HobaAuthenticator::answer`] signs it. Fails as
+    /// [`hoba_register`](Self::hoba_register) does.
+    pub async fn hoba_challenge(&self, origin: &str) -> Result<Option<String>, crate::Error> {
+        let response = self
+            .hoba_post(origin, WELL_KNOWN_GETCHAL, Body::empty())
+            .await?;
+        if !response.status().is_success() {
+            return Ok(None);
+        }
+        // There may be whitespace too.
+        let body = response.body.collect_limited(2 * MAX_FIELD_LEN).await?;
+        Ok(parse_getchal_body(&body).ok())
+    }
+
+    /// Logs out at `origin` (RFC 7486 §6.3), with the authenticator of the
+    /// client.
+    ///
+    /// Cookies of the session are for the server to take back, or for the
+    /// caller to remove. Fails as [`hoba_register`](Self::hoba_register)
+    /// does.
+    pub async fn hoba_logout(&self, origin: &str) -> Result<Response<Body>, crate::Error> {
+        self.hoba_post(origin, WELL_KNOWN_LOGOUT, Body::empty())
+            .await
+    }
+
+    async fn hoba_post(
+        &self,
+        origin: &str,
+        path: &str,
+        body: Body,
+    ) -> Result<Response<Body>, crate::Error> {
+        let origin = ProtectionSpace::new(origin)?.serialized();
+        let uri = Uri::from_bytes(format!("{origin}{path}").as_bytes());
+        let uri = uri.map_err(|_| ErrorKind::InvalidUri)?;
+        let mut head = RequestHead::from_uri(Method::POST, uri);
+        if !body.is_empty() {
+            head.headers.insert(
+                HeaderName::CONTENT_TYPE,
+                HeaderValue::from_static(MediaType::APPLICATION_FORM_URLENCODED),
+            );
+        }
+        // Sensitive, so that a redirect does not take the request to where
+        // it would go out in cleartext either.
+        let mut accept = HeaderValue::from_static("*/*");
+        accept.set_sensitive(true);
+        head.headers.insert(HeaderName::ACCEPT, accept);
+        // Over TLS, if the client knows that the host wants it.
+        self.protect(&mut head)?;
+        self.request(Request::new(head, body)).await
     }
 }

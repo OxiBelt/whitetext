@@ -63,7 +63,8 @@
 //! that scheme (RFC 7617, RFC 6750, RFC 7616, RFC 7804, RFC 8120) that a
 //! caller's check accepts reach it; others get the scheme's challenge.
 //! [`RequireHoba`] of the `hoba` feature does so for signatures of keys that
-//! clients registered (RFC 7486), with [`HobaChallenges`].
+//! clients registered (RFC 7486), with [`HobaChallenges`], and
+//! [`HobaEndpoints`] takes those registrations.
 //!
 //! With the `concealed` feature, [`AcceptConcealed`] tells its
 //! [`AuthenticatedService`] who made a request by the `Concealed` scheme
@@ -133,7 +134,7 @@ mod basic;
 mod bearer;
 #[cfg(feature = "cdn-loop")]
 mod cdn_loop;
-#[cfg(any(feature = "credential-protection", feature = "hsts"))]
+#[cfg(any(feature = "credential-protection", feature = "hoba", feature = "hsts"))]
 mod channel;
 #[cfg(feature = "client-cert")]
 mod client_cert;
@@ -168,6 +169,8 @@ mod forwarded;
 mod h2;
 #[cfg(feature = "hoba")]
 mod hoba;
+#[cfg(feature = "hoba")]
+mod hoba_endpoints;
 #[cfg(feature = "hsts")]
 mod hsts;
 mod informational;
@@ -258,6 +261,8 @@ pub use encryption::{Decrypt, Encrypt};
 pub use forwarded::{Disclose, Forwarding, Incoming};
 #[cfg(feature = "hoba")]
 pub use hoba::{HobaChallenges, RequireHoba};
+#[cfg(feature = "hoba")]
+pub use hoba_endpoints::{HobaEndpoints, HobaRegistration};
 #[cfg(feature = "hsts")]
 pub use hsts::StrictTransport;
 pub use informational::Informational;
