@@ -405,12 +405,21 @@ not schedule.
   `alt_svc::origin`, the ASCII serialization of RFC 6454 §6.2), on a
   clock in seconds that the caller chooses: an advertisement replaces the
   origin's entries, its freshness shortened by the response's age
-  (§3.1); `clear` removes them; `Cache::remove` drops an alternative that
-  answered 421; `Cache::network_changed` keeps only the `persist` ones
-  (§2.2). It holds at most 16 distinct alternatives per origin and the
-  number of origins it was created with; a new origin in a full cache
-  first drops the stale alternatives of every origin, then the origin
-  whose last alternative expires first.
+  (§3.1); `clear` removes them; `Cache::network_changed` keeps only the
+  `persist` ones (§2.2), and `Cache::clear` nothing. It holds at most 16
+  distinct alternatives per origin and the number of origins it was
+  created with; a new origin in a full cache first drops the stale
+  alternatives of every origin, then the origin whose last alternative
+  expires first.
+- The cache also remembers what did not work, so that a client falls back
+  to the origin (§2.4) without trying again for each request:
+  `Cache::failed` leaves an alternative out of `Cache::usable` for 5
+  minutes, twice as long each time it fails again and at most a day, and
+  `Cache::succeeded` ends that. `Cache::misdirected`, for one that
+  answered 421, removes it (§6) and counts as a failure too. A new
+  advertisement does not shorten the wait, since an origin repeats them.
+- `Alternative::alt_used` is the `Alt-Used` field (§5) of the requests to
+  an alternative.
 
 With the `alt-svc` feature of `whitetext-h2`, the `ALTSVC` frame (§4):
 
@@ -444,8 +453,7 @@ authoritative for. `Client::alternatives` returns the fresh ones and
 
 A client may use an alternative only with reasonable assurance that it
 speaks for the origin, such as a TLS certificate (§2.1). The client does not
-connect to alternatives yet. The `Alt-Used` request field (§5) has the
-syntax of `Authority`.
+connect to alternatives yet.
 
 #### The `ORIGIN` frame (RFC 8336)
 
