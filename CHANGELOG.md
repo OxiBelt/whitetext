@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: the client decrypts responses in the `aes128gcm` coding (RFC
+  8188) with `client::Builder::decrypt`. On the server, `server::Decrypt`
+  requires it of request content and `server::Encrypt` applies it to
+  responses.
 - `whitetext`: `encryption` (feature `ece`) encrypts and decrypts the content
   of requests and responses in the `aes128gcm` coding (RFC 8188):
   `Encryption`, `Decryption` and `EncryptionKey`. Content that should be

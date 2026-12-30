@@ -1408,7 +1408,7 @@ from the newest RFC where two disagree:
 | `scram` | SCRAM authentication (RFC 7804): SCRAM-SHA-256 and the legacy SCRAM-SHA-1, client and server, without channel binding | Done |
 | `hoba` | HTTP Origin-Bound Authentication (RFC 7486): challenges, the to-be-signed blob, client results signed and verified with RSA-SHA256 or RSA-SHA1, `Hobareg`; not the registration and JavaScript flows | Done |
 | `mutual` | Mutual authentication (RFC 8120) with the KAM3 algorithms of RFC 8121 (2048- and 4096-bit MODP groups, P-256, P-521) through the provider's KAM3 groups: every message and parameter of §4 with strict value parsing and bounds, `Optional-WWW-Authenticate` (RFC 8053), client and server state machines, stored `J(pi)` credentials, fake sessions for unknown users, a bounded `nc` window, `host` validation; `tls-server-end-point` and `tls-unique` only with caller-given channel binding data until the TLS integration | Done |
-| `ece` | The `aes128gcm` encrypted content coding (RFC 8188); `whitetext::encryption` applies it to bodies ([Encrypted content](#encrypted-content-rfc-8188)) | Done |
+| `ece` | The `aes128gcm` encrypted content coding (RFC 8188); `whitetext::encryption` applies it to bodies, and the client and the server to messages ([Encrypted content](#encrypted-content-rfc-8188)) | Done |
 | `digest_fields` | `Content-Digest`, `Repr-Digest` and `Want-*` (RFC 9530, obsoleting RFC 3230's `Digest` and `Want-Digest`, which are not implemented); `whitetext::integrity` (Tokio) adds and checks them on bodies | Done |
 | `signatures` | HTTP Message Signatures (RFC 9421): component values, signature bases, `Signature-Input`, `Signature`, `Accept-Signature`, signing and verification with a caller-given policy and time; `whitetext::message_signatures` signs and verifies whole messages ([Message signatures](#message-signatures-rfc-9421)) | Done |
 
@@ -1768,6 +1768,16 @@ message by the key ID in its content.
   in both directions. Encryption also removes `Unencoded-Digest`, which would
   tell what short content is. An encrypted response has a weak `ETag`, since
   the same content is encrypted differently each time.
+- **Client.** `client::Builder::decrypt` asks for the coding and decrypts
+  responses, above redirects and the cache, which stores the encrypted
+  content, and below `decompress`. Requests with `Range` pass unchanged. The
+  caller encrypts requests with `Encryption::encrypt_request`: which key a
+  server knows is up to the application.
+- **Server.** `server::Decrypt` answers content that is not encrypted with 415
+  and `Accept-Encoding: aes128gcm`. `server::Encrypt` encrypts responses with
+  the key that a function gives for the request. It hides `Range` from the
+  service and turns a partial response into a 500 rather than let it out in
+  cleartext. The order is `SignResponses(Encrypt(Compress(service)))`.
 
 ## Open design questions
 
