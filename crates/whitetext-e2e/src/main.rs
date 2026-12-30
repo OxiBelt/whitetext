@@ -86,9 +86,10 @@
 //!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
 //!   ([`drafts`]);
 //! - `strict-client <protocol> <cleartext base> <TLS base> <file>`,
-//!   `strict-server <protocol> <cleartext port> <TLS port>` and
-//!   `hsts-client <protocol> <cleartext base> <TLS base>`: HTTP Strict
-//!   Transport Security and credentials in cleartext ([`strict`]);
+//!   `strict-server <protocol> <cleartext port> <TLS port>`, `hsts-client
+//!   <protocol> <cleartext base> <TLS base>` and `hint-client <protocol>
+//!   <cleartext base> <TLS base>`: HTTP Strict Transport Security,
+//!   credentials in cleartext and Client Hints ([`strict`]);
 //! - `early-data-client <protocol> <base> <declining base>`: requests in TLS
 //!   early data ([`early_data`]);
 //! - `relay <host> <port>...`: TCP connections to a server, with a
@@ -225,6 +226,7 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      strict-client <protocol> <cleartext base> <TLS base> <file> | \
                      strict-server <protocol> <cleartext port> <TLS port> | \
                      hsts-client <protocol> <cleartext base> <TLS base> | \
+                     hint-client <protocol> <cleartext base> <TLS base> | \
                      early-data-client <protocol> <base> <declining base> | \
                      relay <host> <port>...>";
 
@@ -531,6 +533,10 @@ fn main() -> ExitCode {
         }
         ["hsts-client", protocol, base, tls_base] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(strict::hsts_client(protocol, base, tls_base))),
+            Err(code) => code,
+        },
+        ["hint-client", protocol, base, tls_base] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(strict::hint_client(protocol, base, tls_base))),
             Err(code) => code,
         },
         ["early-data-client", protocol, base, declining] => match check_proxy_protocol(protocol) {

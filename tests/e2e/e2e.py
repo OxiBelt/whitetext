@@ -41,8 +41,8 @@ defines their requests and checks. The proxy and tunnel scenarios
 binary HTTP) are `proxy.py`'s. The scenarios of Internet-Drafts (resumable
 uploads, 419, `Unencoded-Digest`, `No-Vary-Search`) are `drafts.py`'s and
 run after the authentication ones, then those of transport security (HSTS,
-credentials in cleartext), `strict.py`'s, and then those of TLS early data
-(`early_data.py`, in the jobs of one suite).
+credentials in cleartext, Client Hints), `strict.py`'s, and then those of TLS
+early data (`early_data.py`, in the jobs of one suite).
 
 The WebSocket protocols have no server among the peers: the suite's server
 is a proxy to a `whitetext-e2e` server, so their curl scenario through the

@@ -16,6 +16,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   to the origins that asked for them (RFC 8942).
 - Fuzzing: the target `hint_store` compares `HintStore` with a model of
   RFC 8942 §3.1.
+- Docker end-to-end tests: Client Hints scenarios (`tests/e2e/strict.py`)
+  between the whitetext client and whitetext, nginx and httpd over TLS and
+  in cleartext.
 - `whitetext`: the well-known URIs of HOBA (RFC 7486 §6): the client's
   `hoba_register`, `hoba_challenge` and `hoba_logout`, and
   `server::HobaEndpoints` with `server::HobaRegistration`.

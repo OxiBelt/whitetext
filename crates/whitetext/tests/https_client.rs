@@ -364,15 +364,18 @@ async fn abandoned_attempts_end() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let client = builder().connect_timeout(None).build();
-    let waiting = || {
-        let request = client.request(post_to_address(port, ""));
-        tokio::time::timeout(Duration::from_millis(100), request)
+    let waiting = || client.request(post_to_address(port, ""));
+    let mut requests = Box::pin(async { tokio::join!(waiting(), waiting()) });
+    // They give up once the server has the connection: it may never see one
+    // whose client gives up earlier.
+    let (mut tcp, _) = tokio::select! {
+        accepted = tokio::time::timeout(LIMIT, listener.accept()) => accepted.unwrap().unwrap(),
+        _ = &mut requests => panic!("the server did not answer"),
     };
-    let (first, second) = tokio::join!(waiting(), waiting());
-    assert!(first.is_err() && second.is_err());
-    // It closed its connection.
-    let accepted = tokio::time::timeout(LIMIT, listener.accept()).await;
-    let (mut tcp, _) = accepted.unwrap().unwrap();
+    let wait = Duration::from_millis(100);
+    assert!(tokio::time::timeout(wait, &mut requests).await.is_err());
+    drop(requests);
+    // The attempt closed its connection.
     let closed = tokio::time::timeout(LIMIT, tcp.read_to_end(&mut Vec::new())).await;
     closed.unwrap().unwrap();
     serve_on(listener, Pki::new().server_config(), &["h2", "http/1.1"]);

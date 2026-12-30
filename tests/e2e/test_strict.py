@@ -24,10 +24,11 @@ class ScenarioTest(unittest.TestCase):
     def test_names_follow_the_protocols(self) -> None:
         names = strict.scenario_names("httpd", list(e2e.PROTOCOLS))
         self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(len(names), len(strict.PROTOCOLS) * (3 + len(strict.CURL_CHECKS)))
+        self.assertEqual(len(names), len(strict.PROTOCOLS) * (4 + len(strict.CURL_CHECKS)))
         self.assertIn("whitetext -> whitetext (h2, transport security)", names)
         self.assertIn("curl -> whitetext (http1-tls, exposed token)", names)
         self.assertIn("whitetext -> httpd (h2, hsts)", names)
+        self.assertIn("whitetext -> httpd (h2, client hints)", names)
         self.assertEqual(strict.scenario_names("nginx", ["http1", "h2c", "wss"]), [])
 
     def test_protocols_run_over_tls(self) -> None:
@@ -72,12 +73,25 @@ class PeerTest(unittest.TestCase):
         httpd = (e2e.PEER_DIR / "httpd.conf").read_text()
         self.assertIn('Header always add Strict-Transport-Security "max-age=', httpd)
 
+    def test_the_suites_ask_for_a_hint(self) -> None:
+        source = PEER_SOURCE.read_text()
+        self.assertIn('from_static("Sec-CH-UA-Platform")', source)
+        nginx = (e2e.PEER_DIR / "nginx.conf").read_text()
+        self.assertEqual(nginx.count('add_header Accept-CH "Sec-CH-UA-Platform";'), 2)
+        self.assertEqual(
+            nginx.count('add_header Hint "platform=$http_sec_ch_ua_platform";'), 2
+        )
+        httpd = (e2e.PEER_DIR / "httpd.conf").read_text()
+        self.assertIn('Header always add Accept-CH "Sec-CH-UA-Platform"', httpd)
+        self.assertIn('Hint "expr=platform=%{req:Sec-CH-UA-Platform}"', httpd)
+
     def test_peer_has_the_commands(self) -> None:
         main = (CRATES / "whitetext-e2e" / "src" / "main.rs").read_text()
         for command in (
             '["strict-client", protocol, base, tls_base, file]',
             '["strict-server", protocol, port, tls_port]',
             '["hsts-client", protocol, base, tls_base]',
+            '["hint-client", protocol, base, tls_base]',
         ):
             self.assertIn(command, main)
 

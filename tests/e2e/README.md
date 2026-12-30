@@ -681,11 +681,11 @@ The peer's commands are `drafts-server <capability> <port>` and
 ## Transport security scenarios
 
 [`strict.py`](strict.py) defines the scenarios of HTTP Strict Transport
-Security (RFC 6797) and of credentials in cleartext (RFC 10095), for
-`http1-tls` and `h2`. Their server is `whitetext-e2e strict-server`
-(`crates/whitetext-e2e/src/strict.rs`), `ProtectCredentials` around
-`StrictTransport` on ports 80 and 443, which the harness starts per protocol
-as `strict-<protocol>`.
+Security (RFC 6797), of credentials in cleartext (RFC 10095) and of Client
+Hints (RFC 8942), for `http1-tls` and `h2`. Their server is `whitetext-e2e
+strict-server` (`crates/whitetext-e2e/src/strict.rs`), `ProtectCredentials`
+around `StrictTransport` on ports 80 and 443, which the harness starts per
+protocol as `strict-<protocol>`.
 
 - **HSTS**: the whitetext client follows the redirect of an `http` URI,
   learns the policy, saves it, and with the saved hosts asks over TLS at
@@ -696,11 +696,17 @@ as `strict-<protocol>`.
   Told to, it gets the same 403 for a good and an unknown token, and the good
   one no longer works over TLS. curl sees the same for tokens, a cookie, an
   API key and a token in the query.
+- **Client Hints**: the whitetext client sends `Sec-CH-UA-Platform` from the
+  second request on to a server that asks for it with `Accept-CH`, and no
+  more once its opt-ins are cleared. Against nginx and httpd, which ask for
+  it on `/client-hints` over TLS and in cleartext, only TLS opts in and only
+  TLS carries the hint.
 
 The peer's commands are `strict-server <capability> <cleartext port> <TLS
-port>`, `strict-client <capability> <cleartext base> <TLS base> <file>` and
-`hsts-client <capability> <cleartext base> <TLS base>`; the clients print
-`PASS <check>` or `FAIL <check>: <why>` per check.
+port>`, `strict-client <capability> <cleartext base> <TLS base> <file>`,
+`hsts-client <capability> <cleartext base> <TLS base>` and `hint-client` with
+the same arguments; the clients print `PASS <check>` or `FAIL <check>: <why>`
+per check.
 
 ## Early data scenarios
 
