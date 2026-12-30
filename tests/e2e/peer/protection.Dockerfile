@@ -1,7 +1,7 @@
 # Python peer of the message protection scenarios (tests/e2e/protection.py):
 # the client and server of protection_peer.py. The packages are pinned with
 # their hashes in protection-requirements.txt and installed from wheels only.
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 COPY protection-requirements.txt /opt/whitetext-e2e/
 RUN python -m pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
         --require-hashes --only-binary :all: -r /opt/whitetext-e2e/protection-requirements.txt
