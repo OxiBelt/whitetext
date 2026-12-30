@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: `client_hints::HintStore` (RFC 8942) remembers which
+  `https` origins opted in to which Client Hints with `Accept-CH` and adds
+  the hints that have a value to requests of those origins. `client-hints`
+  now enables `origin` too.
 - `whitetext`: the well-known URIs of HOBA (RFC 7486 §6): the client's
   `hoba_register`, `hoba_challenge` and `hoba_logout`, and
   `server::HobaEndpoints` with `server::HobaRegistration`.

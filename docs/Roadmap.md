@@ -109,7 +109,7 @@ use in `whitetext` where one is needed:
 | URI Templates | RFC 6570 (`uri-template`) | Done |
 | `Link-Template` | RFC 9652 (`link-template`) | Done |
 | IRIs and origins | RFC 3987 (`iri`), RFC 6454 (`origin`), on the RFC 3986 parser; no IDNA | Done |
-| Client Hints | RFC 8942 (`client-hints`): `Accept-CH`; the client's opt-in store waits for TLS, since only secure transports may opt in | Done |
+| Client Hints | RFC 8942 (`client-hints`): `Accept-CH`, and the opt-ins of a user agent by origin, `HintStore` (sans-I/O) | Done |
 | Deprecation and sunset | RFC 9745 (`deprecation`), RFC 8594 (`sunset`) | Done |
 | Problem details | RFC 9457 (`problem-details`), JSON format | Done |
 | Link sets | RFC 9264 (`linkset`) | Done |

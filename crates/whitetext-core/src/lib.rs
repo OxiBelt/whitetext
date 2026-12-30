@@ -50,7 +50,7 @@
 //! | `link` | [`link`] | The `Link` field (RFC 8288); enables `ext-value` |
 //! | `uri-template` | [`uri_template`] | URI Templates (RFC 6570) |
 //! | `link-template` | [`link_template`] | The `Link-Template` field (RFC 9652); enables `sf`, `uri-template` and `link` |
-//! | `client-hints` | [`client_hints`] | The `Accept-CH` field (RFC 8942); enables `sf` |
+//! | `client-hints` | [`client_hints`] | The `Accept-CH` field and the opt-ins of a user agent (RFC 8942); enables `sf` and `origin` |
 //! | `deprecation` | [`deprecation`] | The `Deprecation` field (RFC 9745); enables `sf` |
 //! | `sunset` | [`sunset`] | The `Sunset` field (RFC 8594) |
 //! | `json` | [`json`] | JSON (RFC 8259), by default with the I-JSON rules |
