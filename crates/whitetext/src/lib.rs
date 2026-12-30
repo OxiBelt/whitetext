@@ -224,8 +224,8 @@
 //! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
 //! `precis`, `scram` and `signatures`, and `unencoded-digest`
 //! (draft-ietf-httpbis-unencoded-digest-05), which enables
-//! `digest-fields` and adds `whitetext::integrity`, which adds the
-//! integrity fields to bodies as they are sent and checks them as they
+//! `digest-fields`. `digest-fields` adds `whitetext::integrity`, which adds
+//! the integrity fields to bodies as they are sent and checks them as they
 //! are read. With `h1`, the authentication schemes also reach the
 //! client and the server:
 //!
@@ -284,7 +284,7 @@ mod error;
 pub mod form_data;
 #[cfg(all(feature = "h1", feature = "h2"))]
 mod http2;
-#[cfg(feature = "unencoded-digest")]
+#[cfg(feature = "digest-fields")]
 pub mod integrity;
 #[cfg(feature = "json")]
 pub mod json;

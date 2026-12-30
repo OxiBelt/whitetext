@@ -36,7 +36,9 @@ The `security` feature adds the HTTP security mechanisms of
 of the `rustcrypto` feature (on by default). Each mechanism is a feature
 of the same name that turns `security` on: `basic`, `bearer`,
 `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
-`precis`, `scram` and `signatures`. With `h1`, `basic`, `bearer`,
+`precis`, `scram` and `signatures`. `digest-fields` also adds
+`whitetext::integrity`, which adds the integrity fields (RFC 9530) to bodies
+and checks them. With `h1`, `basic`, `bearer`,
 `digest-auth`, `scram` and `mutual` add authenticators to the client
 (`client::BasicAuthenticator`, `client::BearerAuthenticator`,
 `client::DigestAuthenticator`, `client::ScramAuthenticator`,

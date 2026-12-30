@@ -124,7 +124,7 @@ pub enum ErrorKind {
     /// draft-ietf-httpbis-unencoded-digest-05): a digest does not match,
     /// or a required field is unusable. The data read so far is not to be
     /// trusted.
-    #[cfg(feature = "unencoded-digest")]
+    #[cfg(feature = "digest-fields")]
     Integrity(crate::integrity::IntegrityError),
     /// A body could not be decoded: it is not valid in its content coding,
     /// or longer than the limit. The data read so far is what came before.
@@ -328,7 +328,7 @@ impl fmt::Display for Error {
             ErrorKind::TunnelAborted => f.write_str("tunnel closed abruptly"),
             #[cfg(feature = "bhttp")]
             ErrorKind::BinaryMessage(error) => error.fmt(f),
-            #[cfg(feature = "unencoded-digest")]
+            #[cfg(feature = "digest-fields")]
             ErrorKind::Integrity(error) => write!(f, "integrity check failed: {error}"),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => error.fmt(f),
@@ -370,7 +370,7 @@ impl std::error::Error for Error {
             ErrorKind::TcpStream(error) => Some(error),
             #[cfg(feature = "bhttp")]
             ErrorKind::BinaryMessage(error) => Some(error),
-            #[cfg(feature = "unencoded-digest")]
+            #[cfg(feature = "digest-fields")]
             ErrorKind::Integrity(error) => Some(error),
             #[cfg(feature = "compression")]
             ErrorKind::ContentCoding(error) => Some(error),

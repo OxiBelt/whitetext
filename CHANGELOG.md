@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `integrity::Integrity` is now part of the `digest-fields`
+  feature, so that `Content-Digest` and `Repr-Digest` (RFC 9530) can be added
+  and checked without `unencoded-digest`. `digest_fields::IntegrityField` of
+  `whitetext-security` moved with it: it is `#[non_exhaustive]`, has
+  `Unencoded` only with `unencoded-digest`, and `IntegrityField::ALL` is now a
+  slice. `Integrity` digests a body as it is read instead of in a task:
+  dropping the body of a stalled connection closes it, `Expect: 100-continue`
+  works as without it, and `IntegrityError::NoRuntime` is gone.
 - Docker end-to-end tests: connection scenarios
   (`tests/e2e/connections.py`) of alternative services (RFC 7838) and of
   HTTP/2 connections that origins share (RFC 9113, RFC 8336), between

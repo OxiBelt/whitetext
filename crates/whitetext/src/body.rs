@@ -70,6 +70,9 @@ enum Inner {
     /// Another body, encoded or decoded as it is read.
     #[cfg(feature = "compression")]
     Coded(Box<crate::compression::Coded>),
+    /// Another body, digested as it is read.
+    #[cfg(feature = "digest-fields")]
+    Digested(Box<crate::integrity::Digested>),
 }
 
 /// What a streamed body and its sender tell each other.
@@ -184,6 +187,17 @@ impl Body {
         }
     }
 
+    /// The body of `length` that `digested` passes on from another one, as
+    /// `coded` does.
+    #[cfg(feature = "digest-fields")]
+    pub(crate) fn digested(digested: crate::integrity::Digested, length: Option<u64>) -> Self {
+        let mut body = Self::empty();
+        body.length = length;
+        body.inherit(digested.source());
+        body.inner = Inner::Digested(Box::new(digested));
+        body
+    }
+
     /// This body with the length of the one that it passes on.
     #[cfg(all(feature = "h1", feature = "compression-dictionary"))]
     pub(crate) fn with_known_length(mut self, length: Option<u64>) -> Self {
@@ -214,10 +228,10 @@ impl Body {
         feature = "delta-codings",
         feature = "pre-denied",
         feature = "resumable-upload",
-        feature = "unencoded-digest"
+        feature = "digest-fields"
     ))]
     #[cfg_attr(
-        not(any(feature = "h1", feature = "compression", feature = "unencoded-digest")),
+        not(any(feature = "h1", feature = "compression", feature = "digest-fields")),
         allow(dead_code)
     )]
     pub(crate) fn inherit(&mut self, from: &Self) {
@@ -288,7 +302,7 @@ impl Body {
     /// The data of a body held in memory and not read yet, or `None` for
     /// a streamed one or one whose data was already taken: what
     /// `integrity` digests and `compression` encodes without streaming.
-    #[cfg(any(feature = "unencoded-digest", feature = "compression"))]
+    #[cfg(any(feature = "digest-fields", feature = "compression"))]
     pub(crate) fn full_data(&self) -> Option<&[u8]> {
         let Inner::Full(data) = &self.inner else {
             return None;
@@ -372,6 +386,8 @@ impl Body {
             }
             #[cfg(feature = "compression")]
             Inner::Coded(coded) => coded.frame().await,
+            #[cfg(feature = "digest-fields")]
+            Inner::Digested(digested) => digested.frame().await,
         }
     }
 
@@ -450,6 +466,8 @@ impl fmt::Debug for Body {
             Inner::Channel { .. } => "Streamed",
             #[cfg(feature = "compression")]
             Inner::Coded(_) => "Coded",
+            #[cfg(feature = "digest-fields")]
+            Inner::Digested(_) => "Digested",
         };
         f.debug_struct("Body")
             .field("kind", &kind)
