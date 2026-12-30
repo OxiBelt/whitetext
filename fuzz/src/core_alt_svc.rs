@@ -72,6 +72,10 @@ fn backs_off(cache: &mut Cache, alt_svc: &AltSvc, now: u64, selector: u8) {
     let is_chosen = |a: &Alternative| {
         (a.protocol(), a.host(), a.port()) == (chosen.protocol(), chosen.host(), chosen.port())
     };
+    let advertised = match alt_svc {
+        AltSvc::Alternatives(list) => list.len(),
+        AltSvc::Clear => 0,
+    };
     let mut time = now;
     for round in 0..usize::from(selector & 15) {
         if round % 2 == 0 {
@@ -92,7 +96,11 @@ fn backs_off(cache: &mut Cache, alt_svc: &AltSvc, now: u64, selector: u8) {
         }
         time += Cache::LAST_RETRY;
         cache.update(origin, alt_svc, time, 0);
-        assert!(cache.usable(origin, time).any(is_chosen));
+        // Without an age, more alternatives before it may be fresh, and
+        // the cache keeps the first ones only.
+        let kept = cache.get(origin, time).any(is_chosen);
+        assert!(kept || advertised > Cache::MAX_ALTERNATIVES);
+        assert_eq!(cache.usable(origin, time).any(is_chosen), kept);
     }
     cache.failed(origin, chosen, time);
     cache.succeeded(origin, chosen);
