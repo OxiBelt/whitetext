@@ -92,6 +92,12 @@ impl ProtectionSpace {
             && authority.port().or(scheme.default_port()) == Some(self.port)
     }
 
+    /// The origin with its port, as HOBA signs it (RFC 7486 §2).
+    #[cfg(feature = "hoba")]
+    pub(super) fn serialized(&self) -> String {
+        format!("{}://{}:{}", self.scheme, self.host, self.port)
+    }
+
     /// Whether credentials for this space may answer a challenge of
     /// `realm` to `request`: the request goes to the origin, over `https`
     /// or with `allow_insecure_http`, and the realm is the space's, if it
@@ -100,6 +106,7 @@ impl ProtectionSpace {
         feature = "basic",
         feature = "bearer",
         feature = "digest-auth",
+        feature = "hoba",
         feature = "mutual",
         feature = "scram"
     ))]
@@ -149,6 +156,7 @@ mod tests {
         feature = "basic",
         feature = "bearer",
         feature = "digest-auth",
+        feature = "hoba",
         feature = "mutual",
         feature = "scram"
     ))]

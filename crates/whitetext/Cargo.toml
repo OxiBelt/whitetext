@@ -321,7 +321,7 @@ security = ["dep:whitetext-security"]
 rustcrypto = ["whitetext-security?/rustcrypto"]
 # The mechanisms of `whitetext::security`, each with its module; see the
 # manifest of `whitetext-security`. With `h1`, `basic`, `bearer`,
-# `digest-auth`, `mutual` and `scram` also add an authenticator to the
+# `digest-auth`, `hoba`, `mutual` and `scram` also add an authenticator to the
 # client (so they turn `auth` on) and a wrapper that requires the scheme
 # to the server; `basic`, `digest-auth`, `mutual` and `scram` take
 # `zeroize` for the passwords and secrets they hold.
@@ -332,17 +332,23 @@ bearer = ["security", "auth", "whitetext-security/bearer"]
 # `server::AcceptConcealed` and `server::ForwardConcealed`; enables `tls`.
 concealed = ["security", "auth", "sf", "tls", "whitetext-security/concealed"]
 digest-auth = ["security", "auth", "dep:zeroize", "whitetext-security/digest-auth"]
+# Digest Fields (RFC 9530), and `whitetext::integrity`, which adds and checks
+# the integrity fields of bodies.
 digest-fields = ["security", "whitetext-security/digest-fields"]
-# `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05) in
-# `whitetext::security::digest_fields`, and `whitetext::integrity`, which adds
-# and checks the integrity fields of bodies.
+# `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05), in
+# `whitetext::security::digest_fields` and `whitetext::integrity`.
 unencoded-digest = ["digest-fields", "whitetext-security/unencoded-digest"]
-ece = ["security", "whitetext-security/ece"]
-hoba = ["security", "whitetext-security/hoba"]
+# The `aes128gcm` content coding (RFC 8188), and `whitetext::encryption`,
+# which encrypts and decrypts bodies.
+ece = ["security", "dep:zeroize", "whitetext-security/ece"]
+hoba = ["security", "auth", "whitetext-core/origin", "whitetext-security/hoba"]
 mutual = ["security", "auth", "dep:zeroize", "whitetext-security/mutual"]
 precis = ["security", "whitetext-security/precis"]
 scram = ["security", "auth", "dep:zeroize", "whitetext-security/scram"]
-signatures = ["security", "whitetext-security/signatures"]
+# HTTP Message Signatures (RFC 9421), and `whitetext::message_signatures`,
+# which signs messages and verifies them; their content is covered by
+# `Content-Digest`.
+signatures = ["security", "sf", "digest-fields", "negotiation", "whitetext-security/signatures"]
 
 [dependencies]
 whitetext-core = { workspace = true }
