@@ -97,6 +97,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "deflate",
     "gzip",
     "zstd",
+    # The delta encoding scenarios (src/deltas.rs).
+    "delta-codings",
     # The form and multipart scenarios (src/forms.rs).
     "form-data",
     "multipart",

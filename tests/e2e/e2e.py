@@ -29,10 +29,11 @@ the jobs of one suite), those of message signatures, encrypted content and
 HOBA (`protection.py`, in the same jobs), those of alternative services and
 shared connections (`connections.py`, in the same jobs), and the groupware
 scenarios (`groupware.py`: CalDAV, CardDAV, collection synchronization and
-scheduling against Radicale and a
-Python client) run next, in the jobs of the same suite, and so do the
-WebSocket compression scenarios (`wsinterop.py`: permessage-deflate
-against the websockets library), which run last.
+scheduling against Radicale and a Python client) run next, in the jobs of
+the same suite, and so do the WebSocket compression scenarios
+(`wsinterop.py`: permessage-deflate against the websockets library) and
+those of delta encoding (`deltas.py`: against xdelta3, diff and ed), which
+run last.
 Scenarios of HTTP extensions (WebDAV and Early Hints) run the same way as
 the plain ones, for the HTTP protocols whitetext has; `extensions.py`
 defines their requests and checks. The proxy and tunnel scenarios
@@ -81,6 +82,7 @@ import codings
 import connections
 import cookies
 import data
+import deltas
 import drafts
 import early_data
 import extensions
@@ -207,13 +209,14 @@ ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
     "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}", "strict-{}",
     "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}", "protection-{}",
-    "websockets-{}",
+    "websockets-{}", "delta-{}", "delta-python-{}",
 )
 
 
 def certificate_names() -> list[str]:
     """The names of the run's server certificate."""
-    return ["server", *identity.NAMES, *protection.NAMES, *connections.NAMES] + [
+    names = (early_data.RELAY, *identity.NAMES, *protection.NAMES, *connections.NAMES)
+    return ["server", *names] + [
         alias.format(name) for name, spec in PROTOCOLS.items()
         if spec.scheme in ("https", "wss") for alias in ALIASES
     ]
@@ -487,8 +490,8 @@ def build(arch_name: str) -> None:
 def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
     its server, the reference client and the images of the groupware, client
-    identity, message protection, connection and WebSocket compression
-    scenarios for the suites that run them."""
+    identity, message protection, connection, WebSocket compression and delta
+    encoding scenarios for the suites that run them."""
     images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE)]
     if suite == groupware.SUITE:
         images.append((groupware.IMAGE, groupware.DOCKERFILE))
@@ -500,6 +503,8 @@ def peer_images(suite: str) -> list[tuple[str, str]]:
         images.append((connections.IMAGE, connections.DOCKERFILE))
     if suite == wsinterop.SUITE:
         images.append((wsinterop.IMAGE, wsinterop.DOCKERFILE))
+    if suite == deltas.SUITE:
+        images.append((deltas.IMAGE, deltas.DOCKERFILE))
     return images
 
 
@@ -1115,6 +1120,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
             failures += wsinterop.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), log, websocket_url,
+            )
+            failures += deltas.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), log,
             )
         except (subprocess.CalledProcessError, RuntimeError) as error:
             log(f"ERROR {error}")
