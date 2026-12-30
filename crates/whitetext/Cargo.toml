@@ -191,7 +191,8 @@ early-data = ["whitetext-core/early-data"]
 delta = ["whitetext-core/delta"]
 # The delta codings `vcdiff` (RFC 3284), `gdiff` and `diffe`:
 # `whitetext::delta::DeltaCoding`, and with `h1` `server::DeltaEncode`,
-# which answers with deltas and with `gzip` or `deflate` compresses them.
+# which answers with deltas and with `gzip` or `deflate` compresses them,
+# and with `cache` `client::MemoryCache::deltas`, which asks for them.
 delta-codings = ["delta", "whitetext-core/delta-codings"]
 # Transparent content negotiation (RFC 2295): `whitetext::tcn`.
 tcn = ["whitetext-core/tcn"]

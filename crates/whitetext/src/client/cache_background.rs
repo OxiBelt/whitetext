@@ -1,9 +1,9 @@
 //! Revalidating stale responses in the background (RFC 5861 §3).
 
 use whitetext_core::cache::{CacheKey, Revalidation};
-use whitetext_core::{Method, Request, RequestHead};
+use whitetext_core::{Method, RequestHead};
 
-use super::{Hit, MemoryCache, store};
+use super::{Hit, MemoryCache, store, transmit};
 use crate::body::{Body, Frame};
 use crate::client::Client;
 use crate::clock;
@@ -51,7 +51,8 @@ pub(super) fn revalidate_in_background(
     } else {
         body
     };
-    let (client, cache, policy, id) = (client.clone(), cache.clone(), hit.policy.clone(), hit.id);
+    let (client, cache, hit) = (client.clone(), cache.clone(), hit.clone());
+    let (policy, id) = (hit.policy.clone(), hit.id);
     let marked = Revalidating {
         cache: cache.clone(),
         id,
@@ -59,11 +60,9 @@ pub(super) fn revalidate_in_background(
     let revalidation = async move {
         let conditional = policy.revalidation_request(&request);
         let sent = clock::now();
-        let result = client
-            .transmit(Request::new(conditional.clone(), body), None)
-            .await;
+        let result = transmit(&client, &cache, &hit, &conditional, body, None).await;
         let received = clock::now();
-        if let Ok(response) = result
+        if let Ok((response, _)) = result
             && !response.status().is_server_error()
         {
             match policy.after_revalidation(&conditional, &response.head, sent, received) {
