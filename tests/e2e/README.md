@@ -635,6 +635,14 @@ one on port 8448 declines it. They answer with `$ssl_early_data` and
 `$ssl_session_reused`. httpd has no early data and the whitetext server does
 not accept it, so the scenarios run in the jobs of the nginx suite only.
 
+nginx reads early data and the end of the handshake at once if both have
+arrived, which happens on a busy machine without a network between the
+containers. `$ssl_early_data` is then empty for a request that was early. So
+the clients reach nginx through `whitetext-e2e relay`
+(`crates/whitetext-e2e/src/relay.rs`), reachable as `early-data`, which holds
+what nginx sends for 250 ms: a client cannot finish the handshake before nginx
+had the time to read the early data.
+
 - **curl** checks the server with its own early data (`--tls-earlydata`),
   over HTTP/1.1: the first request is not early, the second is, and the third
   gets 425 (Too Early).
@@ -643,8 +651,9 @@ not accept it, so the scenarios run in the jobs of the nginx suite only.
   again after the handshake, unless the request has an `Early-Data` field. It
   also sends the request again if the server declines the early data.
 
-The peer's command is `early-data-client <capability> <base> <declining
-base>`, which prints `PASS <check>` or `FAIL <check>: <why>` per check.
+The peer's commands are `early-data-client <capability> <base> <declining
+base>`, which prints `PASS <check>` or `FAIL <check>: <why>` per check, and
+`relay <host> <port>...`.
 
 The httpd suite uses the Debian image of httpd: mod_dav_fs keeps dead
 properties in a database of APR's default DBM driver, which the Alpine

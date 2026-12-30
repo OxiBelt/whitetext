@@ -210,7 +210,7 @@ ALIASES = (
 
 def certificate_names() -> list[str]:
     """The names of the run's server certificate."""
-    return ["server", *identity.NAMES] + [
+    return ["server", early_data.RELAY, *identity.NAMES] + [
         alias.format(name) for name, spec in PROTOCOLS.items()
         if spec.scheme in ("https", "wss") for alias in ALIASES
     ]
