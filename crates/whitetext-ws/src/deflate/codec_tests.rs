@@ -309,3 +309,34 @@ fn messages_must_end_between_blocks() {
         Err(InflateError::Invalid)
     );
 }
+
+#[test]
+fn output_held_after_the_last_input_is_taken() {
+    // Long matches at the end of a short payload: the inflater can take
+    // the last octets of the payload and still hold output, which belongs
+    // to the message, before the tail. A 146-octet text repeated 64 times
+    // ends so at level 9; the other lengths and runs vary where the
+    // payload ends.
+    let mut part = "\u{fffd}".repeat(23);
+    part.push_str("\x01\0\0\0\0\0\0\x08");
+    part.push_str(&"\u{fffd}".repeat(23));
+    let mut messages: Vec<Vec<u8>> = (1..=64).map(|n| part.repeat(n).into_bytes()).collect();
+    messages.extend((4000..4200).step_by(7).map(|len| b"ab".repeat(len)));
+    for message in &messages {
+        for level in [6, 9] {
+            let config = Config {
+                level,
+                ..Config::default()
+            };
+            let mut client = codec(Role::Client, Params::default(), config);
+            let payload = send(&mut client, message).unwrap();
+            for step in [payload.len(), 5, 1] {
+                let mut server = codec(Role::Server, Params::default(), Config::default());
+                let pieces: Vec<&[u8]> = payload.chunks(step).collect();
+                let received = receive(&mut server, &pieces, MAX);
+                let len = message.len();
+                assert!(received.as_ref() == Ok(message), "{len} {level} {step}");
+            }
+        }
+    }
+}
