@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `delta-codings` feature (passed on by `whitetext`)
+  adds the delta coding `vcdiff` (RFC 3284) to `delta`: `vcdiff::apply`
+  applies a delta to a base within a limit on the result, `vcdiff::encode`
+  makes one, and `DeltaCoding` has the codings of RFC 3229 §10.1 by name.
+  The new `delta_vcdiff` fuzz target runs it.
 - `whitetext` (`early-data` with `tls`): `client::Builder::early_data` lets
   the client send requests in TLS early data (0-RTT, RFC 8470), off by
   default. The request that opens a connection to a server with a known TLS

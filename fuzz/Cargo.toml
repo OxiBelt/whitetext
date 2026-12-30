@@ -42,6 +42,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "cookie",
   "credential-protection",
   "delta",
+  "delta-codings",
   "deprecation",
   "early-data",
   "form-data",
@@ -719,6 +720,13 @@ bench = false
 [[bin]]
 name = "json_merge_patch"
 path = "fuzz_targets/json_merge_patch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "delta_vcdiff"
+path = "fuzz_targets/delta_vcdiff.rs"
 test = false
 doc = false
 bench = false
