@@ -81,7 +81,9 @@
 //!   `hsts-client <protocol> <cleartext base> <TLS base>`: HTTP Strict
 //!   Transport Security and credentials in cleartext ([`strict`]);
 //! - `early-data-client <protocol> <base> <declining base>`: requests in TLS
-//!   early data ([`early_data`]).
+//!   early data ([`early_data`]);
+//! - `relay <host> <port>...`: TCP connections to a server, with a
+//!   round-trip time ([`relay`]).
 //!
 //! `capabilities` also names the extensions of [`FEATURES`] after the
 //! protocols; the harness runs them over cleartext `http/1.1` and `h2c`.
@@ -110,6 +112,7 @@ mod hints;
 mod identity;
 mod patches;
 mod proxy;
+mod relay;
 mod schedule;
 mod semantics;
 mod strict;
@@ -202,7 +205,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      strict-client <protocol> <cleartext base> <TLS base> <file> | \
                      strict-server <protocol> <cleartext port> <TLS port> | \
                      hsts-client <protocol> <cleartext base> <TLS base> | \
-                     early-data-client <protocol> <base> <declining base>>";
+                     early-data-client <protocol> <base> <declining base> | \
+                     relay <host> <port>...>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -459,6 +463,10 @@ fn main() -> ExitCode {
         },
         ["early-data-client", protocol, base, declining] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(early_data::client(protocol, base, declining))),
+            Err(code) => code,
+        },
+        ["relay", host, ports @ ..] => match ports.iter().map(|port| parse_port(port)).collect() {
+            Ok(ports) => runtime(report(relay::server(host, ports))),
             Err(code) => code,
         },
         _ => {

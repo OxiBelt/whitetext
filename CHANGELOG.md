@@ -15,7 +15,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 - Docker end-to-end tests: early data scenarios (`tests/e2e/early_data.py`,
   in the jobs of the nginx suite) over HTTPS and h2. `whitetext-e2e
   early-data-client` sends requests in early data to an nginx that accepts
-  it, one that declines it, and a resource that answers 425 (Too Early).
+  it, one that declines it, and a resource that answers 425 (Too Early),
+  through `whitetext-e2e relay`, which gives the connections a round-trip
+  time.
 - Fuzzing: the target `core_semantics` covers `whitetext_core::early_data`.
 - `whitetext-ws`: `extension` reads and writes `Sec-WebSocket-Extensions`
   (RFC 6455 §9.1), and the new `permessage-deflate` feature negotiates
