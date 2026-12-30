@@ -30,6 +30,10 @@ pub(crate) fn mime_entity() -> Vec<Vec<u8>> {
             b"content-type: multipart/mixed; boundary=x\r\ncontent-transfer-encoding: base64\r\n",
         ),
         with(&[0], b"Content-Transfer-Encoding: x-uuencode\r\n"),
+        with(
+            &[0],
+            b"Content-Type: message/global\r\nContent-Transfer-Encoding: base64\r\n",
+        ),
         with(&[1], b"application/problem+json;charset=\"utf-8\""),
         with(
             &[1],
