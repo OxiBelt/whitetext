@@ -74,6 +74,10 @@ relations. whitetext has the building blocks: `media_type`, `link` and
   RFC 9110 §4.3.4. **Follows.**
 - **HSTS** (RFC 6797): `Builder::hsts` (feature `hsts`) sends requests to
   the hosts that ask for it over TLS only. **Follows.**
+- **Client Hints** (RFC 8942): none unless `Builder::client_hints` (features
+  `client-hints` and `tls`) gives the client some, and then only for the
+  origins that asked for them with `Accept-CH` over `https`. An application
+  that clears cookies or its cache clears the opt-ins too. **Follows.**
 - **Negotiated features**: the client asks for content codings only with
   `Builder::decompress` (features `gzip`, `deflate`, `brotli` and `zstd`),
   and then only for those it decodes; `negotiation` (RFC 9110 §12) lets

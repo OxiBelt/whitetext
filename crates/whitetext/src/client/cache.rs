@@ -276,7 +276,9 @@ impl MemoryCache {
         self.len() == 0
     }
 
-    /// Drops every stored response.
+    /// Drops every stored response. A user agent that does this MUST forget
+    /// the opt-ins to Client Hints too (RFC 8942 §4.1): with the
+    /// `client-hints` feature, `client::ClientHints` tells how.
     pub fn clear(&self) {
         let mut store = self.lock();
         store.entries.clear();

@@ -10,6 +10,8 @@ use whitetext_h1::Limits;
 
 #[cfg(feature = "auth")]
 use super::Authenticator;
+#[cfg(all(feature = "client-hints", feature = "tls"))]
+use super::ClientHints;
 #[cfg(feature = "concealed")]
 use super::ConcealedKeys;
 #[cfg(feature = "cookie")]
@@ -96,6 +98,9 @@ pub(super) struct Config {
     /// The hosts to reach over TLS only.
     #[cfg(feature = "hsts")]
     pub(super) hsts: Option<Hsts>,
+    /// Sends hints to the origins that opted in to them.
+    #[cfg(all(feature = "client-hints", feature = "tls"))]
+    pub(super) client_hints: Option<ClientHints>,
     /// Asks for encoded responses and decodes them.
     #[cfg(feature = "compression")]
     pub(super) decompress: Option<DecodeOptions>,
@@ -149,6 +154,8 @@ impl Default for Config {
             cookie_jar: None,
             #[cfg(feature = "hsts")]
             hsts: None,
+            #[cfg(all(feature = "client-hints", feature = "tls"))]
+            client_hints: None,
             #[cfg(feature = "compression")]
             decompress: None,
             #[cfg(feature = "ece")]
@@ -299,6 +306,9 @@ impl Builder {
     /// request) do not. Binary requests (`send_binary`) do, as they
     /// use the client's other settings: a gateway that relays requests of
     /// several parties should send them with a client without a jar.
+    ///
+    /// Who clears the jar must forget the opt-ins to Client Hints too, if
+    /// the client has any (`Builder::client_hints`, RFC 8942 §4.1).
     #[cfg(feature = "cookie")]
     pub fn cookie_jar(mut self, jar: CookieJar) -> Self {
         self.config.cookie_jar = Some(jar);

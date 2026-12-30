@@ -36,6 +36,10 @@
 //! upgrades on connections of their own, or streams of the HTTP/2
 //! connection with `Builder::https_extended_connect`.
 //!
+//! With the `client-hints` and `tls` features, [`Builder::client_hints`]
+//! sends Client Hints to the origins that asked for them with `Accept-CH`
+//! (RFC 8942).
+//!
 //! With HTTP/2 over TLS, [`Builder::coalescing`] lets origins that a server
 //! is authoritative for share its connection.
 //!
@@ -113,6 +117,8 @@ mod builder;
 mod cache;
 #[cfg(feature = "capsule")]
 mod capsule;
+#[cfg(all(feature = "client-hints", feature = "tls"))]
+mod client_hints;
 #[cfg(feature = "compression")]
 mod compression;
 #[cfg(feature = "concealed")]
@@ -199,6 +205,8 @@ pub use bearer::BearerAuthenticator;
 pub use builder::Builder;
 #[cfg(feature = "cache")]
 pub use cache::MemoryCache;
+#[cfg(all(feature = "client-hints", feature = "tls"))]
+pub use client_hints::ClientHints;
 #[cfg(feature = "concealed")]
 pub use concealed::ConcealedKeys;
 #[cfg(feature = "cookie")]
@@ -459,6 +467,13 @@ impl Client {
             self.add_cookies(&mut head);
             Request::new(head, body)
         };
+        // So do Client Hints, for the same reason (RFC 8942 §3.2).
+        #[cfg(all(feature = "client-hints", feature = "tls"))]
+        let request = {
+            let (mut head, body) = request.into_parts();
+            self.add_hints(&mut head);
+            Request::new(head, body)
+        };
         #[cfg(feature = "compression-dictionary")]
         let kept = self.dictionary_request(&request.head);
         let result = self.through_cache(request, on_informational).await;
@@ -492,6 +507,8 @@ impl Client {
         let (mut head, body) = request.into_parts();
         #[cfg(feature = "cookie")]
         let cookie_target = self.cookie_target(&head);
+        #[cfg(all(feature = "client-hints", feature = "tls"))]
+        let hint_origin = self.hint_origin(&head);
         #[cfg(feature = "compression-dictionary")]
         let (offered, method) = (self.offer_dictionary(&mut head), head.method.clone());
         let key = self.prepare(&mut head, &body)?;
@@ -519,6 +536,10 @@ impl Client {
         #[cfg(feature = "hsts")]
         if let Ok(response) = &response {
             self.note_policy(&key, &response.head);
+        }
+        #[cfg(all(feature = "client-hints", feature = "tls"))]
+        if let Ok(response) = &response {
+            self.note_opt_in(hint_origin.as_ref(), &response.head);
         }
         // A 419 (Purpose Declined) is not for display: its content, which
         // should be empty, is discarded (draft-ietf-httpbis-pre-denied-01

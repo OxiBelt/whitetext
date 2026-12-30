@@ -10,6 +10,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `https` origins opted in to which Client Hints with `Accept-CH` and adds
   the hints that have a value to requests of those origins. `client-hints`
   now enables `origin` too.
+- `whitetext`: `client::ClientHints` and `client::Builder::client_hints`
+  (features `client-hints` and `tls`): the client remembers the opt-ins of
+  `Accept-CH` responses over `https` and sends the hints that it was given
+  to the origins that asked for them (RFC 8942).
 - `whitetext`: the well-known URIs of HOBA (RFC 7486 §6): the client's
   `hoba_register`, `hoba_challenge` and `hoba_logout`, and
   `server::HobaEndpoints` with `server::HobaRegistration`.
