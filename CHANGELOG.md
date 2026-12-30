@@ -40,6 +40,35 @@ published crate of the workspace (docs/Maintenance.md#releases).
   slice. `Integrity` digests a body as it is read instead of in a task:
   dropping the body of a stalled connection closes it, `Expect: 100-continue`
   works as without it, and `IntegrityError::NoRuntime` is gone.
+- Docker end-to-end tests: connection scenarios
+  (`tests/e2e/connections.py`) of alternative services (RFC 7838) and of
+  HTTP/2 connections that origins share (RFC 9113, RFC 8336), between
+  whitetext, nginx, curl and Node.js.
+- `whitetext` (`h2` with `tls`): `client::Builder::coalescing` lets `https`
+  origins share an HTTP/2 connection (RFC 9113 §9.1.1), off by default, if
+  its certificate is valid for the host and the host has its address. With
+  `origin-frame`, the client heeds the `ORIGIN` frame of the server
+  (RFC 8336), and `Coalescing::OriginSet` also skips the DNS for origins
+  that it lists. A request that gets a 421 on a shared connection is sent
+  again on its own.
+- `whitetext` (`origin-frame` with `tls`): `server::Builder::origins` lists
+  the origins that clients may use an HTTP/2 connection for in an `ORIGIN`
+  frame (RFC 8336). The feature now enables `origin`.
+- `whitetext-h2`: `Event::OriginSetChanged` tells a client that an `ORIGIN`
+  frame changed the Origin Set of its connection.
+- `whitetext` (`alt-svc` with `tls`): the client sends `https` requests to
+  the alternative services of their origin (RFC 7838) with
+  `client::Builder::use_alternatives`, off by default: over HTTP/2 or
+  HTTP/1.1, with the certificate checked for the origin and `Alt-Used` in
+  the request. It falls back to the origin when an alternative does not
+  work or answers 421, and does not try it again for a while.
+  `Client::forget_alternatives` forgets what servers advertised.
+- `whitetext-core`: `alt_svc::Cache` remembers which alternative services
+  did not work (RFC 7838 §2.4): `Cache::failed` and `Cache::succeeded`,
+  `Cache::usable` for the ones to try, with a wait of 5 minutes that
+  doubles up to a day, and `Cache::misdirected`, which replaces
+  `Cache::remove`, for a 421 (§6). `Cache::clear` forgets everything, and
+  `Alternative::alt_used` makes the `Alt-Used` field (§5).
 - `whitetext` (`early-data` with `tls`): `client::Builder::early_data` lets
   the client send requests in TLS early data (0-RTT, RFC 8470), off by
   default. The request that opens a connection to a server with a known TLS

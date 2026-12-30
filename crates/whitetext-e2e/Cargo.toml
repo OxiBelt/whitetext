@@ -74,6 +74,9 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "client-cert",
     "concealed",
     "tls12",
+    # The connection scenarios (src/connections.rs).
+    "alt-svc",
+    "origin-frame",
     # The proxy and tunnel scenarios (src/proxy.rs).
     "bhttp",
     "cdn-loop",
