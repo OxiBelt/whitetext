@@ -139,6 +139,8 @@ mod connect_tcp;
 mod connect_udp;
 #[cfg(feature = "credential-protection")]
 mod credentials;
+#[cfg(feature = "delta-codings")]
+mod delta;
 #[cfg(feature = "compression-dictionary")]
 mod dictionary;
 #[cfg(feature = "digest-auth")]
@@ -221,6 +223,8 @@ pub use connect_tcp::TcpProxy;
 pub use connect_udp::UdpProxy;
 #[cfg(feature = "credential-protection")]
 pub use credentials::{DEFAULT_EXPOSED_PERIOD, DEFAULT_MAX_EXPOSED, ProtectCredentials};
+#[cfg(feature = "delta-codings")]
+pub use delta::{DEFAULT_MAX_INSTANCE, DEFAULT_MAX_STORED, DEFAULT_MAX_VERSIONS, DeltaEncode};
 #[cfg(feature = "compression-dictionary")]
 pub use dictionary::Dictionaries;
 #[cfg(feature = "digest-auth")]
@@ -363,6 +367,9 @@ pub struct Config {
     /// The alternative services advertised, and their field value.
     #[cfg(feature = "alt-svc")]
     pub(crate) alt_svc: Option<(whitetext_core::alt_svc::AltSvc, whitetext_core::HeaderValue)>,
+    /// The origins that `ORIGIN` frames list, in their serialization.
+    #[cfg(all(feature = "origin-frame", feature = "tls"))]
+    origins: Option<Vec<String>>,
     /// The `Forwarded` element added to requests (RFC 7239).
     #[cfg(feature = "forwarded")]
     pub(crate) forwarded: Option<Forwarding>,
@@ -382,6 +389,8 @@ impl Default for Config {
             http2: Some(whitetext_h2::Config::default()),
             #[cfg(feature = "alt-svc")]
             alt_svc: None,
+            #[cfg(all(feature = "origin-frame", feature = "tls"))]
+            origins: None,
             #[cfg(feature = "forwarded")]
             forwarded: None,
             on_upgrade: None,
@@ -402,6 +411,8 @@ impl std::fmt::Debug for Config {
         f.field("http2", &self.http2);
         #[cfg(feature = "alt-svc")]
         f.field("alt_svc", &self.alt_svc.as_ref().map(|(a, _)| a));
+        #[cfg(all(feature = "origin-frame", feature = "tls"))]
+        f.field("origins", &self.origins);
         #[cfg(feature = "forwarded")]
         f.field("forwarded", &self.forwarded);
         #[cfg(feature = "tls")]

@@ -35,9 +35,10 @@ extended-connect = ["h2", "whitetext-h2/extended-connect"]
 # order of their priorities.
 priority = ["h2", "whitetext-core/priority", "whitetext-h2/priority"]
 # The `ORIGIN` frame (RFC 8336): `whitetext::h2` gets the frame and the
-# Origin Set of a connection. They apply to `h2` only; the high-level client
-# uses a connection for one origin and leaves them off.
-origin-frame = ["h2", "whitetext-h2/origin-frame"]
+# Origin Set of a connection. They apply to `h2` only: with `h1` and `tls`,
+# the server lists its origins (`server::Builder::origins`), and the client
+# shares connections accordingly (`client::Builder::coalescing`).
+origin-frame = ["h2", "origin", "whitetext-h2/origin-frame"]
 # The WebSocket Protocol (RFC 6455): `whitetext::ws` (`whitetext-ws`), and
 # with `h1` `whitetext::websocket`, WebSocket connections of the client
 # (`ws://`) and the server over HTTP/1.1 `Upgrade`, and over `h2c` with
@@ -144,7 +145,8 @@ api-catalog = ["linkset", "whitetext-core/api-catalog"]
 # field and a cache of advertised alternatives, and with `h2` the `ALTSVC`
 # frame in `whitetext::h2`. With `h1`, the client keeps what servers
 # advertise (`Client::alternatives`) and the server advertises
-# (`server::Builder::alt_svc`); nothing connects to alternatives.
+# (`server::Builder::alt_svc`), and with `tls` the client sends requests to
+# them (`client::Builder::use_alternatives`).
 alt-svc = ["whitetext-core/alt-svc", "whitetext-h2?/alt-svc"]
 
 # Extensions, passed on to `whitetext-core`; see its manifest.
@@ -190,6 +192,11 @@ patch = ["whitetext-core/patch"]
 early-data = ["whitetext-core/early-data"]
 # Delta encoding negotiation (RFC 3229): `whitetext::delta`.
 delta = ["whitetext-core/delta"]
+# The delta codings `vcdiff` (RFC 3284), `gdiff` and `diffe`:
+# `whitetext::delta::DeltaCoding`, and with `h1` `server::DeltaEncode`,
+# which answers with deltas and with `gzip` or `deflate` compresses them,
+# and with `cache` `client::MemoryCache::deltas`, which asks for them.
+delta-codings = ["delta", "whitetext-core/delta-codings"]
 # Transparent content negotiation (RFC 2295): `whitetext::tcn`.
 tcn = ["whitetext-core/tcn"]
 # The QUERY method (RFC 10008): `whitetext::query`; enables `sf`.

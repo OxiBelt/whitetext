@@ -2,9 +2,11 @@
 //! open them that requests share.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use tokio::sync::watch;
+use tokio::time::Instant;
 use whitetext_core::{Request, RequestHead, Response};
 
 use crate::body::Body;
@@ -17,9 +19,10 @@ use crate::client::{Client, Inner, OnInformational, exchange};
 use crate::error::{Error, ErrorKind};
 use crate::tls::{ApplicationProtocol, TlsError};
 
+use super::Ready;
+
 /// How many connections a request tries when they close before taking it.
-/// Opening one for HTTP/2 and sending on it count separately.
-const TRIES: usize = 6;
+const TRIES: usize = 3;
 
 /// The connection attempts in progress, one per host.
 #[derive(Debug, Default)]
@@ -35,7 +38,7 @@ impl Attempts {
 
 /// An attempt, for the requests that wait for it.
 #[derive(Debug)]
-struct Attempt {
+pub(super) struct Attempt {
     done: watch::Receiver<Option<Ended>>,
     /// The HTTP/1.1 connection it opened, for the first that takes it.
     spare: Mutex<Option<Pooled>>,
@@ -62,6 +65,16 @@ enum Ended {
     /// The server speaks HTTP/1.1, on a connection for one request.
     Http1,
     Failed(Arc<Error>),
+}
+
+/// Whether and how a request can be sent again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Again {
+    No,
+    /// The server did not process it.
+    Refused,
+    /// The connection is for other origins than the request's.
+    Alone,
 }
 
 /// What a new connection is for the request that it was opened for.
@@ -92,91 +105,115 @@ impl Drop for Active {
 
 impl Client {
     /// Sends a prepared request over whichever protocol the server
-    /// selects. One that an HTTP/2 server refused unprocessed is sent once
-    /// more if its body is small and in memory.
+    /// selects. One that an HTTP/2 server refused unprocessed, or that got
+    /// a 421 on a connection shared with other origins, is sent once more if
+    /// its body is small and in memory.
     pub(super) async fn dispatch_negotiated(
         &self,
         key: &Key,
+        first: Option<Ready>,
         head: RequestHead,
         body: Body,
         on_informational: Option<&OnInformational>,
     ) -> Result<Response<Body>, Error> {
         let copy = h2::copy(&head, &body);
-        let early = self.may_go_early(&head, &body);
-        match self
-            .send_negotiated(key, head, body, on_informational, early)
-            .await
-        {
-            Err(error) if h2::is_refused(&error) => match copy {
-                Some((head, body)) => {
-                    self.send_negotiated(key, head, body, on_informational, false)
-                        .await
-                }
-                None => Err(error),
-            },
-            result => result,
+        let mut again = Again::No;
+        let result = self
+            .send_negotiated(key, first, head, body, on_informational, &mut again)
+            .await;
+        match copy {
+            Some((head, body)) if again != Again::No => {
+                drop(result);
+                self.send_negotiated(key, None, head, body, on_informational, &mut again)
+                    .await
+            }
+            _ => result,
         }
     }
 
-    /// With `early`, the request may go out in early data if it opens a
-    /// connection.
+    /// `again` is why the request is sent again, and becomes whether it can
+    /// be once more. The first time, it may go out in early data if it opens
+    /// a connection.
     async fn send_negotiated(
         &self,
         key: &Key,
+        mut first: Option<Ready>,
         mut head: RequestHead,
         mut body: Body,
         on_informational: Option<&OnInformational>,
-        mut early: bool,
+        again: &mut Again,
     ) -> Result<Response<Body>, Error> {
         let mut pool = true;
+        // A request that was misdirected stays off shared connections.
+        let shared = *again != Again::Alone;
+        let mut refused = *again == Again::Refused;
+        let mut early = *again == Again::No && self.may_go_early(key, &head, &body);
         for _ in 0..TRIES {
-            if let Some(connection) = self.inner.h2.live(key) {
-                match self
-                    .inner
-                    .h2
-                    .send_on(key, &connection, head, body, on_informational.cloned())
-                    .await
-                {
-                    Outcome::Done(result) => return result,
-                    Outcome::Unsent(unsent_head, unsent_body) => {
-                        (head, body) = (unsent_head, unsent_body);
-                        continue;
-                    }
-                }
-            }
-            // An idle HTTP/1.1 connection says nothing of what the server
-            // selects now, and an extended CONNECT needs HTTP/2.
-            let idle = if pool && head.protocol.is_none() {
-                self.inner.pool.take(key)
-            } else {
-                None
-            };
-            let reused = idle.is_some();
-            let pooled = match idle {
-                Some(pooled) => pooled,
+            let ready = match first.take() {
+                Some(ready) => ready,
                 None => {
                     let first = early.then_some((&head, on_informational));
-                    match self.negotiate(key, first).await? {
-                        Opened::Http1(pooled) => *pooled,
-                        Opened::Http2 => continue,
-                        Opened::Sent(sent) => {
-                            let response =
-                                self.response(key, &head, sent, on_informational).await?;
-                            if !is_too_early(&head, &response) {
-                                return Ok(response);
+                    match self
+                        .ready_negotiated(key, head.protocol.is_some(), pool, shared, first)
+                        .await
+                    {
+                        // The origin can still take it, whatever the method.
+                        Err(_) if refused && key.is_alternative() => {
+                            return Err(h2::refused());
+                        }
+                        ready => ready?,
+                    }
+                }
+            };
+            let (pooled, reused) = match ready {
+                Ready::Http1(pooled, reused) => (pooled, reused),
+                Ready::Sent(sent) => {
+                    let live = sent.http2().cloned();
+                    let result = self.response(key, &head, sent, on_informational).await;
+                    match &result {
+                        Ok(response) if is_too_early(&head, response) => {}
+                        Ok(response) => {
+                            if let Some(live) = live {
+                                self.is_misdirected(key, &live, response);
                             }
-                            // Now after the handshake.
-                            early = false;
+                            return result;
+                        }
+                        Err(error) => {
+                            if h2::is_refused(error) {
+                                *again = Again::Refused;
+                            }
+                            return result;
+                        }
+                    }
+                    // Now after the handshake.
+                    early = false;
+                    continue;
+                }
+                Ready::Http2(connection) => {
+                    match self
+                        .inner
+                        .h2
+                        .send_on(key, &connection, head, body, on_informational.cloned())
+                        .await
+                    {
+                        Outcome::Done(result) => {
+                            *again = match &result {
+                                Ok(response) if self.is_misdirected(key, &connection, response) => {
+                                    Again::Alone
+                                }
+                                Err(error) if h2::is_refused(error) => Again::Refused,
+                                _ => Again::No,
+                            };
+                            return result;
+                        }
+                        Outcome::Unsent(unsent_head, unsent_body) => {
+                            (head, body) = (unsent_head, unsent_body);
+                            refused = true;
                             continue;
                         }
                     }
                 }
             };
-            // The new connection is left to other requests.
-            if head.protocol.is_some() {
-                self.pool_slot(key).put(pooled);
-                return Err(TlsError::UnsupportedProtocol.into());
-            }
             let retry = if reused && head.method.is_idempotent() {
                 body.try_clone().map(|body| (head.clone(), body))
             } else {
@@ -190,8 +227,58 @@ impl Client {
                 (Err(error), Some(retry)) if exchange::is_stale(&error) => {
                     (head, body) = retry;
                     pool = false;
+                    refused = false;
                 }
                 (result, _) => return result,
+            }
+        }
+        *again = Again::Refused;
+        Err(h2::refused())
+    }
+
+    /// A connection to `key` for a request: its HTTP/2 connection, an idle
+    /// HTTP/1.1 one with `pool`, the HTTP/2 connection of another origin
+    /// only with `shared`, or a new one. With `http2`, for an extended
+    /// `CONNECT`, it must be HTTP/2. A new one sends `first` in early data
+    /// if possible.
+    pub(super) async fn ready_negotiated(
+        &self,
+        key: &Key,
+        http2: bool,
+        pool: bool,
+        shared: bool,
+        first: Option<First<'_>>,
+    ) -> Result<Ready, Error> {
+        for _ in 0..TRIES {
+            let live = self.inner.h2.live(key);
+            if let Some(connection) = live.filter(|l| shared || !l.is_shared_by(key)) {
+                return Ok(Ready::Http2(connection));
+            }
+            // An idle HTTP/1.1 connection says nothing of what the server
+            // selects now.
+            if pool
+                && !http2
+                && let Some(pooled) = self.inner.pool.take(key)
+            {
+                return Ok(Ready::Http1(pooled, true));
+            }
+            // One limit for looking the host up here and connecting.
+            let timeout = self.inner.connect_timeout(key);
+            let deadline = timeout.map(|timeout| Instant::now() + timeout);
+            let mut addresses = Vec::new();
+            if shared && let Some(connection) = self.coalesce(key, deadline, &mut addresses).await?
+            {
+                return Ok(Ready::Http2(connection));
+            }
+            match self.negotiate(key, &addresses, deadline, first).await? {
+                // The new connection is left to other requests.
+                Opened::Http1(pooled) if http2 => {
+                    self.pool_slot(key).put(*pooled);
+                    return Err(TlsError::UnsupportedProtocol.into());
+                }
+                Opened::Http1(pooled) => return Ok(Ready::Http1(*pooled, false)),
+                Opened::Http2 => {}
+                Opened::Sent(sent) => return Ok(Ready::Sent(sent)),
             }
         }
         Err(h2::refused())
@@ -216,11 +303,18 @@ impl Client {
     }
 
     /// Waits for the attempt to connect to `key`, starting one when there
-    /// is none, which sends `first`, a request without content, in early
-    /// data if possible.
-    async fn negotiate(&self, key: &Key, first: Option<First<'_>>) -> Result<Opened, Error> {
+    /// is none, until `deadline`. A new one goes to one of `addresses`, if
+    /// the host was looked up before, and sends `first`, a request without
+    /// content, in early data if possible.
+    async fn negotiate(
+        &self,
+        key: &Key,
+        addresses: &[SocketAddr],
+        deadline: Option<Instant>,
+        first: Option<First<'_>>,
+    ) -> Result<Opened, Error> {
         for _ in 0..TRIES {
-            let Some((attempt, started)) = self.attempt(key, first)? else {
+            let Some((attempt, started)) = self.attempt(key, addresses, first)? else {
                 return Ok(Opened::Http2);
             };
             let mut done = attempt.done.clone();
@@ -231,8 +325,8 @@ impl Client {
             };
             // The attempt has the same limit, but its timer stops with the
             // runtime of the request that started it.
-            let ended = match self.inner.config.connect_timeout {
-                Some(timeout) => tokio::time::timeout(timeout, ended).await,
+            let ended = match deadline {
+                Some(deadline) => tokio::time::timeout_at(deadline, ended).await,
                 None => Ok(ended.await),
             };
             let Ok(ended) = ended else {
@@ -248,7 +342,7 @@ impl Client {
                     let spare = attempt.spare().take();
                     return match spare {
                         Some(pooled) => Ok(Opened::Http1(Box::new(pooled))),
-                        None => self.inner.open(key).await,
+                        None => self.inner.open(key, addresses).await,
                     };
                 }
                 Some(Ended::Failed(error)) => return Err(h2::copy_error(&error)),
@@ -260,13 +354,15 @@ impl Client {
     }
 
     /// The attempt in progress to connect to `key`, or a new one; `None`
-    /// when the host has an HTTP/2 connection by now. It runs in a task of
-    /// its own, so that it goes on for the others when the request that
-    /// started it is dropped. Also tells whether the attempt is a new one,
-    /// which then sends `first` in early data if possible.
-    fn attempt(
+    /// when the host has an HTTP/2 connection of its own by now. It runs in
+    /// a task of its own, so that it goes on for the others when the request
+    /// that started it is dropped. Also tells whether the attempt is a new
+    /// one, which then goes to one of `addresses`, if there are any, and
+    /// sends `first` in early data if possible.
+    pub(super) fn attempt(
         &self,
         key: &Key,
+        addresses: &[SocketAddr],
         first: Option<First<'_>>,
     ) -> Result<Option<(Arc<Attempt>, bool)>, Error> {
         let Some(tls) = &self.inner.tls else {
@@ -277,7 +373,8 @@ impl Client {
             return Ok(Some((attempt, false)));
         }
         // An attempt leaves its connection before it is forgotten.
-        if self.inner.h2.live(key).is_some() {
+        let live = self.inner.h2.live(key);
+        if live.is_some_and(|live| !live.is_shared_by(key)) {
             return Ok(None);
         }
         let (tx, done) = watch::channel(None);
@@ -297,12 +394,13 @@ impl Client {
         };
         // Within the connect timeout, an attempt goes on without requests,
         // for later ones; else it ends with the last one that waits.
-        let timeout = self.inner.config.connect_timeout;
+        let timeout = self.inner.connect_timeout(key);
         let kept = timeout.map(|_| Arc::clone(&attempt));
         let first = first.map(|(head, on_informational)| (head.clone(), on_informational.cloned()));
+        let addresses = addresses.to_vec();
         tokio::spawn(async move {
             let opened = tokio::select! {
-                opened = task.open(first) => opened,
+                opened = task.open(&addresses, first) => opened,
                 () = tx.closed() => return,
             };
             let ended = match opened {
@@ -316,14 +414,19 @@ impl Client {
                 Ok(Opened::Sent(sent)) => {
                     let ended = match sent {
                         Sent::Http1(_) => Ended::Http1,
-                        Sent::Http2(_) => Ended::Http2,
+                        Sent::Http2(..) => Ended::Http2,
                     };
                     if let Some(attempt) = task.attempt.upgrade() {
                         *attempt.sent() = Some(sent);
                     }
                     ended
                 }
-                Err(error) => Ended::Failed(Arc::new(error)),
+                Err(error) => {
+                    // Maybe no request waits to hear of it.
+                    #[cfg(feature = "alt-svc")]
+                    task.inner.alt_svc.failed(&task.key);
+                    Ended::Failed(Arc::new(error))
+                }
             };
             // Requests that find no attempt from here on find what it
             // left: the HTTP/2 connection.
@@ -349,15 +452,16 @@ impl Active {
     /// Opens the connection, with `first` in early data if possible.
     async fn open(
         &self,
+        addresses: &[SocketAddr],
         first: Option<(RequestHead, Option<OnInformational>)>,
     ) -> Result<Opened, Error> {
         match first {
             Some((head, on_informational)) => {
                 self.inner
-                    .open_early(&self.key, &head, on_informational)
+                    .open_early(&self.key, addresses, &head, on_informational)
                     .await
             }
-            None => self.inner.open(&self.key).await,
+            None => self.inner.open(&self.key, addresses).await,
         }
     }
 }
@@ -376,8 +480,8 @@ impl Inner {
 
     /// Opens a connection to `key`. One for HTTP/2 becomes the host's
     /// unless it has one by now.
-    async fn open(&self, key: &Key) -> Result<Opened, Error> {
-        let io = self.connect_tls(key).await?;
+    async fn open(&self, key: &Key, addresses: &[SocketAddr]) -> Result<Opened, Error> {
+        let io = self.connect_tls(key, addresses).await?;
         self.opened(key, io, None, None).await
     }
 
@@ -386,10 +490,11 @@ impl Inner {
     async fn open_early(
         &self,
         key: &Key,
+        addresses: &[SocketAddr],
         head: &RequestHead,
         on_informational: Option<OnInformational>,
     ) -> Result<Opened, Error> {
-        let (io, in_flight) = self.connect_tls_early(key, false, head).await?;
+        let (io, in_flight) = self.connect_tls_early(key, addresses, false, head).await?;
         self.opened(key, io, in_flight, on_informational).await
     }
 
@@ -424,11 +529,15 @@ impl Inner {
                     }),
                     _ => None,
                 };
-                let connector = self.h2_connector(config);
-                let sent = self.h2.adopt(key, Stream::Tls(io), connector, first);
+                let mut connector = self.h2_connector(config);
+                let reach = self.reach(key, &io, &mut connector.config);
+                let io = Stream::Tls(io);
+                let sent = self.h2.adopt(key, io, connector, reach, first);
                 // Without an outcome, a request that went out is sent again
                 // on the connection that the host has.
-                Ok(sent.map_or(Opened::Http2, |sent| Opened::Sent(Sent::Http2(sent))))
+                Ok(sent.map_or(Opened::Http2, |(live, sent)| {
+                    Opened::Sent(Sent::Http2(live, sent))
+                }))
             }
             (ApplicationProtocol::Http2, None) => Err(TlsError::UnsupportedProtocol.into()),
         }
