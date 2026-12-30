@@ -197,6 +197,20 @@ impl SignatureRequest {
         }
     }
 
+    /// Asks for `component` too, after the others, unless it is one of them.
+    pub fn with_component(mut self, component: ComponentId) -> Self {
+        if !self.components.contains(&component) {
+            self.components.push(component);
+        }
+        self
+    }
+
+    /// Asks for no component, with the same parameters.
+    pub fn without_components(mut self) -> Self {
+        self.components.clear();
+        self
+    }
+
     /// Asks for a `created` time.
     pub fn with_created(mut self) -> Self {
         insert(&mut self.params, "created", BareItem::Boolean(true));

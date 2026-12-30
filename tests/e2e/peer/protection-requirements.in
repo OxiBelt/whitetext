@@ -1,0 +1,11 @@
+# The Python packages of the message protection peer image
+# (protection.Dockerfile): http-message-signatures (RFC 9421), http-ece (RFC
+# 8188) and cryptography, which both are made of and which signs for HOBA.
+# Update protection-requirements.txt from this file with pip-tools on Linux
+# with the Python of the image:
+#
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras \
+#     --output-file protection-requirements.txt protection-requirements.in
+cryptography==51.0.1
+http-ece==1.2.3
+http-message-signatures==3.1.0
