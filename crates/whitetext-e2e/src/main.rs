@@ -68,6 +68,8 @@
 //! - `compression-client <protocol> <base> <codings>` and
 //!   `compression-server <protocol> <port>`: content codings and
 //!   compression dictionaries ([`compression`]);
+//! - `delta-client <protocol> <base>` and `delta-server <protocol> <port>`:
+//!   delta encoding ([`deltas`]);
 //! - `form-client <protocol> <base> <whitetext | httpd | nginx>` and
 //!   `form-server <protocol> <port>`: forms and `multipart` bodies
 //!   ([`forms`]);
@@ -104,6 +106,7 @@ mod carddav;
 mod compression;
 mod cookies;
 mod data;
+mod deltas;
 mod drafts;
 mod early_data;
 mod fields;
@@ -197,6 +200,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      cookie-server <protocol> <port> | \
                      compression-client <protocol> <base> <codings> | \
                      compression-server <protocol> <port> | \
+                     delta-client <protocol> <base> | \
+                     delta-server <protocol> <port> | \
                      form-client <protocol> <base> <whitetext | httpd | nginx> | \
                      form-server <protocol> <port> | \
                      data-client <protocol> <base> <convert | store> | \
@@ -414,6 +419,16 @@ fn main() -> ExitCode {
         ["compression-server", protocol, port] => {
             match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
                 Ok(port) => runtime(report(compression::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["delta-client", protocol, base] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(deltas::client(protocol, base))),
+            Err(code) => code,
+        },
+        ["delta-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(deltas::server(protocol, port))),
                 Err(code) => code,
             }
         }
