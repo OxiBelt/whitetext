@@ -7,6 +7,9 @@ use std::io;
 #[derive(Debug)]
 pub struct Error {
     kind: ErrorKind,
+    /// Whether the body of the request failed, not the exchange.
+    #[cfg(all(feature = "h1", feature = "tls", feature = "alt-svc"))]
+    of_request_body: bool,
 }
 
 /// What went wrong.
@@ -149,7 +152,27 @@ pub enum ErrorKind {
 
 impl Error {
     pub(crate) fn new(kind: ErrorKind) -> Self {
-        Self { kind }
+        Self {
+            kind,
+            #[cfg(all(feature = "h1", feature = "tls", feature = "alt-svc"))]
+            of_request_body: false,
+        }
+    }
+
+    /// Notes that this is why the body of a request ended, for which the
+    /// server is not to blame.
+    #[cfg(feature = "h1")]
+    pub(crate) fn of_request_body(self) -> Self {
+        Self {
+            #[cfg(all(feature = "tls", feature = "alt-svc"))]
+            of_request_body: true,
+            ..self
+        }
+    }
+
+    #[cfg(all(feature = "h1", feature = "tls", feature = "alt-svc"))]
+    pub(crate) fn is_of_request_body(&self) -> bool {
+        self.of_request_body
     }
 
     /// What went wrong.
