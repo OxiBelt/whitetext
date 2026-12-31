@@ -31,8 +31,9 @@ impl IpTunnel {
     /// Carries packets between the tunnel and `device` until either ends,
     /// such as for a VPN client whose device is a TUN interface.
     ///
-    /// `on_event` sees every change of addresses and routes, with which
-    /// the application sets up its interface and routing table. What came
+    /// `on_event` sees every change of addresses and routes, and of DNS and
+    /// NAT64 configuration if this end expects it, with which the
+    /// application sets up its interface, routing table and resolver. What came
     /// before this call it has seen as events of [`recv`](Self::recv), and
     /// [`link`](Self::link) has it. Requests of the peer for addresses are
     /// refused: assign them before.
@@ -94,6 +95,8 @@ impl IpTunnel {
                         let _ = control.send(answer).await;
                     }
                     IpEvent::Addresses(_) | IpEvent::Routes(_) => on_event(&event),
+                    #[cfg(feature = "connect-ip-dns")]
+                    IpEvent::Dns(_) | IpEvent::Nat64(_) => on_event(&event),
                 }
             }
             Ok(())

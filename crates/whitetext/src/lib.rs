@@ -145,7 +145,9 @@
 //! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484), and with
 //! `h1` `client::Client::connect_ip` and `server::IpProxy`, whose tunnels
 //! carry the packets of the application or of its TUN interface, over TLS
-//! only (it enables `tls`); `connect-tcp` adds
+//! only (it enables `tls`); `connect-ip-dns` adds DNS and PREF64
+//! configuration (draft-ietf-masque-connect-ip-dns-07) to
+//! `whitetext::connect_ip` and its tunnels; `connect-tcp` adds
 //! `whitetext::connect_tcp`, template-driven TCP proxying
 //! (draft-ietf-httpbis-connect-tcp-18), and with `h1`
 //! `client::Client::connect_tcp` and `server::TcpProxy`; `bhttp` adds

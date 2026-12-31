@@ -9,6 +9,8 @@ use whitetext_core::connect_ip::{
     IpPrefix, Link, PacketInfo, ROUTE_ADVERTISEMENT, Rejection, RequestedAddress, Role, RouteSet,
     decode_datagram, decrement_hop_limit, echo_reply, encode_ip_packet, parse_packet,
 };
+#[cfg(feature = "connect-ip-dns")]
+use whitetext_core::connect_ip::{DNS_ASSIGN, DnsConfiguration, Nat64Prefix, PREF64};
 
 use crate::capsule::{Receiver, Sender, Tunnel};
 use crate::error::Error;
@@ -69,6 +71,54 @@ use crate::error::Error;
 /// peer checks the MTU (§7.2): [`relay`](Self::relay) does, and
 /// [`reply_to_echo`](Self::reply_to_echo) is for applications that read
 /// the packets.
+#[cfg_attr(
+    feature = "connect-ip-dns",
+    doc = r#"
+# DNS
+
+A proxy may also have DNS and NAT64 configuration for its clients
+(draft-ietf-masque-connect-ip-dns-07), which arrives as [`IpEvent::Dns`]
+and [`IpEvent::Nat64`] once the tunnel is told to
+[expect](Self::expect_dns) it. The tunnel does not resolve names. That is
+for the application, or for the system's resolver that it sets up:
+
+```no_run
+# #[cfg(feature = "h1")]
+# async fn run(
+#     client: whitetext::client::Client,
+#     template: whitetext::connect_ip::Template,
+#     query: String,
+# ) -> Result<(), Box<dyn std::error::Error>> {
+use whitetext::connect_ip::{DnsConfiguration, IpEvent, Scope};
+use whitetext::uri_template::Variables;
+
+let mut tunnel = client.connect_ip(&template, &Scope::any()).await?;
+tunnel.expect_dns(true);
+while let Some(event) = tunnel.recv().await {
+    let IpEvent::Dns(configurations) = event? else { continue };
+    let name = "wiki.corp.example".parse()?;
+    let Some(responsible) = DnsConfiguration::select(&configurations, &name) else {
+        continue; // Not a name for the tunnel's nameservers.
+    };
+    for nameserver in responsible.usable_nameservers() {
+        if let Some(template) = nameserver.doh_template() {
+            // `query` is the DNS message in base64url (RFC 8484 §4.1).
+            let mut variables = Variables::new();
+            variables.set("dns", query.as_str());
+            let uri = template.expand_with_limit(&variables, 8 * 1024)?;
+            // On the connection of the tunnel, if the proxy itself serves
+            // it and the connection takes more requests (§3.5). Queries to
+            // another server go outside the tunnel here, where others see
+            // them (§5), unless the system routes them into it.
+            let answer = client.get(&uri).await?;
+            println!("{}", answer.head.status);
+        }
+    }
+}
+# Ok(())
+# }
+```"#
+)]
 #[derive(Debug)]
 pub struct IpTunnel {
     sender: IpSender,
@@ -125,6 +175,25 @@ impl IpTunnel {
     /// Advertises routes: see [`IpSender::advertise_routes`].
     pub async fn advertise_routes(&mut self, routes: RouteSet) -> Result<(), Error> {
         self.sender.advertise_routes(routes).await
+    }
+
+    /// Sends DNS configurations: see [`IpSender::assign_dns`].
+    #[cfg(feature = "connect-ip-dns")]
+    pub async fn assign_dns(&mut self, configurations: &[DnsConfiguration]) -> Result<(), Error> {
+        self.sender.assign_dns(configurations).await
+    }
+
+    /// Sends NAT64 prefixes: see [`IpSender::assign_nat64`].
+    #[cfg(feature = "connect-ip-dns")]
+    pub async fn assign_nat64(&mut self, prefixes: &[Nat64Prefix]) -> Result<(), Error> {
+        self.sender.assign_nat64(prefixes).await
+    }
+
+    /// Whether to take the DNS configurations and NAT64 prefixes of the
+    /// peer: see [`IpReceiver::expect_dns`].
+    #[cfg(feature = "connect-ip-dns")]
+    pub fn expect_dns(&mut self, expected: bool) {
+        self.receiver.expect_dns(expected);
     }
 
     /// The next event: see [`IpReceiver::recv`].
@@ -186,6 +255,18 @@ pub enum IpEvent {
     /// ones (§4.7.3). At a proxy they do not count until
     /// [`IpReceiver::accept_routes`].
     Routes(RouteSet),
+    /// The DNS configurations that the peer now has for this end, in place
+    /// of the earlier ones; none when it withdraws them
+    /// (draft-ietf-masque-connect-ip-dns-07 §3.4). Only if this end
+    /// [expects](IpReceiver::expect_dns) them.
+    #[cfg(feature = "connect-ip-dns")]
+    Dns(Vec<DnsConfiguration>),
+    /// The NAT64 prefixes that this end can now use, in place of the earlier
+    /// ones; none when there are no more
+    /// (draft-ietf-masque-connect-ip-dns-07 §4.1). Only if this end
+    /// [expects](IpReceiver::expect_dns) them.
+    #[cfg(feature = "connect-ip-dns")]
+    Nat64(Vec<Nat64Prefix>),
 }
 
 /// The sending half of an [`IpTunnel`].
@@ -286,6 +367,34 @@ impl IpSender {
         self.inner.send(&capsule).await
     }
 
+    /// Gives the peer `configurations`, all that it has from now on, or
+    /// withdraws them with none (draft-ietf-masque-connect-ip-dns-07 §3.4).
+    /// Whether the peer uses them is up to it.
+    ///
+    /// Fails with [`ErrorKind::IpCapsule`], sending nothing, before this end
+    /// [advertised](Self::advertise_routes) its routes, or if a
+    /// configuration is not valid: see [`Link::assign_dns`]. The size is not
+    /// checked: a peer ends the tunnel over a capsule that is longer than it
+    /// takes ([`DEFAULT_MAX_VALUE_LEN`] in this crate).
+    ///
+    /// [`DEFAULT_MAX_VALUE_LEN`]: crate::capsule::DEFAULT_MAX_VALUE_LEN
+    ///
+    /// [`ErrorKind::IpCapsule`]: crate::ErrorKind::IpCapsule
+    #[cfg(feature = "connect-ip-dns")]
+    pub async fn assign_dns(&mut self, configurations: &[DnsConfiguration]) -> Result<(), Error> {
+        let capsule = lock(&self.link).assign_dns(configurations)?;
+        self.inner.send(&capsule).await
+    }
+
+    /// Tells the peer of `prefixes`, those of all NAT64 translators that it
+    /// can use from now on, or withdraws them with none
+    /// (draft-ietf-masque-connect-ip-dns-07 §4.1).
+    #[cfg(feature = "connect-ip-dns")]
+    pub async fn assign_nat64(&mut self, prefixes: &[Nat64Prefix]) -> Result<(), Error> {
+        let capsule = lock(&self.link).assign_nat64(prefixes)?;
+        self.inner.send(&capsule).await
+    }
+
     /// The addresses and routes of both ends as they are now.
     pub fn link(&self) -> Link {
         lock(&self.link).clone()
@@ -329,6 +438,11 @@ impl IpReceiver {
                     capsule_type: ADDRESS_ASSIGN | ADDRESS_REQUEST | ROUTE_ADVERTISEMENT,
                     ..
                 }) => Err(InvalidIpCapsule::TOO_LONG.into()),
+                #[cfg(feature = "connect-ip-dns")]
+                Ok(Event::Skipped {
+                    capsule_type: DNS_ASSIGN | PREF64,
+                    ..
+                }) if lock(&self.link).expects_dns() => Err(InvalidIpCapsule::TOO_LONG.into()),
                 Ok(_) => Ok(None),
                 Err(error) => Err(error),
             };
@@ -356,6 +470,18 @@ impl IpReceiver {
     /// the next [`recv`](Self::recv).
     pub fn accept_addresses(&mut self, addresses: &[AssignedAddress]) {
         lock(&self.link).accept_addresses(addresses);
+    }
+
+    /// Whether this end takes the DNS configurations and NAT64 prefixes of
+    /// its peer, as [`IpEvent::Dns`] and [`IpEvent::Nat64`]. It does not at
+    /// first, and drops them. Call this before the first
+    /// [`recv`](Self::recv), or those that a proxy sends at once are lost.
+    ///
+    /// Only expect them from a peer that you trust to direct your
+    /// connections: see [`Link::expect_dns`].
+    #[cfg(feature = "connect-ip-dns")]
+    pub fn expect_dns(&mut self, expected: bool) {
+        lock(&self.link).expect_dns(expected);
     }
 
     /// Assigns the peer `addresses` with the capsule that it returns, for
@@ -403,6 +529,10 @@ impl IpReceiver {
             IpCapsule::RouteAdvertisement(ranges) => {
                 IpEvent::Routes(RouteSet::from_ranges(ranges).unwrap_or_default())
             }
+            #[cfg(feature = "connect-ip-dns")]
+            IpCapsule::DnsAssign(configurations) => IpEvent::Dns(configurations),
+            #[cfg(feature = "connect-ip-dns")]
+            IpCapsule::Pref64(prefixes) => IpEvent::Nat64(prefixes),
             _ => return Ok(None),
         }))
     }
