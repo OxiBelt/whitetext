@@ -1,4 +1,5 @@
-"""The IP proxying scenarios of the Docker end-to-end matrix (RFC 9484):
+"""The IP proxying scenarios of the Docker end-to-end matrix (RFC 9484,
+draft-ietf-masque-connect-ip-dns-07):
 `Client::connect_ip` and `server::IpProxy` between two hosts with network
 interfaces of the kernel.
 
@@ -13,6 +14,9 @@ The client first asks for a target that the proxy does not route and gets
 Then the source takes the addresses that the proxy assigned, and with the
 kernel's sockets, for each IP version:
 
+- `names`: has the C library's resolver look up a short name, with the
+  nameservers and the search domain that the proxy sent; the target answers
+  the query, which goes through the tunnel;
 - `udp`: gets `echo:` and its datagram back from the target;
 - `unused`: has the target send to an address that the proxy did not
   lease; the target gets Destination Unreachable, and tells;
@@ -60,13 +64,17 @@ SUITE_PROXY_PORT = 8445
 SUITE_PROTOCOL = "http1-tls"
 TEMPLATE_PATH = "/.well-known/masque/ip/{target}/{ipproto}/"
 REFUSAL = "502 destination_ip_prohibited"
+# What the client prints of the proxy's DNS and PREF64 configuration.
+NAMES = ("nameservers: 2001:db8::1:0:0:fe 192.0.2.254", "nat64: 64:ff9b::/96")
 # What each check gives, by IP version: the type and code of ICMP errors.
 RESULTS = {
     4: {
+        "names": "192.0.2.254",
         "udp": "echo:whitetext-e2e", "unused": "3/1", "too big": "3/4 mtu 1400",
         "expired": "11/0", "tcp": "echo",
     },
     6: {
+        "names": "2001:db8::1:0:0:fe",
         "udp": "echo:whitetext-e2e", "unused": "1/3", "too big": "2/0 mtu 1400",
         "expired": "3/0", "tcp": "echo",
     },
@@ -108,7 +116,7 @@ def servers(protocols: list[str]) -> list[str]:
 
 def expected(version: str, ipv6: bool) -> str:
     """The output of the client."""
-    lines = [REFUSAL, version]
+    lines = [REFUSAL, version, *NAMES]
     for ip in (4, 6) if ipv6 else (4,):
         lines += [f"{ip} {check}: {result}" for check, result in RESULTS[ip].items()]
     return "\n".join(lines) + "\n"

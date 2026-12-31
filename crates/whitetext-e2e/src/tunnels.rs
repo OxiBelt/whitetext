@@ -4,19 +4,24 @@
 //! and go to a container with one (`tests/e2e/peer/ip_stack.py`): a TUN
 //! interface of the kernel, joined to this peer by UDP datagrams. A
 //! datagram is an IP packet, or a message that starts with a letter that no
-//! IP version does: `s` and the addresses for the interface, `w` once it
+//! IP version does: `s` and what the interface is set up with (its
+//! addresses, nameservers and search domains, `|` between them), `w` once it
 //! has them, `r` and the results of the checks, which end the tunnel.
 //!
 //! - `ip-server <protocol> <port> <stack>`: `server::IpProxy` with the
 //!   default template on an `IpNetwork` whose device is `stack`. It leases
 //!   addresses of 192.0.2.0/25 and 2001:db8::/112, routes only
 //!   192.0.2.192/26 and 2001:db8:0:0:1::/80, and takes packets of up to
-//!   [`MTU`] bytes. Without TLS it expects a proxy in front that ended it.
+//!   [`MTU`] bytes. It has the nameservers [`NAMESERVERS`] for
+//!   [`INTERNAL`] and a NAT64 prefix for its clients
+//!   (draft-ietf-masque-connect-ip-dns-07). Without TLS it expects a proxy
+//!   in front that ended it.
 //! - `ip-client <protocol> <template> <stack>`: asks for
 //!   [`PROHIBITED`], which the proxy does not route, then opens a tunnel for
 //!   any target and relays it to `stack` until the results of its checks
 //!   come. It prints the refusal's status and `Proxy-Status` error, the
-//!   HTTP version and the results.
+//!   HTTP version, the nameservers for [`INTERNAL_HOST`] that are in the
+//!   tunnel, the NAT64 prefixes and the results.
 
 use std::io;
 use std::net::IpAddr;
@@ -25,7 +30,8 @@ use std::time::Duration;
 
 use tokio::net::UdpSocket;
 use whitetext::connect_ip::{
-    AddressPool, IpEvent, IpNetwork, IpPrefix, IpTunnel, PacketDevice, Scope, ScopeTarget, Template,
+    AddressPool, DnsConfiguration, DomainName, IpEvent, IpNetwork, IpPrefix, IpTunnel, Nameserver,
+    Nat64Prefix, PacketDevice, Scope, ScopeTarget, Template,
 };
 use whitetext::proxy_status::ProxyStatus;
 use whitetext::server::IpProxy;
@@ -41,6 +47,13 @@ const POOLS: [&str; 2] = ["192.0.2.0/25", "2001:db8::/112"];
 const ROUTES: [&str; 2] = ["192.0.2.192/26", "2001:db8:0:0:1::/80"];
 /// A target that the proxy does not route.
 const PROHIBITED: &str = "198.51.100.0/24";
+/// The nameservers of the target.
+const NAMESERVERS: [&str; 2] = ["192.0.2.254", "2001:db8::1:0:0:fe"];
+/// The domain that they resolve, also a search domain, and a name in it.
+const INTERNAL: &str = "internal.corp.example";
+const INTERNAL_HOST: &str = "host.internal.corp.example";
+/// The protocol of unencrypted DNS, for routes.
+const UDP: u8 = 17;
 /// How long the client may take.
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// How often a message is repeated until its answer.
@@ -48,6 +61,11 @@ const REPEAT: Duration = Duration::from_millis(200);
 
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+fn join(items: &[impl ToString]) -> String {
+    let items: Vec<_> = items.iter().map(ToString::to_string).collect();
+    items.join(" ")
 }
 
 fn prefix(prefix: &str) -> Result<IpPrefix, String> {
@@ -75,12 +93,14 @@ impl Stack {
         })
     }
 
-    /// Gives the interface `addresses`.
-    async fn set_up(&self, addresses: &[IpAddr]) -> Result<(), String> {
-        let mut message = "s".to_owned();
-        for address in addresses {
-            message.push_str(&format!(" {address}"));
-        }
+    /// Gives the interface `settings`.
+    async fn set_up(&self, settings: &Settings) -> Result<(), String> {
+        let message = format!(
+            "s{}|{}|{}",
+            join(&settings.addresses),
+            join(&settings.nameservers),
+            join(&settings.search)
+        );
         let mut buf = [0; 2048];
         loop {
             // It may not listen yet.
@@ -137,6 +157,16 @@ pub(crate) async fn server(protocol: &str, port: u16, stack: &str) -> Result<(),
         .map(prefix)
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
+    let nameservers = NAMESERVERS.map(str::parse).into_iter();
+    let nameservers: Vec<IpAddr> = nameservers.collect::<Result<_, _>>().map_err(text)?;
+    let internal: DomainName = INTERNAL.parse().map_err(text)?;
+    let dns = DnsConfiguration {
+        nameservers: vec![Nameserver::unencrypted(nameservers)],
+        internal_domains: vec![internal.clone()],
+        search_domains: vec![internal],
+    };
+    let network = network.dns([dns]).map_err(text)?;
+    let network = network.nat64([Nat64Prefix::WELL_KNOWN]).map_err(text)?;
     let (network, driver) = network.routes(routes).build(Stack::connect(stack).await?);
     // Requests are matched by path and query only.
     let template = Template::parse(&format!(
@@ -187,28 +217,54 @@ async fn exchange(protocol: &str, template: &str, stack: &str) -> Result<String,
         .connect_ip(&template, &Scope::any())
         .await
         .map_err(|error| format!("tunnel refused: {error}"))?;
-    let addresses = addresses(&mut tunnel).await?;
+    tunnel.expect_dns(true);
+    let settings = settings(&mut tunnel).await?;
     let device = Stack::connect(stack).await?;
-    device.set_up(&addresses).await?;
+    device.set_up(&settings).await?;
     let relayed = tunnel.relay(&device, |_| {}).await;
     relayed.map_err(|error| format!("the tunnel failed: {error}"))?;
     let results = device.results.lock().ok().and_then(|mut slot| slot.take());
     Ok(format!(
-        "{} {error}\n{}\n{}",
+        "{} {error}\n{}\nnameservers: {}\nnat64: {}\n{}",
         refusal.status.as_u16(),
         transport::version(protocol),
+        join(&settings.nameservers),
+        join(&settings.nat64),
         results.ok_or("the proxy ended the tunnel")?
     ))
 }
 
-/// The addresses that the proxy assigns, once its routes came too.
-async fn addresses(tunnel: &mut IpTunnel) -> Result<Vec<IpAddr>, String> {
+/// What the proxy has for the client's host.
+struct Settings {
+    addresses: Vec<IpAddr>,
+    /// The nameservers for [`INTERNAL_HOST`].
+    nameservers: Vec<IpAddr>,
+    search: Vec<String>,
+    nat64: Vec<Nat64Prefix>,
+}
+
+/// Reads what the proxy sends at once, of which the NAT64 prefixes come
+/// last.
+async fn settings(tunnel: &mut IpTunnel) -> Result<Settings, String> {
     loop {
         let event = tunnel.recv().await.ok_or("the proxy ended the tunnel")?;
-        if let IpEvent::Routes(_) = event.map_err(text)? {
+        if let IpEvent::Nat64(nat64) = event.map_err(text)? {
             let link = tunnel.link();
+            let host = INTERNAL_HOST.parse().map_err(text)?;
+            let dns = DnsConfiguration::select(link.dns(), &host).ok_or("no nameservers")?;
+            let nameservers = dns.usable_nameservers().into_iter();
+            let nameservers = nameservers.filter(|n| n.is_unencrypted());
+            let routed = |address: &IpAddr| link.peer_routes().contains(*address, UDP);
             let assigned = link.local_addresses().iter();
-            return Ok(assigned.map(|a| a.prefix.addr()).collect());
+            return Ok(Settings {
+                addresses: assigned.map(|a| a.prefix.addr()).collect(),
+                nameservers: nameservers
+                    .flat_map(|n| n.addresses())
+                    .filter(routed)
+                    .collect(),
+                search: dns.search_domains.iter().map(|d| d.to_string()).collect(),
+                nat64,
+            });
         }
     }
 }

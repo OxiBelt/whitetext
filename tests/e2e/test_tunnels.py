@@ -135,7 +135,9 @@ class PeerTest(unittest.TestCase):
     def test_the_results_are_those_of_the_checks(self) -> None:
         checks = re.search(r"^CHECKS = \{(.*?)^\}", STACK_SOURCE, re.M | re.S)
         assert checks is not None
-        names = re.findall(r'"([a-z ]+)": check_', checks[1])
+        # The first one also takes the nameservers.
+        self.assertIn('"names": lambda version: check_names(', STACK_SOURCE)
+        names = ["names", *re.findall(r'"([a-z ]+)": check_', checks[1])]
         for results in tunnels.RESULTS.values():
             self.assertEqual(list(results), names)
 
@@ -155,6 +157,12 @@ class PeerTest(unittest.TestCase):
             self.assertIn(host, route)
             self.assertIn(unleased, pool)
             self.assertFalse(pool.overlaps(route))
+        self.assertEqual(
+            re.search(r'const NAMESERVERS: \[&str; 2\] = \["(.*)", "(.*)"\];', RUST_SOURCE)
+            .groups(),
+            tuple(str(host) for host in addresses("HOSTS")),
+        )
+        self.assertIn(f"const INTERNAL_HOST: &str = {constant('INTERNAL_HOST')};", RUST_SOURCE)
         self.assertIn("const MTU: u16 = 1400;", RUST_SOURCE)
         self.assertEqual(constant("PORT"), str(tunnels.STACK_PORT))
         self.assertGreater(int(constant("TOO_BIG")), 1400)
