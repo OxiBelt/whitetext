@@ -181,6 +181,10 @@ impl BindViolation {
     /// extension is that long.
     pub const TOO_LONG: Self = Self("capsule longer than its fields");
 
+    /// More answers wait to be sent than an end holds back: the peer asks
+    /// for contexts but does not read (§9).
+    pub const BACKLOG: Self = Self("too many capsules left unread");
+
     /// What is wrong.
     pub fn reason(&self) -> &'static str {
         self.0
