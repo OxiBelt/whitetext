@@ -3,7 +3,7 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use super::super::{Capsule, Direction, Event, SessionError, StreamId};
+use super::super::{Capsule, Direction, Event, MAX_STREAMS, SessionError, StreamId};
 use super::send::SendHalf;
 use super::{
     CloseReason, DATAGRAM_OVERHEAD, Session, SessionEvent, Stream, StreamError, stream_limit,
@@ -17,29 +17,41 @@ pub(super) struct Credit {
     /// The limit that the peer has.
     pub(super) max: u64,
     window: u64,
+    /// By how much the limit grows at least.
+    step: u64,
     /// The greatest limit that can be sent.
     ceiling: u64,
 }
 
 impl Credit {
-    pub(super) fn new(max: u64, window: u64, ceiling: u64) -> Self {
+    /// For the bytes of a stream or of all.
+    pub(super) fn data(max: u64, window: u64) -> Self {
         Self {
             consumed: 0,
             max,
             window,
-            ceiling,
+            step: window / 2,
+            ceiling: varint::MAX,
         }
     }
 
-    pub(super) fn data(max: u64, window: u64) -> Self {
-        Self::new(max, window, varint::MAX)
+    /// For streams of the peer, of which each that ends makes room for
+    /// another.
+    pub(super) fn streams(max: u64, window: u64) -> Self {
+        Self {
+            consumed: 0,
+            max: max.min(MAX_STREAMS),
+            window,
+            step: 1,
+            ceiling: MAX_STREAMS,
+        }
     }
 
-    /// The limit to send, once half of the window is used up.
+    /// The limit to send, once a step of the window is used up.
     fn due(&mut self) -> Option<u64> {
         let target = self.consumed.saturating_add(self.window).min(self.ceiling);
         let more = target.checked_sub(self.max)?;
-        if more == 0 || more < self.window / 2 {
+        if more == 0 || more < self.step {
             return None;
         }
         self.max = target;

@@ -97,6 +97,7 @@ async fn write(shared: &Shared, writer: &mut Writer) {
         };
         if result.is_err() {
             // What arrived before may tell why, and how the session ended.
+            shared.set_unwritable();
             tokio::select! {
                 _ = shared.closed() => {}
                 () = sleep(CLOSE_TIMEOUT) => shared.lock().session.abort(),

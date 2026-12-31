@@ -309,3 +309,25 @@ async fn a_server_without_it_is_not_asked() {
         ErrorKind::Http2Send(SendError::WebTransportDisabled)
     ));
 }
+
+#[tokio::test]
+async fn no_session_after_a_response_that_refuses() {
+    let (tx, mut upgrades) = mpsc::channel(1);
+    // As if a layer around the service refused what it accepted.
+    let service = move |request: Request<Body>| {
+        let tx = tx.clone();
+        async move {
+            let accept = Accept::read(request, &AllowedOrigins::Same).unwrap();
+            let (mut response, upgrade) = accept.accept();
+            tokio::spawn(async move { tx.send(upgrade.await.is_ok()).await });
+            response.head.status = StatusCode::FORBIDDEN;
+            response
+        }
+    };
+    let port = start(server(), service).await;
+    let client = client().build();
+    let uri = format!("https://localhost:{port}/");
+    let error = within(client.webtransport(&uri)).await.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::TunnelRefused(_)));
+    assert_eq!(within(upgrades.recv()).await, Some(false));
+}

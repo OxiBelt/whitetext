@@ -100,7 +100,7 @@ impl SendStream {
             if state.session.close_reason().is_some() {
                 return Poll::Ready(None);
             }
-            state.writing.insert(self.id, cx.waker().clone());
+            state.wait_to_write(self.id, cx);
             Poll::Pending
         })
         .await
@@ -116,7 +116,7 @@ impl AsyncWrite for SendStream {
         let mut state = self.session.lock();
         match state.session.write(self.id, data) {
             Err(StreamError::Blocked) => {
-                state.writing.insert(self.id, cx.waker().clone());
+                state.wait_to_write(self.id, cx);
                 Poll::Pending
             }
             result => Poll::Ready(result.map_err(io_error)),
@@ -139,7 +139,7 @@ impl AsyncWrite for SendStream {
 impl Drop for SendStream {
     fn drop(&mut self) {
         let mut state = self.session.lock();
-        state.writing.remove(&self.id);
+        state.stop_writing(self.id);
         state.session.reset(self.id, 0);
     }
 }
@@ -183,7 +183,7 @@ impl AsyncRead for RecvStream {
                 Poll::Ready(Ok(()))
             }
             Err(StreamError::Blocked) => {
-                state.reading.insert(this.id, cx.waker().clone());
+                state.wait_to_read(this.id, cx);
                 Poll::Pending
             }
             Err(error) => Poll::Ready(Err(io_error(error))),
@@ -194,7 +194,7 @@ impl AsyncRead for RecvStream {
 impl Drop for RecvStream {
     fn drop(&mut self) {
         let mut state = self.session.lock();
-        state.reading.remove(&self.id);
+        state.stop_reading(self.id);
         state.session.stop(self.id, 0);
     }
 }

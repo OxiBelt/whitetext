@@ -117,7 +117,21 @@ fn sessions_start_with_settings_and_field() {
     c.recv(&update).unwrap();
     assert_eq!(c.webtransport_limits(id).unwrap().remote, limits(200));
     let next = c.send_request(&webtransport(None), false).unwrap();
+    // A session starts only with a response that accepts it.
+    pump(&mut c, &mut s);
+    assert_eq!(c.webtransport_limits(next), None);
+    assert_eq!(s.webtransport_limits(next), None);
+    s.send_response(next, &ResponseHead::new(StatusCode::OK), false)
+        .unwrap();
+    pump(&mut c, &mut s);
     assert_eq!(c.webtransport_limits(next).unwrap().remote.max_data, 7);
+    let refused = c.send_request(&webtransport(None), false).unwrap();
+    pump(&mut c, &mut s);
+    s.send_response(refused, &ResponseHead::new(StatusCode::FORBIDDEN), false)
+        .unwrap();
+    pump(&mut c, &mut s);
+    assert_eq!(c.webtransport_limits(refused), None);
+    assert_eq!(s.webtransport_limits(refused), None);
     // Other requests have none.
     let other = c.send_request(&get("/"), true).unwrap();
     assert_eq!(c.webtransport_limits(other), None);
