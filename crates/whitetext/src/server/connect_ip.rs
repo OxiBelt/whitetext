@@ -64,6 +64,11 @@ const BEGIN_TIMEOUT: Duration = Duration::from_secs(30);
 /// as large as the IPv6 minimum MTU, or its tunnel ends after 30 seconds
 /// (§7.2): see [`verify_mtu`](Self::verify_mtu).
 ///
+/// With the `connect-ip-dns` feature, clients also get the nameservers and
+/// NAT64 prefixes of the network
+/// (draft-ietf-masque-connect-ip-dns-07), if it has any. The proxy ignores
+/// those that a client sends.
+///
 /// An open IP proxy sends whatever its clients like under the proxy's
 /// name, so serve authenticated clients only (§11): with a client
 /// certificate, or with a service such as `RequireBasic` around this one.
@@ -283,10 +288,15 @@ async fn serve(
     };
     let probed = verify_mtu.then(|| client.probe_source()).flatten();
     let probe_id = client.probe_id;
+    #[cfg(feature = "connect-ip-dns")]
+    let names = attachment.announce_names(&control);
+    #[cfg(not(feature = "connect-ip-dns"))]
+    let names = std::future::pending::<std::convert::Infallible>();
     let reader = async {
         tokio::select! {
             read = client.read(receiver) => read,
             error = probe(probed, probe_id, &control, answer) => Err(error),
+            never = names => match never {},
         }
     };
     let end = End {

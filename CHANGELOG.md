@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `connect-ip-dns`, `connect_ip::IpNetwork` tells the
+  clients of `server::IpProxy` their nameservers and NAT64 prefixes
+  (draft-ietf-masque-connect-ip-dns-07), which `IpNetworkBuilder::dns` and
+  `nat64` set, and `IpNetwork::set_dns` and `set_nat64` change while
+  tunnels are open.
 - `whitetext`: the `connect-ip-dns` feature, off by default, brings the DNS
   and PREF64 configuration of draft-ietf-masque-connect-ip-dns-07 to
   `connect_ip::IpTunnel`. After `expect_dns`, what the proxy sends arrives

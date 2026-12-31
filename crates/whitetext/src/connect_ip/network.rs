@@ -1,6 +1,9 @@
 //! The network of an IP proxy: its packet device, shared by the tunnels
 //! of all its clients.
 
+#[cfg(feature = "connect-ip-dns")]
+mod names;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
@@ -61,6 +64,33 @@ const ROUTER: u64 = u64::MAX;
 /// # Ok(())
 /// # }
 /// ```
+#[cfg_attr(
+    feature = "connect-ip-dns",
+    doc = r#"
+It may also have nameservers and NAT64 translators for the clients
+(draft-ietf-masque-connect-ip-dns-07), here for a part of all names, and
+change them later:
+
+```no_run
+# async fn run(
+#     builder: whitetext::connect_ip::IpNetworkBuilder,
+#     tun: impl whitetext::connect_ip::PacketDevice + 'static,
+# ) -> Result<(), Box<dyn std::error::Error>> {
+use whitetext::connect_ip::{DnsConfiguration, Nameserver};
+
+let office = DnsConfiguration {
+    nameservers: vec![Nameserver::unencrypted(["192.0.2.53".parse()?])],
+    internal_domains: vec!["corp.example".parse()?],
+    search_domains: vec!["corp.example".parse()?],
+};
+let (network, driver) = builder.dns([office])?.build(tun);
+tokio::spawn(driver);
+// The nameserver is gone.
+network.set_dns([])?;
+# Ok(())
+# }
+```"#
+)]
 #[derive(Clone)]
 pub struct IpNetwork {
     shared: Arc<Shared>,
@@ -88,6 +118,8 @@ impl IpNetwork {
             max_addresses: 1,
             mtu: None,
             decrement: true,
+            #[cfg(feature = "connect-ip-dns")]
+            names: names::Names::default(),
         }
     }
 
@@ -166,6 +198,8 @@ impl IpNetwork {
             leases,
             routes,
             routers,
+            #[cfg(feature = "connect-ip-dns")]
+            for_network: names::is_for_network(scope),
             packets: tokio::sync::Mutex::new(packets),
         })
     }
@@ -183,6 +217,8 @@ pub struct IpNetworkBuilder {
     max_addresses: usize,
     mtu: Option<u16>,
     decrement: bool,
+    #[cfg(feature = "connect-ip-dns")]
+    names: names::Names,
 }
 
 impl IpNetworkBuilder {
@@ -314,6 +350,8 @@ impl IpNetworkBuilder {
             max_addresses: self.max_addresses,
             mtu: self.mtu,
             decrement: self.decrement,
+            #[cfg(feature = "connect-ip-dns")]
+            names: watch::Sender::new(self.names),
         });
         let (outgoing, queue) = mpsc::channel(DEVICE_QUEUE);
         let network = IpNetwork {
@@ -383,6 +421,9 @@ struct Shared {
     max_addresses: usize,
     mtu: Option<u16>,
     decrement: bool,
+    /// What clients are told about names.
+    #[cfg(feature = "connect-ip-dns")]
+    names: watch::Sender<names::Names>,
 }
 
 struct Table {
@@ -549,6 +590,9 @@ pub(crate) struct Attachment {
     pub(crate) routes: RouteSet,
     /// The proxy's addresses on the link, at most one of each version.
     routers: Vec<IpAddr>,
+    /// Whether the client gets the DNS configuration.
+    #[cfg(feature = "connect-ip-dns")]
+    for_network: bool,
     packets: tokio::sync::Mutex<mpsc::Receiver<Vec<u8>>>,
 }
 

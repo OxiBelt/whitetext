@@ -238,7 +238,7 @@ connect-ip = ["capsule", "proxy-status", "tls", "whitetext-core/connect-ip"]
 # DNS and PREF64 configuration for IP proxying
 # (draft-ietf-masque-connect-ip-dns-07): nameservers, internal and search
 # domains and NAT64 prefixes in `whitetext::connect_ip`, and with `h1` in
-# `IpTunnel`; enables `connect-ip` and `uri-template`.
+# `IpTunnel` and `IpNetwork`; enables `connect-ip` and `uri-template`.
 connect-ip-dns = ["connect-ip", "uri-template", "whitetext-core/connect-ip-dns"]
 # Template-driven TCP proxying (CONNECT-TCP,
 # draft-ietf-httpbis-connect-tcp-18): `whitetext::connect_tcp`, and with
