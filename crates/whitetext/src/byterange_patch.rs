@@ -15,6 +15,9 @@
 //! - [`read`], which reads a whole patch into memory;
 //! - [`PatchError::response`], with which a server refuses a request.
 //!
+//! With the `webdav` feature, `webdav::FileSystem::with_byterange_patch`
+//! serves all of this for the files of a directory.
+//!
 //! ```
 //! # async fn run() -> Result<(), Box<dyn std::error::Error>> {
 //! use whitetext::byterange_patch::{self, ApplyLimits, Format, Patch, PatchPart, Reader};

@@ -64,7 +64,7 @@ impl Inner {
                     return Err(status(StatusCode::CONFLICT));
                 }
                 let length = metadata.len();
-                (stream(file).with_length(length), length, metadata)
+                (stream(file, length), length, metadata)
             }
             Found::File(metadata) => (Body::empty(), metadata.len(), metadata),
             Found::Collection(metadata) => {
@@ -236,7 +236,12 @@ impl Inner {
         allowance: Option<u64>,
     ) -> Result<(), Response<Body>> {
         let staged = self.stage(path, body, allowance).await?;
-        self.commit(staged, path, conditions, write, place).await
+        #[cfg(feature = "byterange-patch")]
+        let _replacing = self.hold_replacing().await;
+        self.commit(staged, path, conditions, write, place).await?;
+        #[cfg(feature = "byterange-patch")]
+        self.note_replaced(path);
+        Ok(())
     }
 
     /// Writes `body`, the new content of `path`, to a new file of the
@@ -248,6 +253,20 @@ impl Inner {
         body: Body,
         allowance: Option<u64>,
     ) -> Result<Staged, Response<Body>> {
+        let (staged, out) = self.open_staged(path).await?;
+        if let Err(response) = self.write(out, body, allowance).await {
+            staged.discard().await;
+            return Err(response);
+        }
+        Ok(staged)
+    }
+
+    /// Makes a new file for the content of `path` in the staging directory
+    /// (see [`staging_file`](Self::staging_file)), open for writing.
+    pub(super) async fn open_staged(
+        &self,
+        path: &DavPath,
+    ) -> Result<(Staged, tokio::fs::File), Response<Body>> {
         let target = path.file(&self.root);
         let mut file = self.staging_file(&target).await;
         // A new file only, so that nothing planted at the name is followed.
@@ -272,12 +291,7 @@ impl Inner {
         }
         let out = out.map_err(io_error)?;
         // Removed if the request fails or is dropped before the rename.
-        let staged = Staged(Temporary(Some(file)));
-        if let Err(response) = self.write(out, body, allowance).await {
-            staged.discard().await;
-            return Err(response);
-        }
-        Ok(staged)
+        Ok((Staged(Temporary(Some(file))), out))
     }
 
     /// Renames the `staged` file over `path` once the checks of
@@ -449,6 +463,8 @@ impl Inner {
         // A collection goes with the typed collections below it, which no
         // other write may change or take as the place of an object
         // meanwhile: the writes are held from before it is checked.
+        #[cfg(feature = "byterange-patch")]
+        let _going = self.begin_replacing(&[&exchange.path]).await;
         let mut writing: Writing = None;
         let found = loop {
             let found = self.find(&exchange.path).await?;
@@ -478,6 +494,8 @@ impl Inner {
             let path = exchange.path;
             return super::implicit::detached(async move {
                 let _writing = writing;
+                #[cfg(feature = "byterange-patch")]
+                let _going = _going;
                 inner.remove_found(&path, &found).await?;
                 inner.apply(plan).await;
                 Ok(status(StatusCode::NO_CONTENT))
@@ -494,6 +512,8 @@ impl Inner {
     async fn remove_found(&self, path: &DavPath, found: &Found) -> Result<(), Response<Body>> {
         let collection = matches!(found, Found::Collection(_));
         let removed = remove(&path.file(&self.root), found).await;
+        #[cfg(feature = "byterange-patch")]
+        self.note_replaced(path);
         #[cfg(any(feature = "caldav", feature = "carddav"))]
         if collection {
             self.uids().forget_tree(path);
@@ -745,28 +765,30 @@ impl Drop for TemporaryDir {
     }
 }
 
-/// A body that reads `file` in pieces as the peer takes them. A read
-/// error ends the body early, which the connection reports as an error.
-fn stream(mut file: tokio::fs::File) -> Body {
+/// A body of the first `length` bytes of `file`, read in pieces as the
+/// peer takes them. More, that a `PATCH` in place adds meanwhile, is left
+/// out. A read error, or a file that ends before, ends the body early,
+/// which the connection reports as an error.
+fn stream(mut file: tokio::fs::File, length: u64) -> Body {
     let (mut sender, body) = Body::channel(4);
     tokio::spawn(async move {
         let mut buffer = vec![0; 64 * 1024];
-        loop {
-            match file.read(&mut buffer).await {
-                Ok(0) => {
-                    sender.finish();
-                    break;
-                }
+        let mut left = length;
+        while left > 0 {
+            let most = usize::try_from(left).map_or(buffer.len(), |left| left.min(buffer.len()));
+            match file.read(&mut buffer[..most]).await {
+                Ok(0) | Err(_) => return,
                 Ok(n) => {
+                    left -= n as u64;
                     if sender.send_data(buffer[..n].to_vec()).await.is_err() {
-                        break;
+                        return;
                     }
                 }
-                Err(_) => break,
             }
         }
+        sender.finish();
     });
-    body
+    body.with_length(length)
 }
 
 /// Removes a file or a collection with its members.
@@ -837,7 +859,7 @@ async fn representation(target: &Path, path: &DavPath, created: bool) -> Option<
     } else {
         StatusCode::OK
     };
-    let body = stream(file).with_length(metadata.len());
+    let body = stream(file, metadata.len());
     let mut response = Response::new(ResponseHead::new(code), body);
     let headers = response.headers_mut();
     headers.insert(HeaderName::CONTENT_LOCATION, header(path.href(false)));
@@ -854,7 +876,7 @@ pub(super) fn quota_exceeded() -> Response<Body> {
     status(StatusCode::INSUFFICIENT_STORAGE)
 }
 
-fn header(value: String) -> HeaderValue {
+pub(super) fn header(value: String) -> HeaderValue {
     HeaderValue::from_vec(value.into_bytes()).unwrap_or(HeaderValue::from_static(""))
 }
 

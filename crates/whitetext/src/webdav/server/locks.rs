@@ -35,6 +35,8 @@ impl Inner {
         let body = self.xml_body(exchange.take_body()).await?;
         // Held while the lock is granted, so that no write that checked
         // the locks before it changes the resource after it.
+        #[cfg(feature = "byterange-patch")]
+        let _replacing = self.hold_replacing().await;
         let _writing = self.hold_writes().await;
         let found = self.find(&exchange.path).await?;
         if matches!(found, Found::Orphan) {

@@ -62,6 +62,11 @@ impl Inner {
         // move in, and collections kept out of typed ones, holding the
         // writes for the whole transfer, from before the checks of the
         // tree and of the locks.
+        #[cfg(feature = "byterange-patch")]
+        let _going = match moving {
+            true => self.begin_replacing(&[&to, &from]).await,
+            false => self.begin_replacing(&[&to]).await,
+        };
         let writing = self.hold_writes().await;
         let source = self.find(&from).await?;
         if !source.exists() {
@@ -117,6 +122,8 @@ impl Inner {
             let inner = Arc::clone(self);
             return super::implicit::detached(async move {
                 let _writing = writing;
+                #[cfg(feature = "byterange-patch")]
+                let _going = _going;
                 let result = inner
                     .transfer_checked(&from, &to, &source, &target, moving, depth, replaced)
                     .await;
@@ -157,9 +164,31 @@ impl Inner {
         self.record_transfer(from, to, source, target, moving).await;
     }
 
-    /// `COPY` or `MOVE` once checked.
+    /// `COPY` or `MOVE` once checked, which `PATCH` requests take note of.
     #[allow(clippy::too_many_arguments)]
     async fn transfer_checked(
+        &self,
+        from: &DavPath,
+        to: &DavPath,
+        source: &Found,
+        target: &Found,
+        moving: bool,
+        depth: Depth,
+        replaced: bool,
+    ) -> Result<Response<Body>, Response<Body>> {
+        let result = self
+            .transfer_now(from, to, source, target, moving, depth, replaced)
+            .await;
+        #[cfg(feature = "byterange-patch")]
+        for path in [Some(to), moving.then_some(from)].into_iter().flatten() {
+            self.note_replaced(path);
+        }
+        result
+    }
+
+    /// `COPY` or `MOVE` once checked.
+    #[allow(clippy::too_many_arguments)]
+    async fn transfer_now(
         &self,
         from: &DavPath,
         to: &DavPath,

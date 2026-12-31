@@ -60,6 +60,7 @@ run -p whitetext --no-default-features --features h1,cache,cache-status,stale-co
 run -p whitetext --no-default-features --features h1,h2,delta-codings,gzip,deflate,unencoded-digest,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,json-patch,json-merge-patch --locked
 run -p whitetext --no-default-features --features h1,byterange-patch --locked
+run -p whitetext --no-default-features --features h1,webdav,byterange-patch --locked
 run -p whitetext --no-default-features --features h1,tls --locked
 run -p whitetext --no-default-features --features h1,tls,alt-svc --locked
 run -p whitetext --no-default-features --features h1,tls,early-data --locked

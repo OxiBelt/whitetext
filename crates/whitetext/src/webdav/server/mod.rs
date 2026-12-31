@@ -25,6 +25,8 @@ mod mkcol;
 mod objects;
 #[cfg(feature = "caldav-scheduling")]
 mod outbox;
+#[cfg(feature = "byterange-patch")]
+mod patch;
 mod path;
 #[cfg(feature = "caldav-scheduling")]
 mod plan;
@@ -336,6 +338,10 @@ const ALLOW: &str = "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, COPY, MOVE, PROPFIN
 /// (Created) with its `Location`; such collections report
 /// `DAV:add-member`, and every resource `DAV:supported-live-property-set`.
 ///
+/// With the `byterange-patch` feature, `with_byterange_patch` lets `PATCH`
+/// change a range of the bytes of a file, or make a file in several
+/// requests (draft-ietf-httpapi-patch-byterange-05).
+///
 /// With the `webdav-search` feature `SEARCH` evaluates `DAV:basicsearch`
 /// queries (RFC 5323) over the properties `DAV:allprop` reports of the
 /// resources in their scopes, reading at most 100 000 resources.
@@ -601,6 +607,8 @@ impl Inner {
             m if m == Method::GET => self.get(exchange, true).await,
             m if m == Method::HEAD => self.get(exchange, false).await,
             m if m == Method::PUT => self.put(exchange).await,
+            #[cfg(feature = "byterange-patch")]
+            m if m == Method::PATCH => self.patch(exchange).await,
             m if m == Method::DELETE => self.delete(exchange).await,
             m if m == Method::MKCOL => self.mkcol(exchange).await,
             #[cfg(feature = "caldav")]
@@ -643,6 +651,13 @@ impl Inner {
             HeaderName::DASL,
             HeaderValue::from_static("<DAV:basicsearch>"),
         );
+        #[cfg(feature = "byterange-patch")]
+        if self.ext.patches.is_some() {
+            headers.insert(
+                HeaderName::ACCEPT_PATCH,
+                HeaderValue::from_static(crate::byterange_patch::ACCEPT_PATCH),
+            );
+        }
         headers.insert(ALLOW_FIELD, self.allow());
         response
     }

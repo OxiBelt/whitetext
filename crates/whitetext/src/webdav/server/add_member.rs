@@ -133,6 +133,8 @@ impl Inner {
         // The collection may have become a typed one, by a `MOVE` or
         // `COPY` onto it, since the request looked; its writes are held
         // while it is checked again and the member goes in.
+        #[cfg(feature = "byterange-patch")]
+        let _replacing = self.hold_replacing().await;
         let _writing = self.hold_writes().await;
         #[cfg(any(feature = "caldav", feature = "carddav"))]
         if _writing.is_some() && self.collection(path).await?.is_some() {
