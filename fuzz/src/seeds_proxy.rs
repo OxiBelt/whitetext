@@ -1,7 +1,7 @@
 //! Seeds of the proxy and tunnel targets (`proxy_fields`,
 //! `capsule_stream`, `connect_tcp_stream`, `masque_templates`,
 //! `connect_ip_packets`, `connect_ip_link`, `connect_ip_routes`,
-//! `bhttp_message`).
+//! `connect_ethernet_link`, `bhttp_message`).
 
 use crate::input::put_short_field;
 
@@ -150,6 +150,44 @@ pub(crate) fn masque_templates() -> Vec<Vec<u8>> {
             b"https://example.com/proxy{?target_host,target_port}",
             b"/.well-known/masque/tcp/2001%3Adb8%3A%3A1/443/",
         ),
+        seed(
+            3,
+            b"https://example.org/.well-known/masque/ethernet/",
+            b"/.well-known/masque/ethernet/",
+        ),
+        seed(
+            3,
+            b"https://example.org/l2/{site}/{?vlan}",
+            b"/l2/a%2Fb/?vlan=42",
+        ),
+    ]
+}
+
+pub(crate) fn connect_ethernet_link() -> Vec<Vec<u8>> {
+    let seed = |selector: u8, frames: &[&[u8]]| {
+        // Capsules of up to 64 bytes, and an MTU of 8.
+        let mut out = vec![0, 64, 0, 8, selector];
+        for frame in frames {
+            out.extend([0, u8::try_from(frame.len() + 1).unwrap(), 0]);
+            out.extend_from_slice(frame);
+        }
+        out
+    };
+    let broadcast = b"\xff\xff\xff\xff\xff\xff\x02\0\0\0\0\x01\x08\x06who has";
+    let tagged = b"\x02\0\0\0\0\x02\x02\0\0\0\0\x01\x81\0\xb0\x2a\x08\0payload";
+    let twice = b"\x02\0\0\0\0\x02\x02\0\0\0\0\x03\x88\xa8\0\x07\x81\0\0\x2a\x86\xdd";
+    let large = b"\x02\0\0\0\0\x02\x02\0\0\0\0\x01\x08\0nine more";
+    let group = b"\x02\0\0\0\0\x02\x03\0\0\0\0\x01\x08\0";
+    vec![
+        // Any source and size.
+        seed(0, &[broadcast, tagged, twice, large, group]),
+        // The first address only, and the MTU.
+        seed(0x15, &[broadcast, twice, tagged, large]),
+        // A list of addresses, and frames that end in their header.
+        seed(2, &[twice, broadcast, group, &tagged[..17], b""]),
+        // Another context, a longer Context ID, another capsule, and one
+        // that is too long.
+        b"\0\x20\0\x08\0\0\x02\x02a\0\x10\x40\0\x02\0\0\0\0\x02\x02\0\0\0\0\x01\x08\0\x2a\x01b\0\x21\0".to_vec(),
     ]
 }
 

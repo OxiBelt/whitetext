@@ -35,6 +35,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "client-cert",
   "client-hints",
   "conditional",
+  "connect-ethernet",
   "connect-ip",
   "connect-tcp",
   "connect-udp",
@@ -580,6 +581,13 @@ bench = false
 [[bin]]
 name = "connect_ip_routes"
 path = "fuzz_targets/connect_ip_routes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "connect_ethernet_link"
+path = "fuzz_targets/connect_ethernet_link.rs"
 test = false
 doc = false
 bench = false

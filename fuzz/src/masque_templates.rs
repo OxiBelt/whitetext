@@ -1,17 +1,20 @@
-//! `masque_templates`: the URI templates of UDP, IP and TCP proxies (RFC
-//! 9298 §3, RFC 9484 §3, draft-ietf-httpbis-connect-tcp-18 §3) and the
-//! targets and scopes found in requests.
+//! `masque_templates`: the URI templates of UDP, IP, TCP and Ethernet
+//! proxies (RFC 9298 §3, RFC 9484 §3, draft-ietf-httpbis-connect-tcp-18 §3,
+//! draft-ietf-masque-connect-ethernet-18 §3) and the targets, scopes and
+//! variables found in requests.
 //!
-//! The input is a program: a selector byte (UDP, IP or TCP, by its
-//! remainder of a division by three), a template, then a request's
+//! The input is a program: a selector byte (UDP, IP, TCP or Ethernet, by its
+//! remainder of a division by four), a template, then a request's
 //! path and query. A template that parses expands to URIs with its own
 //! scheme and authority, and whatever a request matches expands again.
 //! With the default (well-known) templates, matching an expansion finds
 //! the same target or scope: there the variables are separated by `/`.
 
+use whitetext_core::connect_ethernet;
 use whitetext_core::connect_ip::{self, ScopeTarget};
 use whitetext_core::connect_tcp;
 use whitetext_core::connect_udp::{self, Target};
+use whitetext_core::uri_template::Variables;
 use whitetext_core::{Authority, Scheme};
 
 use crate::input::Input;
@@ -27,7 +30,7 @@ pub fn masque_templates(data: &[u8]) {
         return;
     };
     let authority = Authority::from_bytes(b"proxy.example:8443").unwrap();
-    match selector % 3 {
+    match selector % 4 {
         0 => {
             if let Ok(template) = connect_udp::Template::parse(template) {
                 udp(&template, path, false);
@@ -42,12 +45,21 @@ pub fn masque_templates(data: &[u8]) {
             let default = connect_ip::Template::default_for(&Scheme::HTTP, &authority).unwrap();
             ip(&default, path, true);
         }
-        _ => {
+        2 => {
             if let Ok(template) = connect_tcp::Template::parse(template) {
                 tcp(&template, path, false);
             }
             let default = connect_tcp::Template::default_for(&Scheme::HTTP, &authority).unwrap();
             tcp(&default, path, true);
+        }
+        _ => {
+            if let Ok(template) = connect_ethernet::Template::parse(template) {
+                ethernet(&template, path);
+            }
+            let default =
+                connect_ethernet::Template::default_for(&Scheme::HTTPS, &authority).unwrap();
+            let matches = default.match_variables(path).is_some();
+            assert_eq!(matches, path == connect_ethernet::DEFAULT_PATH);
         }
     }
 }
@@ -88,6 +100,18 @@ fn tcp(template: &connect_tcp::Template, path: &str, default: bool) {
     if default {
         assert_eq!(again, Ok(target));
     }
+}
+
+fn ethernet(template: &connect_ethernet::Template, path: &str) {
+    let mut variables = Variables::new();
+    for (name, value) in template.match_variables(path).unwrap_or_default() {
+        variables.set(name, value);
+    }
+    let Ok(uri) = template.expand_with(&variables) else {
+        return;
+    };
+    assert_eq!(uri.scheme(), Some(template.scheme()));
+    assert_eq!(uri.authority(), Some(template.authority()));
 }
 
 fn ip(template: &connect_ip::Template, path: &str, default: bool) {
