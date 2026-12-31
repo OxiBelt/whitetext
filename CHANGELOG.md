@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: `idempotency` (feature `idempotency-key`, also in
+  `whitetext`), the `Idempotency-Key` request field
+  (draft-ietf-httpapi-idempotency-key-header-09): keys, random UUIDs among
+  them, and the 400, 409 and 422 responses that refuse a request for its
+  key, as problem details with a link to the documentation of the resource.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.

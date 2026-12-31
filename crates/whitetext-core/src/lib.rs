@@ -103,6 +103,7 @@
 //! | `no-vary-search` | [`no_vary_search`] | The `No-Vary-Search` field (draft-ietf-httpbis-no-vary-search-11); enables `sf` and `urlencoded` |
 //! | `urlencoded` | [`urlencoded`] | The `application/x-www-form-urlencoded` format (WHATWG URL Standard) |
 //! | `pre-denied` | [`pre_denied`] | The 419 (Purpose Declined) status code and `Sec-Purpose` (draft-ietf-httpbis-pre-denied-01); enables `sf` |
+//! | `idempotency-key` | [`idempotency`] | The `Idempotency-Key` field (draft-ietf-httpapi-idempotency-key-header-09); enables `sf`, `link` and `problem-details` |
 //! | `cookie` | [`cookie`] | Cookies: `Set-Cookie`, `Cookie` and a cookie store (RFC 6265bis, obsoleting RFC 6265, RFC 2965 and RFC 2109) |
 //! | `hsts` | [`hsts`] | HTTP Strict Transport Security: `Strict-Transport-Security` and the Known HSTS Hosts of a user agent (RFC 6797) |
 //! | `credential-protection` | [`credential_protection`] | Credentials that a server received over an insecure channel (RFC 10095); enables `cookie` |
@@ -224,6 +225,8 @@ pub mod header;
 pub mod hsts;
 #[cfg(feature = "icalendar")]
 pub mod icalendar;
+#[cfg(feature = "idempotency-key")]
+pub mod idempotency;
 #[cfg(feature = "incremental")]
 pub mod incremental;
 #[cfg(feature = "iri")]

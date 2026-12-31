@@ -46,6 +46,7 @@ run -p whitetext --no-default-features --features h1,caldav --locked
 run -p whitetext --no-default-features --features h1,carddav --locked
 run -p whitetext --no-default-features --features h1,caldav-scheduling --locked
 run -p whitetext --no-default-features --features h1,pre-denied --locked
+run -p whitetext --no-default-features --features h1,idempotency-key --locked
 run -p whitetext --no-default-features --features h1,no-vary-search --locked
 run -p whitetext --no-default-features --features h1,resumable-upload --locked
 run -p whitetext --no-default-features --features h1,cookie --locked

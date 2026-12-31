@@ -302,6 +302,12 @@ header_names! {
     NO_VARY_SEARCH = "no-vary-search";
 }
 
+// Idempotency-Key (draft-ietf-httpapi-idempotency-key-header-09).
+header_names! {
+    /// `idempotency-key` (draft-ietf-httpapi-idempotency-key-header-09 §2).
+    IDEMPOTENCY_KEY = "idempotency-key";
+}
+
 // The 419 status code of draft-ietf-httpbis-pre-denied-01 and the
 // request field it answers, which WHATWG Fetch defines.
 header_names! {
