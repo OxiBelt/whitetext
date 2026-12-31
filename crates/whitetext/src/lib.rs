@@ -148,9 +148,9 @@
 //! only (it enables `tls`); `connect-ethernet` adds
 //! `whitetext::connect_ethernet`, proxying Ethernet frames in HTTP
 //! (draft-ietf-masque-connect-ethernet-18), and with `h1`
-//! `client::Client::connect_ethernet`, whose tunnels carry the frames of the
-//! application or of its TAP interface, over TLS only (it enables `tls`);
-//! `connect-tcp` adds
+//! `client::Client::connect_ethernet` and `server::EthernetProxy`, whose
+//! tunnels carry the frames of the application or of its TAP interfaces,
+//! over TLS only (it enables `tls`); `connect-tcp` adds
 //! `whitetext::connect_tcp`, template-driven TCP proxying
 //! (draft-ietf-httpbis-connect-tcp-18), and with `h1`
 //! `client::Client::connect_tcp` and `server::TcpProxy`; `bhttp` adds

@@ -93,12 +93,13 @@ Templates.
   `link_template` (RFC 9652) let applications publish entry points without
   owning the server's namespace. `WellKnownRoutes` passes everything
   outside its names to the application's service.
-- **Extensions**: UDP and IP proxying take the proxy's URI Template from
-  the application (`connect_udp::Template`, `connect_ip::Template`), with
-  `default_for` producing the registered well-known template only as a
-  default (RFC 9298 §3, RFC 9484 §3). `UdpProxy` and `IpProxy` match
-  requests by path and query, so the template's authority can name any
-  deployment.
+- **Extensions**: UDP, IP and Ethernet proxying take the proxy's URI
+  Template from the application (`connect_udp::Template`,
+  `connect_ip::Template`, `connect_ethernet::Template`), with `default_for`
+  producing the registered well-known template only as a default (RFC 9298
+  §3, RFC 9484 §3, draft-ietf-masque-connect-ethernet-18 §3). `UdpProxy`,
+  `IpProxy` and `EthernetProxy` match requests by path and query, so the
+  template's authority can name any deployment.
   **Follows.**
 
 §4.4.2 recommends `https`; §4.4.3 recommends the default ports.

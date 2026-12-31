@@ -145,6 +145,8 @@ mod concealed;
 #[cfg(feature = "conditional")]
 mod conditional;
 mod conn;
+#[cfg(feature = "connect-ethernet")]
+mod connect_ethernet;
 #[cfg(feature = "connect-ip")]
 mod connect_ip;
 #[cfg(feature = "connect-tcp")]
@@ -192,7 +194,11 @@ mod pre_denied;
 pub mod query;
 #[cfg(feature = "range")]
 mod range;
-#[cfg(any(feature = "connect-ip", feature = "connect-udp"))]
+#[cfg(any(
+    feature = "connect-ethernet",
+    feature = "connect-ip",
+    feature = "connect-udp"
+))]
 mod refusal;
 #[cfg(feature = "scram")]
 mod scram;
@@ -245,6 +251,8 @@ pub use concealed::{AcceptConcealed, ForwardConcealed};
 #[cfg(feature = "conditional")]
 pub use conditional::check_preconditions;
 pub use conn::serve_connection;
+#[cfg(feature = "connect-ethernet")]
+pub use connect_ethernet::{EthernetClient, EthernetProxy, EthernetSegment};
 #[cfg(feature = "connect-ip")]
 pub use connect_ip::IpProxy;
 #[cfg(feature = "connect-tcp")]
