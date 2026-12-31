@@ -643,6 +643,44 @@ routes.
   whitetext UDP and TCP clients tunnel through them. Neither proxy forwards
   an HTTP/2 extended `CONNECT`, so HTTP/2 tunnels reach the peer directly.
 
+## IP proxying scenarios
+
+[`tunnels.py`](tunnels.py) defines the scenarios of `connect-ip`
+(RFC 9484), on every suite. whitetext opens no network interface, so each
+end of a tunnel has a container with a TUN interface
+([ip_stack.py](peer/ip_stack.py), in the tunnels image,
+[tunnels.Dockerfile](peer/tunnels.Dockerfile)) that passes its packets to
+and from whitetext in UDP datagrams:
+
+```text
+source (TUN) - ip-client = HTTP over TLS = ip-server - target (TUN)
+```
+
+| Client | Through | Server | Protocols |
+|---|---|---|---|
+| whitetext | | whitetext | `http1-tls`, `h2` |
+| whitetext | nginx or httpd, which end TLS and pass `Upgrade: connect-ip` on | whitetext, in cleartext (`IpProxy::allow_cleartext`) | `http1-tls` |
+
+The client asks for a target that the proxy does not route and expects 502
+with `error=destination_ip_prohibited`. Then the source takes the addresses
+that the proxy assigned and uses the kernel's sockets, for IPv4 and IPv6: a
+UDP echo, a TCP echo of about 256 KiB, a packet over the proxy's MTU, an
+answer whose hop limit runs out at the tunnel, and one from the target to
+an address that is not leased. The last three must get the right ICMP
+error. The kernels at both ends check every packet, checksum and ICMP
+message that whitetext made or changed.
+
+The interface containers need `/dev/net/tun` and `NET_ADMIN` in their own
+network namespace. Where the kernel of the Docker host has no IPv6, the run
+says so and checks IPv4 only. httpd answers paths with `%2F`, as in an IP
+prefix for a target, with 404 unless it has `AllowEncodedSlashes NoDecode`
+and `nocanon` ([httpd.conf](peer/httpd.conf)).
+
+The peer's commands are `ip-server <capability> <port> <interface>` and
+`ip-client <capability> <template> <interface>`, which prints the refusal's
+status and `Proxy-Status` error, the HTTP version and the results of the
+source, a line each.
+
 ## Internet-Draft scenarios
 
 [`drafts.py`](drafts.py) defines the scenarios of the HTTP Internet-Drafts

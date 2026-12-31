@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
+  interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
+  `whitetext-e2e` gets the commands `ip-server` and `ip-client`.
 - Fuzzing: the targets `connect_ip_link`, two ends of an IP tunnel (RFC
   9484) that exchange capsules and packets, and `connect_ip_routes`, route
   sets and address pools against simple models.
