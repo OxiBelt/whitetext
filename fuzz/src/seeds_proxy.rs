@@ -1,6 +1,7 @@
 //! Seeds of the proxy and tunnel targets (`proxy_fields`,
 //! `capsule_stream`, `connect_tcp_stream`, `masque_templates`,
 //! `connect_ip_packets`, `connect_ip_link`, `connect_ip_routes`,
+//! `datagram_compression_packets`, `datagram_compression_tunnel`,
 //! `bhttp_message`).
 
 use crate::input::put_short_field;
@@ -238,6 +239,86 @@ pub(crate) fn connect_ip_routes() -> Vec<Vec<u8>> {
         vec![1, 0x00, 3, 0, 0, 3, 2, 0x05, 0, 3, 0, 1, 3, 3, 3, 3],
         // A pool of prefixes with a router of its own.
         vec![1, 0x80, 5, 1, 2, 1, 0x8f, 3, 3, 0, 0, 3, 1, 0x82, 0],
+    ]
+}
+
+pub(crate) fn datagram_compression_packets() -> Vec<Vec<u8>> {
+    // Each layout: all fields that apply to one flow, a template of two
+    // segments, a checksum offload and a packet with four bytes of data.
+    let packet = |layout, fields: u16, offload, flow: u8| {
+        let fields = fields.to_be_bytes();
+        let template = [2, 12, 7, 10, 10, 10, 10, 10, 10, 10, 10, 0, 1, 0xc0, 0];
+        let flow = [offload, 5, 220, 1, flow << 5 | 4, 1, 2, 3, 4, 0];
+        [&[2, layout, fields[0], fields[1]][..], &template, &flow].concat()
+    };
+    let capsule = |kind: u8, value: &[u8]| [&[1, kind], value].concat();
+    vec![
+        with(
+            0,
+            b"max-templates=8, max-templates-segments=4, derived=(0 1 4 7), checksum, mtu=1500",
+        ),
+        with(0, b"derived=(0 99);x=1, checksum=?0, other=\"a\""),
+        // Context 2 with the next context 0 and the segments (0, "ab") and
+        // (8, "c"), then its acknowledgement and closure.
+        capsule(0, &[2, 0, 0, 2, b'a', b'b', 8, 1, b'c']),
+        capsule(1, &[2]),
+        capsule(2, &[2]),
+        // Derived fields, and a checksum at 26 of the bytes from 20 on.
+        capsule(3, &[4, 2, 0, 2, 4, 7]),
+        capsule(6, &[6, 4, 20, 26]),
+        // UDP and TCP over IPv4, then IPv6, then opaque.
+        packet(1, 0b00_1001_0101, 0, 3),
+        packet(1, 0b00_0011_0001, 1, 1),
+        packet(2, 0b01_0000_1010, 3, 2),
+        packet(1, 0b00_0100_0010, 2, 0),
+        packet(0, 0, 4, 0),
+    ]
+}
+
+pub(crate) fn datagram_compression_tunnel() -> Vec<Vec<u8>> {
+    // Templates, all derived fields and checksums at both ends, no limit.
+    let all = |layout| [layout, 0x23, 0x01, 0xff, 0x23, 0x01, 0xff];
+    let end = |proxy: u8, op: u8| op | proxy << 7;
+    // The end sends a packet of the flow, and both read until all is there.
+    let packet = |proxy, flow: u8| {
+        let read = [end(1 - proxy, 40), end(1 - proxy, 40), end(1 - proxy, 40)];
+        let acknowledged = [end(proxy, 40), end(proxy, 40)];
+        [
+            &[end(proxy, 0), flow << 5 | 2, 7, 8, 0][..],
+            &read,
+            &acknowledged,
+        ]
+        .concat()
+    };
+    let flow = |proxy, flow| packet(proxy, flow).repeat(6);
+    // A template by hand, a packet through it, and the other end closes it
+    // with another one on the way.
+    let by_hand = [
+        &[end(0, 90), 0, 0, 1, 12, 7, 10, 10, 10, 10, 10, 10, 10, 10][..],
+        &[end(0, 100), 1, 3 << 5 | 2, 7, 8, 0, end(1, 40), end(1, 40)],
+        &[end(0, 100), 1, 3 << 5 | 2, 7, 8, 0, end(1, 108), 2],
+    ]
+    .concat();
+    vec![
+        [&all(1)[..], &flow(0, 3), &flow(1, 1), &flow(0, 2)].concat(),
+        [&all(2)[..], &flow(1, 0), &flow(0, 7)].concat(),
+        // Opaque payloads, whose common bytes are learned.
+        [&all(0)[..], &packet(0, 2).repeat(12)].concat(),
+        [&all(1)[..], &by_hand, &flow(0, 3)].concat(),
+        // One template and a small limit: an idle one makes room.
+        [
+            &[1, 0x41, 0, 0, 60, 0x41, 0, 0, 60][..],
+            &flow(0, 3),
+            &[80, 0xff, 0xff],
+            &flow(0, 7),
+        ]
+        .concat(),
+        // Capsules and datagrams of no sender.
+        [
+            &all(1)[..],
+            &[112, 1, 0, 3, 3, 0, 2, 4, 3, 3, 3, 1, 1, 120, 2, 2, 1],
+        ]
+        .concat(),
     ]
 }
 

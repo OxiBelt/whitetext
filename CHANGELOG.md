@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the targets `datagram_compression_packets`, the parts of
+  datagram compression one by one, and `datagram_compression_tunnel`, two
+  ends that compress and whose capsules cross.
 - `whitetext`: UDP tunnels with compressed datagrams
   (draft-ietf-masque-http-datagram-compression-02), with the features
   `connect-udp` and `datagram-compression` and off by default:
