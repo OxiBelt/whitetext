@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `ratelimit` module and feature
+  (draft-ietf-httpapi-ratelimit-headers-12), on by default in `whitetext`:
+  `QuotaPolicy`, `ServiceLimit` and `Partition` read and write the
+  `RateLimit-Policy`, `RateLimit` and `RateLimit-Partition` fields, with the
+  partition keys of §4.2, and `Problem` has the problem types of §8.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.

@@ -31,6 +31,8 @@ proxying IP in HTTP (RFC 9484); `connect-tcp`, template-driven TCP proxying
 `no-vary-search`, the `No-Vary-Search` field
 (draft-ietf-httpbis-no-vary-search-11); `pre-denied`, the 419 (Purpose Declined)
 status code and the `Sec-Purpose` field (draft-ietf-httpbis-pre-denied-01);
+`ratelimit`, the `RateLimit` fields of quota policies
+(draft-ietf-httpapi-ratelimit-headers-12);
 `cookie`, HTTP cookies and a cookie store (RFC 6265bis, which obsoletes RFC
 6265, RFC 2965 and RFC 2109); `hsts`, HTTP Strict Transport Security and the
 Known HSTS Hosts of a user agent (RFC 6797); `credential-protection`,
