@@ -11,6 +11,8 @@ use whitetext_core::connect_ip::{
 };
 
 use crate::capsule::{Receiver, Sender, Tunnel};
+#[cfg(feature = "datagram-compression")]
+use crate::datagram_compression::Shared;
 use crate::error::Error;
 
 /// An IP tunnel through a proxy (RFC 9484): IP packets in HTTP Datagrams
@@ -71,8 +73,8 @@ use crate::error::Error;
 /// the packets.
 #[derive(Debug)]
 pub struct IpTunnel {
-    sender: IpSender,
-    receiver: IpReceiver,
+    pub(super) sender: IpSender,
+    pub(super) receiver: IpReceiver,
 }
 
 impl IpTunnel {
@@ -85,10 +87,14 @@ impl IpTunnel {
             sender: IpSender {
                 inner: sender,
                 link: Arc::clone(&link),
+                #[cfg(feature = "datagram-compression")]
+                compression: None,
             },
             receiver: IpReceiver {
                 inner: receiver,
                 link,
+                #[cfg(feature = "datagram-compression")]
+                compression: None,
                 failed: false,
             },
         }
@@ -191,11 +197,16 @@ pub enum IpEvent {
 /// The sending half of an [`IpTunnel`].
 ///
 /// Cancelling a call may leave part of a capsule written, after which the
-/// tunnel is broken, as with [`Sender::send`].
+/// tunnel is broken, as with [`Sender::send`]. With compression, later calls
+/// may then fail with
+/// [`ErrorKind::ConnectionClosed`](crate::ErrorKind::ConnectionClosed).
 #[derive(Debug)]
 pub struct IpSender {
-    inner: Sender,
+    pub(super) inner: Sender,
     link: Arc<Mutex<Link>>,
+    /// The contexts, if the ends agreed on compression.
+    #[cfg(feature = "datagram-compression")]
+    pub(super) compression: Option<Shared>,
 }
 
 impl IpSender {
@@ -247,6 +258,10 @@ impl IpSender {
     /// Sends a packet whatever its addresses are, such as an ICMP message
     /// of this end to a peer that has no route to its own address.
     pub(super) async fn send_unchecked(&mut self, packet: &[u8]) -> Result<(), Error> {
+        #[cfg(feature = "datagram-compression")]
+        if let Some(compression) = &self.compression {
+            return compression.send(&mut self.inner, packet).await;
+        }
         let mut datagram = Vec::with_capacity(1 + packet.len());
         encode_ip_packet(packet, &mut datagram);
         self.inner.send_datagram(&datagram).await
@@ -297,11 +312,26 @@ impl IpSender {
     }
 }
 
+/// What the driver asks of a tunnel that may have compression.
+#[cfg(not(feature = "datagram-compression"))]
+impl IpSender {
+    pub(super) fn unacknowledged(&self) -> impl Future<Output = ()> + Send + use<> {
+        std::future::pending()
+    }
+
+    #[expect(clippy::unused_async)]
+    pub(super) async fn acknowledge(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
 /// The receiving half of an [`IpTunnel`].
 #[derive(Debug)]
 pub struct IpReceiver {
     inner: Receiver,
     link: Arc<Mutex<Link>>,
+    #[cfg(feature = "datagram-compression")]
+    pub(super) compression: Option<Shared>,
     failed: bool,
 }
 
@@ -323,7 +353,12 @@ impl IpReceiver {
             return None;
         }
         loop {
-            let read = match self.inner.recv().await? {
+            let next = self.inner.recv().await?;
+            #[cfg(feature = "datagram-compression")]
+            let next = self.decompress(next).transpose();
+            #[cfg(feature = "datagram-compression")]
+            let Some(next) = next else { continue };
+            let read = match next {
                 Ok(Event::Capsule(capsule)) => self.read(capsule).map_err(Error::from),
                 Ok(Event::Skipped {
                     capsule_type: ADDRESS_ASSIGN | ADDRESS_REQUEST | ROUTE_ADVERTISEMENT,

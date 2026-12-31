@@ -75,6 +75,12 @@ impl Shared {
         self.0.start.elapsed()
     }
 
+    /// The longest packet that the peer takes.
+    #[cfg(any(feature = "connect-ip", feature = "connect-udp"))]
+    pub(crate) fn peer_mtu(&self) -> Option<u64> {
+        self.state().compressor.contexts().peer().mtu
+    }
+
     /// Fails if a call that wrote capsules was cancelled.
     pub(super) fn check(&self) -> Result<(), Error> {
         if self.state().writing {
@@ -166,6 +172,27 @@ impl Shared {
         Ok(match packet {
             Ok(packet) => Read::Datagram(context_id, packet, 0),
             Err(at) => Read::Datagram(context_id, capsule.value, at),
+        })
+    }
+
+    /// Reads what arrived for a tunnel whose protocol only has datagrams of
+    /// Context ID 0: `None` if it was for this extension or is to be
+    /// dropped. Datagrams come out as they were before compression.
+    #[cfg(any(feature = "connect-ip", feature = "connect-udp"))]
+    pub(crate) fn restore(&self, event: Event) -> Result<Option<Event>, Error> {
+        Ok(match self.read(event)? {
+            Read::Datagram(0, mut payload, at) => {
+                // Context ID 0, whatever the datagram had.
+                if at == 0 {
+                    payload.insert(0, 0);
+                } else {
+                    payload.drain(..at - 1);
+                    payload[0] = 0;
+                }
+                Some(Event::Capsule(Capsule::datagram(payload)))
+            }
+            Read::Other(event) => Some(event),
+            Read::Datagram(..) | Read::Dropped(_) | Read::Context(_) => None,
         })
     }
 }

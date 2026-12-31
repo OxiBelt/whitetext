@@ -132,6 +132,8 @@ mod connect_udp;
 #[cfg(feature = "cookie")]
 mod cookie;
 mod credentials;
+#[cfg(all(feature = "datagram-compression", feature = "connect-ip"))]
+mod datagram_compression;
 #[cfg(feature = "compression-dictionary")]
 mod dictionary;
 #[cfg(feature = "digest-auth")]

@@ -7,7 +7,7 @@ use std::io;
 use std::net::IpAddr;
 
 use tokio::sync::{Mutex, mpsc};
-use whitetext::client::Client;
+use whitetext::client::{Builder, Client};
 use whitetext::connect_ip::{AssignedAddress, IpPrefix, PacketDevice, Template};
 use whitetext::server::{Server, Service};
 
@@ -15,7 +15,12 @@ use crate::tls_support::Pki;
 
 /// A client for each HTTP version that carries tunnels.
 pub(crate) fn clients() -> Vec<Client> {
-    let builder = || Client::builder().tls(Pki::new().client_config(&[]));
+    clients_with(|builder| builder)
+}
+
+/// The same with more settings.
+pub(crate) fn clients_with(set: impl Fn(Builder) -> Builder) -> Vec<Client> {
+    let builder = || set(Client::builder().tls(Pki::new().client_config(&[])));
     vec![
         builder().build(),
         #[cfg(feature = "extended-connect")]
