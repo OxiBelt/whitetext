@@ -62,6 +62,8 @@ pub struct Config {
     /// set. A client ignores it: whether it may send such requests is the
     /// server's setting, see [`Connection::peer_enables_connect_protocol`].
     /// Default off.
+    ///
+    /// [`Connection::peer_enables_connect_protocol`]: super::Connection::peer_enables_connect_protocol
     #[cfg(feature = "extended-connect")]
     pub enable_connect_protocol: bool,
     /// WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16): the flow
@@ -85,6 +87,8 @@ pub struct Config {
     /// that `OriginSet::new` refuses (then `Connection::origin_set` is
     /// `None`), ignores them, as a client MUST over `h2c` and from a proxy
     /// (§2.2). A server ignores it.
+    ///
+    /// [`Connection::origin_set`]: super::Connection::origin_set
     #[cfg(feature = "origin-frame")]
     pub initial_origin: Option<String>,
 }
