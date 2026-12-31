@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: WebTransport over HTTP/2
+  (`tests/e2e/webtransport.py`) between whitetext and an implementation of
+  its own on the Python h2 library. `whitetext-e2e` gets the commands
+  `webtransport-server` and `webtransport-client`.
 - Fuzzing: the targets `webtransport_capsules`, the capsules and fields of
   WebTransport over HTTP/2, and `webtransport_session`, two sessions that
   talk to each other or one with a peer that sends anything. The HTTP/2

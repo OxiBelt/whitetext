@@ -95,6 +95,8 @@
 //!   credentials in cleartext and Client Hints ([`strict`]);
 //! - `early-data-client <protocol> <base> <declining base>`: requests in TLS
 //!   early data ([`early_data`]);
+//! - `webtransport-server <protocol> <port>` and `webtransport-client
+//!   <protocol> <url>`: WebTransport over HTTP/2 ([`webtransport`]);
 //! - `relay <host> <port>...`: TCP connections to a server, with a
 //!   round-trip time ([`relay`]).
 //!
@@ -136,6 +138,7 @@ mod transport;
 mod tunnels;
 mod webdav;
 mod websocket;
+mod webtransport;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -234,6 +237,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      hsts-client <protocol> <cleartext base> <TLS base> | \
                      hint-client <protocol> <cleartext base> <TLS base> | \
                      early-data-client <protocol> <base> <declining base> | \
+                     webtransport-server <protocol> <port> | \
+                     webtransport-client <protocol> <url> | \
                      relay <host> <port>...>";
 
 fn main() -> ExitCode {
@@ -557,6 +562,16 @@ fn main() -> ExitCode {
         },
         ["early-data-client", protocol, base, declining] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(early_data::client(protocol, base, declining))),
+            Err(code) => code,
+        },
+        ["webtransport-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(webtransport::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["webtransport-client", protocol, url] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(webtransport::client(protocol, url))),
             Err(code) => code,
         },
         ["relay", host, ports @ ..] => match ports.iter().map(|port| parse_port(port)).collect() {

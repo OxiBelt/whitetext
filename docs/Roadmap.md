@@ -212,6 +212,7 @@ run in cleartext and over TLS.
 | WebTransport over HTTP/2 | draft-ietf-webtrans-http2-16: capsules, stream IDs, flow control limits, negotiation fields, exporter context, a session with its streams, datagrams and flow control, `webtransport` module (sans-I/O); settings and session limits in `whitetext-h2` | Done |
 | WebTransport over HTTP/2 in the client | draft-ietf-webtrans-http2-16: `Client::webtransport` over TLS, `webtransport::WebTransport` with streams on `AsyncRead` and `AsyncWrite`, datagrams, keying material and `GOAWAY`, also over a transport of the application | Done |
 | WebTransport over HTTP/2 in the server | draft-ietf-webtrans-http2-16: `server::Builder::webtransport` over TLS, `webtransport::Accept` with the check of `Origin` and the choice of an application protocol | Done |
+| Fuzzing and end-to-end tests of WebTransport | Fuzz targets for the capsules, fields and sessions, and Docker scenarios against an implementation of its own on the Python h2 library | Done |
 | Binary HTTP messages | RFC 9292: known- and indeterminate-length encoding, strict decoding, `bhttp` module (sans-I/O) | Done |
 | Binary HTTP messages in the client and server | RFC 9292: conversions from and to requests and responses with trailers and interim responses, `Client::send_binary`; Oblivious HTTP (RFC 9458) needs HPKE and is not planned here | Done |
 | Building protocols with HTTP | RFC 9205 (BCP 56): a review of the library and its extensions against the guidance, with gaps, in [Building on HTTP](BuildingOnHttp.md) | Done |
