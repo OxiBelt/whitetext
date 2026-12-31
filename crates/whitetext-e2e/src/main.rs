@@ -50,6 +50,9 @@
 //! - `ip-server <protocol> <port> <stack>` and
 //!   `ip-client <protocol> <template> <stack>`: IP proxying
 //!   ([`tunnels`]);
+//! - `ethernet-server <protocol> <port> <stack>` and
+//!   `ethernet-client <protocol> <template> <stack>`: Ethernet proxying
+//!   ([`ethernet`]);
 //! - `semantics-client <protocol> <base>` and
 //!   `semantics-server <protocol> <port>`: conditional requests, ranges,
 //!   redirects, negotiation and caching ([`semantics`]);
@@ -120,6 +123,7 @@ mod data;
 mod deltas;
 mod drafts;
 mod early_data;
+mod ethernet;
 mod fields;
 mod forms;
 mod groupware;
@@ -131,6 +135,7 @@ mod proxy;
 mod relay;
 mod schedule;
 mod semantics;
+mod stack;
 mod strict;
 mod transport;
 mod tunnels;
@@ -201,6 +206,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      schedule-client <protocol> <base> | \
                      ip-server <protocol> <port> <stack> | \
                      ip-client <protocol> <template> <stack> | \
+                     ethernet-server <protocol> <port> <stack> | \
+                     ethernet-client <protocol> <template> <stack> | \
                      semantics-client <protocol> <base> | \
                      caching-client <protocol> <base> | \
                      semantics-server <protocol> <port> | \
@@ -353,6 +360,16 @@ fn main() -> ExitCode {
         }
         ["ip-client", protocol, template, stack] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(show(tunnels::client(protocol, template, stack))),
+            Err(code) => code,
+        },
+        ["ethernet-server", protocol, port, stack] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(ethernet::server(protocol, port, stack))),
+                Err(code) => code,
+            }
+        }
+        ["ethernet-client", protocol, template, stack] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(show(ethernet::client(protocol, template, stack))),
             Err(code) => code,
         },
         ["semantics-client", protocol, base] => match check_protocol(protocol) {

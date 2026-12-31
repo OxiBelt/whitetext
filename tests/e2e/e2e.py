@@ -26,8 +26,9 @@ Patch (`patches.py`) follow them. The authentication
 scenarios (`security.py`) run next, then those of client certificates
 behind a reverse proxy and of Concealed authentication (`identity.py`, in
 the jobs of one suite), those of IP proxying between interfaces of the
-kernel (`tunnels.py`), those of message signatures, encrypted content and
-HOBA (`protection.py`, in the jobs of that one suite), those of alternative
+kernel (`tunnels.py`), those of Ethernet proxying between such interfaces
+(`ethernet.py`), those of message signatures, encrypted content and HOBA
+(`protection.py`, in the jobs of that one suite), those of alternative
 services and shared connections (`connections.py`, in the same jobs), and
 the groupware scenarios (`groupware.py`: CalDAV, CardDAV, collection
 synchronization and scheduling against Radicale and a Python client) run
@@ -86,6 +87,7 @@ import data
 import deltas
 import drafts
 import early_data
+import ethernet
 import extensions
 import forms
 import groupware
@@ -211,7 +213,7 @@ ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
     "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}", "strict-{}",
     "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}", "protection-{}",
-    "websockets-{}", "ip-{}", "delta-{}", "delta-python-{}",
+    "websockets-{}", "ip-{}", "ethernet-{}", "delta-{}", "delta-python-{}",
 )
 
 
@@ -491,8 +493,8 @@ def build(arch_name: str) -> None:
 
 def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
-    its server, the reference client, the hosts of the IP proxying
-    scenarios and the images of the groupware, client identity, message
+    its server, the reference client, the hosts of the IP and Ethernet
+    proxying scenarios and the images of the groupware, client identity, message
     protection, connection, WebSocket compression and delta encoding
     scenarios for the suites that run them."""
     images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE),
@@ -1093,6 +1095,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
             failures += tunnels.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), log,
+            )
+            failures += ethernet.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), log,
             )

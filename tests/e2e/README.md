@@ -681,6 +681,39 @@ The peer's commands are `ip-server <capability> <port> <interface>` and
 status and `Proxy-Status` error, the HTTP version and the results of the
 source, a line each.
 
+## Ethernet proxying scenarios
+
+[`ethernet.py`](ethernet.py) defines the scenarios of `connect-ethernet`
+(draft-ietf-masque-connect-ethernet-18), on every suite. They are built
+like those of IP proxying, over the same protocols and through the same
+proxies, with TAP interfaces
+([ethernet_stack.py](peer/ethernet_stack.py), in the same image):
+
+```text
+source (TAP) - ethernet-client = HTTP over TLS = ethernet-server - target (TAP)
+```
+
+The client asks for a segment that the proxy does not have and expects 403
+with `error=http_request_denied`. Then the source and the target are on one
+segment, where their kernels resolve each other's addresses through the
+tunnel:
+
+| Check | Expected |
+|---|---|
+| UDP echo and TCP echo of about 256 KiB, over IPv4 and IPv6 | the echo |
+| the target's address in the source's ARP table | that of its interface |
+| a broadcast, a frame with an 802.1Q tag, one with the largest payload that the proxy takes | reach the target unchanged |
+| a frame that is a byte larger, one with another source address | dropped, and the tunnel goes on |
+| a tagged broadcast of the target | reaches the source unchanged |
+
+httpd passes the upgrade on with `upgrade=ANY`, because it takes no
+protocol name of 16 or more characters.
+
+The peer's commands are `ethernet-server <capability> <port> <interface>`
+and `ethernet-client <capability> <template> <interface>`, which prints the
+refusal's status and `Proxy-Status` error, the HTTP version and the results
+of the source, a line each.
+
 ## Internet-Draft scenarios
 
 [`drafts.py`](drafts.py) defines the scenarios of the HTTP Internet-Drafts

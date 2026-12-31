@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: Ethernet tunnels (`tests/e2e/ethernet.py`)
+  between TAP interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
+  `whitetext-e2e` gets the commands `ethernet-server` and
+  `ethernet-client`.
 - Fuzzing: the target `connect_ethernet_link` compares one end of an
   Ethernet tunnel (draft-ietf-masque-connect-ethernet-18) with a model, and
   `masque_templates` covers the templates of Ethernet proxies.

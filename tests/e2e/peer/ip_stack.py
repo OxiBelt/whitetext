@@ -1,6 +1,7 @@
 """A network interface for the IP proxying scenarios (tests/e2e/tunnels.py):
 a TUN interface of the kernel, joined to a whitetext peer by UDP datagrams
-on `PORT`, as `crates/whitetext-e2e/src/tunnels.rs` describes.
+on `PORT`, as `crates/whitetext-e2e/src/stack.rs` describes. The TAP
+interface of `ethernet_stack.py` builds on it.
 
 - `target`: the network behind the proxy, `HOSTS`. It echoes UDP and TCP on
   port `ECHO`, with `echo:` in front. A UDP datagram `EXPIRE` is answered
@@ -87,11 +88,14 @@ def wait_until_usable(address: str) -> None:
 
 
 class Interface:
-    """The TUN interface and the datagrams that join it to the peer."""
+    """The interface and the datagrams that join it to the peer."""
+
+    # The kind of interface, for `TUNSETIFF`.
+    KIND = IFF_TUN_NO_PI
 
     def __init__(self, mtu: int) -> None:
         self.tun = os.open("/dev/net/tun", os.O_RDWR)
-        fcntl.ioctl(self.tun, TUNSETIFF, struct.pack("16sH22x", INTERFACE, IFF_TUN_NO_PI))
+        fcntl.ioctl(self.tun, TUNSETIFF, struct.pack("16sH22x", INTERFACE, self.KIND))
         self.control = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.request(SIOCSIFMTU, struct.pack("i", mtu))
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -136,14 +140,14 @@ class Interface:
                     continue
                 packet = os.read(self.tun, 65535)
                 if self.peer is not None:
-                    self.socket.sendto(packet, self.peer)
+                    self.socket.sendto(b"d" + packet, self.peer)
 
     def receive(self) -> None:
         data, peer = self.socket.recvfrom(65535)
         self.peer = peer
-        if data[0] >> 4 in (4, 6):
+        if data[:1] == b"d":
             try:
-                os.write(self.tun, data)
+                os.write(self.tun, data[1:])
             except OSError as error:
                 print(f"the kernel refused a packet: {error}", file=sys.stderr, flush=True)
         elif data[:1] == b"s":
@@ -278,17 +282,27 @@ def results(addresses: list[str]) -> str:
     return "".join(lines)
 
 
+def serve_echo() -> None:
+    """Starts the target's servers."""
+    for version in (4, 6) if has_ipv6() else (4,):
+        for server in (echo_udp, echo_tcp):
+            threading.Thread(target=server, args=(version,), daemon=True).start()
+
+
 def run(role: str) -> None:
     interface = Interface(MTU[role])
     if role == "target":
         interface.bring_up(list(HOSTS.values()))
-        for version in (4, 6) if has_ipv6() else (4,):
-            for server in (echo_udp, echo_tcp):
-                threading.Thread(target=server, args=(version,), daemon=True).start()
+        serve_echo()
         interface.join()
     threading.Thread(target=interface.join, daemon=True).start()
     interface.assigned.wait()
-    result = results(interface.addresses).encode()
+    report(interface, results(interface.addresses))
+
+
+def report(interface: Interface, text: str) -> None:
+    """Sends the results to the peer, forever."""
+    result = text.encode()
     print(result.decode(), file=sys.stderr, flush=True)
     # Until the harness stops the container, should one get lost.
     while True:
