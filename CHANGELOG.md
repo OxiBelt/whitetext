@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the target `idempotency` reads and writes `Idempotency-Key`
+  fields, compares `idempotency::Ledger` with a model of its rules and
+  checks the waits of `idempotency::Retries`.
 - `whitetext`: with `h1` and the `idempotency-key` feature,
   `Client::request_idempotent` sends a request with an `Idempotency-Key`,
   and again with the same key, by an `idempotency::RetryPolicy`, when no

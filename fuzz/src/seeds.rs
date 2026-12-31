@@ -217,6 +217,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_drafts::draft_fields,
     ),
     (
+        "idempotency",
+        crate::idempotency,
+        crate::seeds_drafts::idempotency,
+    ),
+    (
         "upload_state",
         crate::upload_state,
         crate::seeds_drafts::upload_state,
