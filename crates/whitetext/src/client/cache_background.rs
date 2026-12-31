@@ -59,10 +59,9 @@ pub(super) fn revalidate_in_background(
     };
     let revalidation = async move {
         let conditional = policy.revalidation_request(&request);
-        let sent = clock::now();
         let result = transmit(&client, &cache, &hit, &conditional, body, None).await;
         let received = clock::now();
-        if let Ok((response, _)) = result
+        if let Ok((response, _, sent)) = result
             && !response.status().is_server_error()
         {
             match policy.after_revalidation(&conditional, &response.head, sent, received) {

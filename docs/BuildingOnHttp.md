@@ -78,6 +78,10 @@ relations. whitetext has the building blocks: `media_type`, `link` and
   `client-hints` and `tls`) gives the client some, and then only for the
   origins that asked for them with `Accept-CH` over `https`. An application
   that clears cookies or its cache clears the opt-ins too. **Follows.**
+- **Quotas** (draft-ietf-httpapi-ratelimit-headers-12): the client returns
+  429 responses as they are, and only `Builder::rate_limits` (feature
+  `ratelimit`) makes requests wait for the quotas and the `Retry-After` that
+  servers report. **Follows.**
 - **Negotiated features**: the client asks for content codings only with
   `Builder::decompress` (features `gzip`, `deflate`, `brotli` and `zstd`),
   and then only for those it decodes; `negotiation` (RFC 9110 §12) lets

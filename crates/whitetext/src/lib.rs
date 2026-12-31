@@ -71,7 +71,7 @@
 //! | `problem-details` (default) | `whitetext::problem_details` | Problem Details for HTTP APIs (RFC 9457) |
 //! | `linkset` (default) | `whitetext::linkset` | Link sets (RFC 9264) |
 //! | `query` (default) | `whitetext::query` | The QUERY method's fields and checks (RFC 10008) |
-//! | `ratelimit` (default) | `whitetext::ratelimit` | The `RateLimit` fields and their problem types (draft-ietf-httpapi-ratelimit-headers-12); with `h1`, `server::RateLimit` |
+//! | `ratelimit` (default) | `whitetext::ratelimit` | The `RateLimit` fields and their problem types (draft-ietf-httpapi-ratelimit-headers-12); with `h1`, `server::RateLimit` and `client::RateLimits` |
 //! | `incremental` (default) | `whitetext::incremental` | Incremental forwarding of messages (RFC 10036) |
 //! | `cache-status` | `whitetext::cache_status` | The `Cache-Status` field (RFC 9211); with `cache`, `client::MemoryCache::cache_status` |
 //! | `api-catalog` (default) | `whitetext::api_catalog` | API catalogs (RFC 9727) |

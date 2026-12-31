@@ -82,6 +82,10 @@
 //! HOBA (RFC 7486) with a key of the client, which
 //! [`Client::hoba_register`] registers.
 //!
+//! With the `ratelimit` feature, [`Builder::rate_limits`] makes requests
+//! wait until they are within the quotas that servers report
+//! (draft-ietf-httpapi-ratelimit-headers-12).
+//!
 //! With the `ws` feature, [`Client::websocket`] opens WebSocket
 //! connections ([`crate::websocket`]); other protocol switches (101
 //! responses, plain `CONNECT` tunnels over HTTP/1.1) end the exchange.
@@ -153,6 +157,8 @@ mod memento;
 #[cfg(feature = "mutual")]
 mod mutual;
 mod pool;
+#[cfg(feature = "ratelimit")]
+mod ratelimit;
 #[cfg(feature = "redirect")]
 mod redirect;
 #[cfg(feature = "scram")]
@@ -184,6 +190,7 @@ mod well_known;
 use std::sync::Arc;
 
 use tokio::net::TcpStream;
+use whitetext_core::date::HttpDate;
 use whitetext_core::{
     HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead, Scheme, Uri,
     Version,
@@ -229,6 +236,8 @@ pub use live::LiveResponse;
 pub use memento::{MAX_MEMENTO_REQUESTS, MementoResponse};
 #[cfg(feature = "mutual")]
 pub use mutual::MutualAuthenticator;
+#[cfg(feature = "ratelimit")]
+pub use ratelimit::RateLimits;
 #[cfg(feature = "redirect")]
 pub use redirect::{RedirectAttempt, RedirectPolicy};
 #[cfg(feature = "scram")]
@@ -497,15 +506,16 @@ impl Client {
         }
         self.transmit(request, on_informational)
             .await
-            .map(|response| (response, Source::Network(None)))
+            .map(|(response, _)| (response, Source::Network(None)))
     }
 
-    /// Sends `request` to the server.
+    /// Sends `request` to the server; the response, and when the request was
+    /// sent.
     async fn transmit(
         &self,
         request: Request<Body>,
         on_informational: Option<&OnInformational>,
-    ) -> Result<Response<Body>, Error> {
+    ) -> Result<(Response<Body>, HttpDate), Error> {
         let (mut head, body) = request.into_parts();
         #[cfg(feature = "cookie")]
         let cookie_target = self.cookie_target(&head);
@@ -514,12 +524,26 @@ impl Client {
         #[cfg(feature = "compression-dictionary")]
         let (offered, method) = (self.offer_dictionary(&mut head), head.method.clone());
         let key = self.prepare(&mut head, &body)?;
+        // Before the request is signed, which has a time. Boxed, since most
+        // requests do not wait.
+        #[cfg(feature = "ratelimit")]
+        let mut admitted = Box::pin(self.await_quota(&key, &head)).await?;
+        let sent = crate::clock::now();
         #[cfg(feature = "signatures")]
         let expected = self.sign(&mut head, &body)?;
+        #[cfg(feature = "ratelimit")]
+        if let Some(admitted) = &mut admitted {
+            admitted.sending();
+        }
         // Boxed, since this is most of the state of a request, which the
         // futures of all layers above, and the caller's, would hold inline.
         let exchange = Box::pin(self.dispatch(&key, head, body, on_informational));
         let response = exchange.await;
+        // As the server sent it, whether or not it can be used.
+        #[cfg(feature = "ratelimit")]
+        if let Some(admitted) = admitted {
+            admitted.end(response.as_ref().map(|response| &response.head));
+        }
         // Before anything is done with what the response says.
         #[cfg(feature = "signatures")]
         let response = match (&expected, response) {
@@ -561,7 +585,7 @@ impl Client {
                 .alt_svc
                 .record_response(&key.origin(), &response.head);
         }
-        response
+        response.map(|response| (response, sent))
     }
 
     /// Sends a prepared request to the server.

@@ -39,7 +39,11 @@ impl Key {
     /// The origin of the connections to it, in the form that
     /// `whitetext_core::alt_svc::origin` gives. An alternative service does
     /// not change it.
-    #[cfg(any(feature = "alt-svc", all(feature = "h2", feature = "tls")))]
+    #[cfg(any(
+        feature = "alt-svc",
+        feature = "ratelimit",
+        all(feature = "h2", feature = "tls")
+    ))]
     pub(super) fn origin(&self) -> String {
         let (scheme, default_port) = if self.secure {
             ("https", 443)
