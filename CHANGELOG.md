@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the target `sec_digest_problems` compares the problems found in
+  digest fields (draft-ietf-httpapi-digest-fields-problem-types-06) with a
+  model and reads problem details.
 - `whitetext`: with the `digest-problem-types` feature,
   `integrity::read_problem` reads what a server found wrong with the digest
   fields of a request (draft-ietf-httpapi-digest-fields-problem-types-06),
