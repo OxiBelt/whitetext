@@ -109,6 +109,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     # The JSON Patch and JSON Merge Patch scenarios (src/patches.rs).
     "json-merge-patch",
     "json-patch",
+    # The byte range patch scenarios (src/ranges.rs).
+    "byterange-patch",
     # The transport security scenarios (src/strict.rs).
     "credential-protection",
     "hsts",

@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: byte range patches (`tests/e2e/ranges.py`,
+  draft-ietf-httpapi-patch-byterange-05) from curl and the whitetext client
+  to the whitetext file server, and uploads in segments to nginx and httpd,
+  which get a `PUT`. `whitetext-e2e` gets the command `range-client`.
 - Fuzzing: the targets `byterange_patch`, byte range patches
   (draft-ietf-httpapi-patch-byterange-05) in pieces, written again and
   applied, and `byterange_upload`, uploads in segments to a server that
