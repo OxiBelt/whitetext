@@ -222,6 +222,16 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_drafts::upload_state,
     ),
     (
+        "ratelimit_fields",
+        crate::ratelimit_fields,
+        crate::ratelimit_fields::seeds,
+    ),
+    (
+        "ratelimit_state",
+        crate::ratelimit_state,
+        crate::ratelimit_state::seeds,
+    ),
+    (
         "cookie_fields",
         crate::cookie_fields,
         crate::seeds_cookie::cookie_fields,

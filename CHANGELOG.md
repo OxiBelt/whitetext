@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the targets `ratelimit_fields` and `ratelimit_state`, a client
+  and a server with quotas against simple models
+  (draft-ietf-httpapi-ratelimit-headers-12).
 - `whitetext`: `client::RateLimits` and `client::Builder::rate_limits`
   (`ratelimit`): requests wait until they are within the quotas that servers
   reported in `RateLimit` or `Retry-After`, or fail with the new

@@ -68,6 +68,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "proxy-status",
   "query",
   "range",
+  "ratelimit",
   "redirect",
   "resumable-upload",
   "stale-content",
@@ -601,6 +602,20 @@ bench = false
 [[bin]]
 name = "upload_state"
 path = "fuzz_targets/upload_state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ratelimit_fields"
+path = "fuzz_targets/ratelimit_fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ratelimit_state"
+path = "fuzz_targets/ratelimit_state.rs"
 test = false
 doc = false
 bench = false
