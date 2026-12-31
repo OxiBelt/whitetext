@@ -157,9 +157,9 @@
 //! (draft-ietf-httpbis-resumable-upload-16), and with `h1`
 //! `server::ResumableUploads` and `client::Client::upload`;
 //! `byterange-patch` adds `whitetext::byterange_patch`, `PATCH` requests
-//! that write ranges of bytes (draft-ietf-httpapi-patch-byterange-05), and
-//! with `webdav` `webdav::FileSystem::with_byterange_patch`, which serves
-//! them;
+//! that write ranges of bytes (draft-ietf-httpapi-patch-byterange-05),
+//! with `h1` `client::Client::upload_in_segments`, and with `webdav`
+//! `webdav::FileSystem::with_byterange_patch`, which serves them;
 //! `no-vary-search` adds `whitetext::no_vary_search`, the `No-Vary-Search`
 //! field (draft-ietf-httpbis-no-vary-search-11), and with `h1` the client's
 //! `client::MemoryCache` serves stored responses for equivalent URIs;

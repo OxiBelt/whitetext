@@ -165,6 +165,12 @@ pub enum ErrorKind {
     /// [`Client::upload`]: crate::client::Client::upload
     #[cfg(all(feature = "resumable-upload", feature = "h1"))]
     Upload(crate::client::UploadError),
+    /// An upload in segments (draft-ietf-httpapi-patch-byterange-05 §6) could
+    /// not go on, in [`Client::upload_in_segments`].
+    ///
+    /// [`Client::upload_in_segments`]: crate::client::Client::upload_in_segments
+    #[cfg(all(feature = "byterange-patch", feature = "h1"))]
+    SegmentedUpload(whitetext_core::byterange_patch::UploadFailure),
 }
 
 impl Error {
@@ -393,6 +399,8 @@ impl fmt::Display for Error {
             ErrorKind::Multipart(error) => error.fmt(f),
             #[cfg(feature = "byterange-patch")]
             ErrorKind::ByterangePatch(error) => error.fmt(f),
+            #[cfg(all(feature = "byterange-patch", feature = "h1"))]
+            ErrorKind::SegmentedUpload(error) => error.fmt(f),
             #[cfg(feature = "form-data")]
             ErrorKind::Form(error) => error.fmt(f),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
@@ -445,6 +453,8 @@ impl std::error::Error for Error {
             ErrorKind::Multipart(error) => Some(error),
             #[cfg(feature = "byterange-patch")]
             ErrorKind::ByterangePatch(error) => Some(error),
+            #[cfg(all(feature = "byterange-patch", feature = "h1"))]
+            ErrorKind::SegmentedUpload(error) => Some(error),
             #[cfg(feature = "form-data")]
             ErrorKind::Form(error) => Some(error),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
