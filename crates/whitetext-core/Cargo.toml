@@ -188,8 +188,9 @@ connect-ip = ["capsule", "uri-template"]
 # TCP payloads in the `DATA` and `FINAL_DATA` capsules.
 connect-tcp = ["capsule", "uri-template"]
 # WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16):
-# `whitetext_core::webtransport`, its capsules, header fields, stream IDs and
-# TLS exporter context.
+# `whitetext_core::webtransport`, sessions with their streams and datagrams,
+# and what they consist of: capsules, header fields, stream IDs and the TLS
+# exporter context.
 webtransport = ["capsule"]
 # Binary Representation of HTTP Messages (RFC 9292): `whitetext_core::bhttp`.
 bhttp = []
