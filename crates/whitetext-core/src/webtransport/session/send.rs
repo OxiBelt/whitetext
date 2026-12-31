@@ -31,7 +31,7 @@ pub(super) struct SendHalf {
     /// The application waits to write, and an event is due.
     waiting: bool,
     /// The stream is among [`Session::writers`].
-    queued: bool,
+    pub(super) queued: bool,
 }
 
 impl SendHalf {
