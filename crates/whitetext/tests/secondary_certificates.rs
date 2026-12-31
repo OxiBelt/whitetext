@@ -204,6 +204,20 @@ async fn origins_share_a_connection_by_a_secondary_certificate() {
     assert!(matches!(error.kind(), ErrorKind::Tls(_)), "{error}");
 }
 
+/// Another origin may ask for no client certificate, or for another one.
+#[tokio::test]
+async fn clients_with_a_certificate_do_not_share() {
+    let port = serve(with(Pki::new().certified_key(&["127.0.0.1"]))).await;
+    let client = Client::builder()
+        .tls(Pki::new().mutual_client_config(&[]))
+        .coalescing(Coalescing::SameAddress)
+        .secondary_certificates(Some(Pki::new().verifier()))
+        .build();
+    get(&client, "localhost", port).await.unwrap();
+    let error = get(&client, "127.0.0.1", port).await.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::Tls(_)), "{error}");
+}
+
 /// A genuine certificate that the verifier refuses is only not used
 /// (§6.2).
 #[tokio::test]

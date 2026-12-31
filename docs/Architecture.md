@@ -591,16 +591,17 @@ the setting over TLS and with certificates only, never in cleartext.
 The Tokio client takes the certificates with
 `client::Builder::secondary_certificates`, which has the verifier that
 `SecondaryVerifier` needs. They widen
-[`coalescing`](#the-origin-frame-rfc-8336), and mean nothing without it: another
-origin may join a connection if a secondary certificate is good for its
-host, but the DNS or the Origin Set has to agree as for the certificate of
-the handshake (§7.1). The client agrees on the setting only on connections
-that origins share, so not on those to alternative services, with client
-certificates or in cleartext. What a server proved counts for its
-connection only and not after a resumption (§7.1). The certificate is
-verified for the host when an origin is about to join; one that the
-verifier refuses is not used on the connection any more, and the origin
-gets a connection of its own (§6.2). An authenticator that proves nothing
+[`coalescing`](#the-origin-frame-rfc-8336), and mean nothing without it:
+another origin may join a connection if a secondary certificate is good for
+its host, but the DNS or the Origin Set has to agree as for the certificate
+of the handshake (§7.1). The client agrees on the setting only on
+connections that origins share, so not on those to alternative services,
+with client certificates or in cleartext. What a server proved counts for
+its connection only and not after a resumption (§7.1). The certificate is
+verified for the host when an origin is about to join; no further origin
+joins by one that the verifier refused; it gets a connection of its own
+instead (§6.2). Origins that joined stay until the connection closes, as
+with the certificate of the handshake. An authenticator that proves nothing
 ends the connection with `SERVER_CERTIFICATE_INVALID`.
 
 The draft has no code points yet. The crate uses experimental ones (RFC

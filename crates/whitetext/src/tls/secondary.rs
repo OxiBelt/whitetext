@@ -104,6 +104,14 @@ impl SecondaryCertificate {
         &self.chain
     }
 
+    /// One that nothing proved.
+    #[cfg(all(test, feature = "h1"))]
+    pub(crate) fn unproven(certificate: Vec<u8>) -> Self {
+        Self {
+            chain: vec![certificate.into()],
+        }
+    }
+
     /// Whether the certificate names `host`.
     #[cfg(feature = "h1")]
     pub(crate) fn names(&self, host: &ServerName<'_>) -> bool {
@@ -209,9 +217,8 @@ impl SecondaryVerifier {
     /// certificates pass when it cannot tell whether they are revoked lets
     /// every revoked one pass here, and one that requires evidence takes
     /// none. A verifier can tell the two cases apart in
-    /// `ServerCertVerifier::verify_server_cert_with_context`; one that has
-    /// only the methods for handshakes with evidence of its own is asked
-    /// without that evidence.
+    /// `ServerCertVerifier::verify_server_cert_with_context`; one that does
+    /// not implement that is asked by `verify_server_cert` alone.
     ///
     /// The certificate alone is no reason to send requests for the host to
     /// this server: like for the certificate of the handshake, the DNS

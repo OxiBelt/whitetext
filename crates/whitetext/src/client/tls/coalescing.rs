@@ -23,7 +23,7 @@ use super::{TlsIo, server_name};
 use crate::body::Body;
 use crate::client::h2::Live;
 #[cfg(feature = "origin-frame")]
-use crate::client::h2::Map;
+use crate::client::h2::{Map, lock};
 use crate::client::pool::Key;
 use crate::client::{Builder, Client, Inner};
 use crate::error::{Error, ErrorKind};
@@ -229,13 +229,13 @@ impl Reach {
         state.set = Some(set);
     }
 
-    /// After a change of the Origin Set, moves the origins of connections
-    /// whose set is a proper subset of another one's to that one, so that
-    /// they take no new requests and close (§2.4).
-    pub(in crate::client) fn replace(&self, map: &mut Map) {
+    /// After a change of the Origin Set or of the certificates, moves the
+    /// origins of connections whose set is a proper subset of another one's
+    /// to that one, so that they take no new requests and close (§2.4).
+    pub(in crate::client) fn replace(&self, map: &Mutex<Map>) {
         let mut others: Vec<Live> = Vec::new();
         let mut this = None;
-        for live in map.values() {
+        for live in lock(map).values() {
             let Some(reach) = &live.reach else { continue };
             if std::ptr::eq(&**reach, self) {
                 this = Some(live.clone());
@@ -245,18 +245,17 @@ impl Reach {
         }
         // Without an entry, the connection takes no requests any more.
         let Some(this) = this else { return };
+        // Checking a certificate takes longer than the lock should.
         for other in others {
             let Some(reach) = &other.reach else { continue };
             let (old, new) = if self.is_covered_by(reach) {
-                (self, &other)
+                (&this, &other)
             } else if reach.is_covered_by(self) {
-                (&**reach, &this)
+                (&other, &this)
             } else {
                 continue;
             };
-            map.retain(|_, live| !live.reach.as_ref().is_some_and(|r| std::ptr::eq(&**r, old)));
-            map.insert(old.own.clone(), new.clone());
-            if std::ptr::eq(old, self) {
+            if take_over(&mut lock(map), old, new) && same(old, self) {
                 return;
             }
         }
@@ -281,8 +280,26 @@ impl Reach {
 }
 
 #[cfg(feature = "origin-frame")]
-fn same(live: &Live, reach: &Arc<Reach>) -> bool {
-    live.reach.as_ref().is_some_and(|r| Arc::ptr_eq(r, reach))
+fn same(live: &Live, reach: &Reach) -> bool {
+    let own = live.reach.as_deref();
+    own.is_some_and(|own| std::ptr::eq(own, reach))
+}
+
+/// Makes `new` the connection for what `old` was opened for, and for none
+/// of the others that `old` had, unless one of the two takes no requests any
+/// more. Tells whether it did.
+#[cfg(feature = "origin-frame")]
+fn take_over(map: &mut Map, old: &Live, new: &Live) -> bool {
+    let (Some(from), Some(to)) = (&old.reach, &new.reach) else {
+        return false;
+    };
+    let is_used = |reach| map.values().any(|live| same(live, reach));
+    if !is_used(from) || !is_used(to) {
+        return false;
+    }
+    map.retain(|_, live| !same(live, from));
+    map.insert(from.own.clone(), new.clone());
+    true
 }
 
 /// The origin of `key` as a server lists it: the host as the server name

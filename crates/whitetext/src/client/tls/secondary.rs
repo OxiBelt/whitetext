@@ -17,35 +17,40 @@ use crate::tls::{SecondaryCertificate, SecondaryVerifier};
 
 /// The most authenticators that browntls validates on a connection.
 const MAX_VALIDATED: u32 = 256;
+/// The size of the certificates that are kept on a connection; more are not
+/// used. Frames may be larger than usual if the application allows it.
+const MAX_KEPT: usize = 2 << 20;
 
 impl Builder {
     /// Whether `https` origins may also share an HTTP/2 connection by a
     /// certificate that its server proves to have after the handshake
-    /// (draft-ietf-httpbis-secondary-server-certs-03), and the verifier of
-    /// all server certificates then. `None` (the default) takes the
-    /// certificate of the handshake only.
+    /// (draft-ietf-httpbis-secondary-server-certs-03), and the verifier of all
+    /// server certificates then. `None` (the default) takes the certificate of
+    /// the handshake only.
     ///
-    /// It widens [`coalescing`](Self::coalescing), and does nothing while
-    /// that is off or has no effect: another origin still has to be at the
-    /// address of the connection, or to be listed by the server as
+    /// It widens [`coalescing`](Self::coalescing), and lets no origins share
+    /// while that is off or has no effect: another origin still has to be at
+    /// the address of the connection, or to be listed by the server as
     /// `Coalescing::OriginSet` allows. That one matters more here: with it,
     /// whoever has the key of a certificate can answer for its hosts on a
     /// connection to any other host of theirs, unseen by those hosts (§7.1).
     ///
     /// `verifier` **takes the place of the one** in the configuration of
-    /// [`tls`](Self::tls), which cannot be read from it, for the
-    /// certificates of handshakes too. So it should do all that one did,
-    /// such as checks for revoked certificates. It verifies a secondary
-    /// certificate for the host of each origin that is about to join the
-    /// connection, and one that it refuses is not used on the connection
-    /// any more. An authenticator that proves nothing ends the connection
-    /// with `SERVER_CERTIFICATE_INVALID` (§5.3).
+    /// [`tls`](Self::tls), which cannot be read from it, in the handshake of
+    /// every `https` connection, also while `coalescing` is off. So it should
+    /// do all that one did, such as checks for revoked certificates. It
+    /// verifies a secondary certificate for the host of each origin when that
+    /// is about to join the connection, with less to go by than in a handshake
+    /// ([`SecondaryVerifier::verify`]). No further origin joins by one that it
+    /// refused; those that joined before stay until the connection closes, as
+    /// with the certificate of the handshake. An authenticator that proves
+    /// nothing ends the connection with `SERVER_CERTIFICATE_INVALID` (§5.3).
     ///
     /// The client takes as many certificates on a connection as
     /// `Config::max_server_certificates` of
-    /// [`https_http2_config`](Self::https_http2_config) says, but at most
-    /// 256. The draft has no code points yet, so only servers that use the
-    /// same experimental ones support it.
+    /// [`https_http2_config`](Self::https_http2_config) says, but at most 256,
+    /// and uses no more than 2 MiB of them. The draft has no code points yet,
+    /// so only servers that use the same experimental ones support it.
     pub fn secondary_certificates(mut self, verifier: Option<Arc<dyn ServerCertVerifier>>) -> Self {
         self.config.tls.secondary = verifier;
         self
@@ -62,6 +67,17 @@ pub(super) fn enable(config: &mut whitetext_h2::Config) {
 #[derive(Debug, Default)]
 pub(super) struct Proven(Vec<Arc<SecondaryCertificate>>);
 
+impl Proven {
+    /// Keeps `certificate`, unless there are too many.
+    fn add(&mut self, certificate: SecondaryCertificate) {
+        let size = |c: &SecondaryCertificate| c.chain().iter().map(|c| c.len()).sum::<usize>();
+        let kept: usize = self.0.iter().map(|c| size(c)).sum();
+        if kept + size(&certificate) <= MAX_KEPT {
+            self.0.push(Arc::new(certificate));
+        }
+    }
+}
+
 impl Reach {
     /// Takes `authenticator`, which came on `conn` over `io`: the
     /// connection can then be used for the hosts of the certificate in it
@@ -77,7 +93,7 @@ impl Reach {
             return;
         };
         match verifier.validate(io.stream().get_mut().1, authenticator) {
-            Ok(certificate) => self.state().proven.0.push(Arc::new(certificate)),
+            Ok(certificate) => self.state().proven.add(certificate),
             // The server did nothing wrong, but it cannot be used.
             Err(error) if SecondaryVerifier::is_unsupported(&error) => return,
             Err(_) => {
@@ -89,7 +105,7 @@ impl Reach {
         // §2.4).
         #[cfg(feature = "origin-frame")]
         if let Some(map) = map.upgrade() {
-            self.replace(&mut crate::client::h2::lock(&map));
+            self.replace(&map);
         }
         #[cfg(not(feature = "origin-frame"))]
         let _ = map;
@@ -146,6 +162,15 @@ mod tests {
             .tls(tls)
             .coalescing(Coalescing::SameAddress)
             .secondary_certificates(Some(verifier.build().unwrap()))
+    }
+
+    #[test]
+    fn what_is_kept_of_certificates_is_limited() {
+        let mut proven = Proven::default();
+        for (size, kept) in [(MAX_KEPT - 1, 1), (2, 1), (1, 2), (1, 2)] {
+            proven.add(SecondaryCertificate::unproven(vec![0; size]));
+            assert_eq!(proven.0.len(), kept);
+        }
     }
 
     /// The settings of a connection to `key`.

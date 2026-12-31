@@ -652,7 +652,7 @@ impl Driver {
                     {
                         reach.update(set);
                         if let Some(map) = map.upgrade() {
-                            reach.replace(&mut lock(&map));
+                            reach.replace(&map);
                         }
                         // An alternative service that is not for its origin
                         // (RFC 8336 §2.3).
