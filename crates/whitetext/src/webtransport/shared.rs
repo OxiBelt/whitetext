@@ -32,6 +32,8 @@ pub(super) struct State {
     pub(super) session: Session,
     /// The connection's peer sent `GOAWAY`.
     goaway: bool,
+    /// The transport takes no more output.
+    unwritable: bool,
     /// How many [`Handle`]s there are.
     handles: usize,
     /// Waits for output.
@@ -39,8 +41,8 @@ pub(super) struct State {
     /// Waits for less output.
     reader: Option<Waker>,
     /// Who waits to read and to write each stream.
-    pub(super) reading: HashMap<StreamId, Waker>,
-    pub(super) writing: HashMap<StreamId, Waker>,
+    reading: HashMap<StreamId, Waker>,
+    writing: HashMap<StreamId, Waker>,
 }
 
 /// What the driver has to do next on the transport.
@@ -66,6 +68,8 @@ pub(super) struct Guard<'a> {
 struct Woken<'a> {
     waiters: Vec<&'a Notify>,
     wakers: Vec<Waker>,
+    /// Those that wait no more.
+    unused: Vec<Waker>,
 }
 
 impl Drop for Woken<'_> {
@@ -92,7 +96,9 @@ impl DerefMut for Guard<'_> {
 impl Drop for Guard<'_> {
     fn drop(&mut self) {
         let (shared, state) = (self.shared, &mut *self.state);
-        let Woken { waiters, wakers } = &mut self.woken;
+        let Woken {
+            waiters, wakers, ..
+        } = &mut self.woken;
         while let Some(event) = state.session.poll_event() {
             match event {
                 SessionEvent::Opened(direction) => {
@@ -130,6 +136,35 @@ impl Drop for Guard<'_> {
     }
 }
 
+impl Guard<'_> {
+    /// Drops a waker that is not needed once the state is unlocked.
+    fn drop_later(&mut self, waker: Option<Waker>) {
+        self.woken.unused.extend(waker);
+    }
+
+    /// Has the task of `cx` woken when the stream can be read.
+    pub(super) fn wait_to_read(&mut self, id: StreamId, cx: &Context<'_>) {
+        let old = self.reading.insert(id, cx.waker().clone());
+        self.drop_later(old);
+    }
+
+    /// Has the task of `cx` woken when the stream can be written.
+    pub(super) fn wait_to_write(&mut self, id: StreamId, cx: &Context<'_>) {
+        let old = self.writing.insert(id, cx.waker().clone());
+        self.drop_later(old);
+    }
+
+    pub(super) fn stop_reading(&mut self, id: StreamId) {
+        let old = self.reading.remove(&id);
+        self.drop_later(old);
+    }
+
+    pub(super) fn stop_writing(&mut self, id: StreamId) {
+        let old = self.writing.remove(&id);
+        self.drop_later(old);
+    }
+}
+
 impl State {
     /// Whether the driver has something to send or to end.
     fn has_work(&mut self) -> bool {
@@ -137,7 +172,9 @@ impl State {
     }
 
     fn may_read(&mut self) -> bool {
-        self.session.output().len() < READ_HIGH_WATER || self.session.close_reason().is_some()
+        self.unwritable
+            || self.session.output().len() < READ_HIGH_WATER
+            || self.session.close_reason().is_some()
     }
 
     /// Whether the peer asked to end the session soon.
@@ -197,8 +234,15 @@ impl Shared {
         if let Some(reason) = state.session.close_reason() {
             return Poll::Ready(Output::End(reason.clone()));
         }
-        state.writer = Some(cx.waker().clone());
+        let old = state.writer.replace(cx.waker().clone());
+        state.drop_later(old);
         Poll::Pending
+    }
+
+    /// Notes that the transport takes no more output, for which input must not
+    /// wait then: it may tell how the session ended.
+    pub(super) fn set_unwritable(&self) {
+        self.lock().unwritable = true;
     }
 
     /// Waits until the driver may read more input.
@@ -207,7 +251,8 @@ impl Shared {
         if state.may_read() {
             return Poll::Ready(());
         }
-        state.reader = Some(cx.waker().clone());
+        let old = state.reader.replace(cx.waker().clone());
+        state.drop_later(old);
         Poll::Pending
     }
 }
@@ -223,6 +268,7 @@ impl Handle {
             state: Mutex::new(State {
                 session,
                 goaway: false,
+                unwritable: false,
                 handles: 1,
                 writer: None,
                 reader: None,
