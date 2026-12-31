@@ -26,7 +26,8 @@ Patch (`patches.py`) follow them. The authentication
 scenarios (`security.py`) run next, then those of client certificates
 behind a reverse proxy and of Concealed authentication (`identity.py`, in
 the jobs of one suite), those of IP proxying between interfaces of the
-kernel (`tunnels.py`), those of message signatures, encrypted content and
+kernel (`tunnels.py`) and of bound UDP proxying (`binds.py`), those of
+message signatures, encrypted content and
 HOBA (`protection.py`, in the jobs of that one suite), those of alternative
 services and shared connections (`connections.py`, in the same jobs), and
 the groupware scenarios (`groupware.py`: CalDAV, CardDAV, collection
@@ -79,6 +80,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import binds
 import codings
 import connections
 import cookies
@@ -217,7 +219,8 @@ ALIASES = (
 
 def certificate_names() -> list[str]:
     """The names of the run's server certificate."""
-    names = (early_data.RELAY, *identity.NAMES, *protection.NAMES, *connections.NAMES)
+    names = (early_data.RELAY, *identity.NAMES, *protection.NAMES, *connections.NAMES,
+             *binds.NAMES)
     return ["server", *names] + [
         alias.format(name) for name, spec in PROTOCOLS.items()
         if spec.scheme in ("https", "wss") for alias in ALIASES
@@ -491,8 +494,8 @@ def build(arch_name: str) -> None:
 
 def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
-    its server, the reference client, the hosts of the IP proxying
-    scenarios and the images of the groupware, client identity, message
+    its server, the reference client, the hosts of the IP and bound UDP
+    proxying scenarios and the images of the groupware, client identity, message
     protection, connection, WebSocket compression and delta encoding
     scenarios for the suites that run them."""
     images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE),
@@ -1095,6 +1098,14 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
             failures += tunnels.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), log,
+            )
+
+            def proxy_host(protocol: str) -> str:
+                return whitetext_server(current, protocol, servers, proxy_server=True)
+
+            failures += binds.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), log, proxy_host,
             )
             failures += protection.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,

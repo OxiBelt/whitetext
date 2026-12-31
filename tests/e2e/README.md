@@ -619,7 +619,7 @@ routes.
   harness decodes: 200 with `BODY`.
 - **UDP proxying** (RFC 9298): `whitetext-e2e udp-client` opens a tunnel
   with the default template to the UDP echo on the peer's loopback
-  (`127.0.0.1:9000`, the only destination it allows), sends `BODY` and
+  (`127.0.0.1:9000`, the only one that it allows there), sends `BODY` and
   expects `echo:` and `BODY` back; over HTTP/2 with the extended
   `CONNECT`.
 - **TCP proxying** (CONNECT-TCP, draft-ietf-httpbis-connect-tcp-18):
@@ -680,6 +680,46 @@ The peer's commands are `ip-server <capability> <port> <interface>` and
 `ip-client <capability> <template> <interface>`, which prints the refusal's
 status and `Proxy-Status` error, the HTTP version and the results of the
 source, a line each.
+
+## Bound UDP proxying scenarios
+
+[`binds.py`](binds.py) defines the scenarios of UDP tunnels to any number
+of peers (draft-ietf-masque-connect-udp-listen-16), on every suite.
+[bind_peer.py](peer/bind_peer.py), in the tunnels image, is a client, a
+proxy and a UDP peer that share no code with whitetext and need only
+Python's standard library; the container `bind-peer` runs its proxy and its
+UDP peer.
+
+| Client | Through | Server | Protocols |
+|---|---|---|---|
+| whitetext | | whitetext (`whitetext-proxy-<protocol>`) | `http1`, `h2c`, `http1-tls`, `h2` |
+| whitetext | nginx or httpd, which pass `Upgrade: connect-udp` on | whitetext | `http1`, `http1-tls` |
+| whitetext | | Python | `http1`, `http1-tls` |
+| Python | | whitetext | `http1`, `http1-tls` |
+
+The UDP peer answers each datagram first from another port, as a stranger,
+and then from its own with the address it saw. Every client checks that
+
+- the proxy grants a tunnel for `*` and names one public address, which is
+  the one that the peer sees;
+- both answers arrive while the uncompressed context is open, and only the
+  peer's own through a context for it once the uncompressed one is closed
+  (§8.1);
+- the proxy refuses a context for a peer that it does not allow,
+  `127.0.0.1:9`;
+- a tunnel with the peer as the target of its request reaches it without a
+  context.
+
+The Python proxy also opens contexts of its own, which the whitetext client
+accepts and closes. The Python client compares every capsule byte by byte,
+and expects the proxy to refuse an IPv6 peer, for which it has no address,
+to abort the stream for a repeated Context ID and to answer a request with
+only one `*` with 400. There is no independent peer over HTTP/2; the
+capsules are the same there.
+
+The peer's command is `bind-client <capability> <template> <peer>`, which
+prints the name of each check that passed and the HTTP version, a line
+each.
 
 ## Internet-Draft scenarios
 

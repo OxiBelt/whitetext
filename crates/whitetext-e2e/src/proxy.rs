@@ -11,8 +11,11 @@
 //!   405;
 //! - `server::UdpProxy` (RFC 9298) with the default template: UDP tunnels
 //!   to the echo peer of the container, `127.0.0.1:`[`UDP_ECHO_PORT`],
-//!   which sends every datagram back prefixed with `echo:`; other
-//!   destinations are prohibited;
+//!   which sends every datagram back prefixed with `echo:`, and to the
+//!   private IPv4 addresses of the run's network; other destinations are
+//!   prohibited. It serves bound tunnels too
+//!   (draft-ietf-masque-connect-udp-listen-16), on the container's address
+//!   in that network ([`crate::binds`]);
 //! - `server::TcpProxy` (draft-ietf-httpbis-connect-tcp-18) with the
 //!   default template: TCP tunnels to the echo peer of the container,
 //!   `127.0.0.1:`[`TCP_ECHO_PORT`], which sends `echo:` and then every
@@ -39,7 +42,7 @@
 //! echo, a line with the refusal's status and `Proxy-Status` error, and
 //! the HTTP version.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,7 +56,9 @@ use whitetext::connect_tcp;
 use whitetext::connect_udp::{Target, Template};
 use whitetext::forwarded::Forwarded;
 use whitetext::proxy_status::ProxyStatus;
-use whitetext::server::{DetectCdnLoop, Service, TcpProxy, UdpProxy, WellKnownRoutes};
+use whitetext::server::{
+    BindAddresses, DetectCdnLoop, Service, TcpProxy, UdpProxy, WellKnownRoutes,
+};
 use whitetext::{
     Body, ErrorKind, HeaderName, HeaderValue, Method, Request, Response, ResponseHead, StatusCode,
     proxy_status,
@@ -170,12 +175,26 @@ fn service(port: u16) -> Result<impl Service, String> {
     };
     let udp = UdpProxy::new(template, tcp)
         .name(ID)
-        .allow(|addr: SocketAddr| addr.ip().is_loopback() && addr.port() == UDP_ECHO_PORT);
+        .allow(|addr: SocketAddr| match addr.ip() {
+            ip if ip.is_loopback() => addr.port() == UDP_ECHO_PORT,
+            IpAddr::V4(ip) => ip.is_private(),
+            IpAddr::V6(_) => false,
+        })
+        .bind(bind_addresses().map_err(|error| format!("no address to bind: {error}"))?);
     let routes = WellKnownRoutes::new(udp)
         .document(WELL_KNOWN, "text/plain", WELL_KNOWN_BODY)
         .map_err(|error| error.to_string())?;
     let info = CdnInfo::new(ID).map_err(|error| error.to_string())?;
     Ok(DetectCdnLoop::new(info, routes))
+}
+
+/// The address of this container in its network, where bound tunnels
+/// listen: the one that packets to any other network would come from.
+fn bind_addresses() -> std::io::Result<BindAddresses> {
+    let probe = std::net::UdpSocket::bind(("0.0.0.0", 0))?;
+    // This sends nothing.
+    probe.connect(("192.0.2.1", 9))?;
+    BindAddresses::new().address(probe.local_addr()?.ip())
 }
 
 /// Sends every datagram back to its sender, prefixed with `echo:`.
