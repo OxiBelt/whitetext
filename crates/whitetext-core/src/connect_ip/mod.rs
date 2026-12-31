@@ -38,13 +38,28 @@
 //! what a router checks of a packet (§4.8, §7.2) and
 //! [`decrement_hop_limit`] prepares one for sending.
 //!
-//! IP proxying must run over TLS or QUIC (§4), so the Tokio client and
-//! server wait for the TLS integration; this module serves endpoints that
-//! bring their own. Over HTTP/1.1 a client must not send packets before
-//! the 101 response (RFC 9931 §6.4).
+//! A [`Link`] keeps what one end of a tunnel knows of it, the assigned
+//! addresses and advertised routes ([`RouteSet`]) of both ends, reads and
+//! makes the capsules that change them, and checks each packet against
+//! them (§7.2, §11). [`icmp_error`] makes the ICMP messages that report
+//! packets which cannot be forwarded (§7.2.1), [`mtu_probe`] the echo
+//! request that checks the IPv6 minimum MTU (§7.2), and an
+//! [`AddressPool`] leases a proxy's addresses.
+//!
+//! IP proxying must run over TLS or QUIC (§4), which is for the endpoint
+//! to see to. Over HTTP/1.1 a client must not send packets before the 101
+//! response (RFC 9931 §6.4).
 
 mod capsules;
+mod icmp;
+mod link;
+#[cfg(test)]
+mod link_tests;
 mod packet;
+mod pool;
+mod routes;
+#[cfg(test)]
+mod routes_tests;
 mod scope;
 #[cfg(test)]
 mod tests;
@@ -66,7 +81,11 @@ pub use capsules::{
     ADDRESS_ASSIGN, ADDRESS_REQUEST, AssignedAddress, InvalidIpCapsule, IpAddressRange, IpCapsule,
     ROUTE_ADVERTISEMENT, RequestedAddress,
 };
+pub use icmp::{IcmpError, MIN_IPV6_MTU, echo_reply, icmp_error, is_mtu_probe_reply, mtu_probe};
+pub use link::{Link, Rejection, Role};
 pub use packet::{InvalidPacket, PacketInfo, decrement_hop_limit, parse_packet};
+pub use pool::AddressPool;
+pub use routes::{RouteSet, UNROUTABLE};
 pub use scope::{InvalidPrefix, IpPrefix, Scope, ScopeError, ScopeTarget};
 
 /// The upgrade token of IP proxying (§4, §12.1).

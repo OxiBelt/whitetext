@@ -204,7 +204,7 @@ run in cleartext and over TLS.
 | Capsule Protocol tunnels | RFC 9297: `capsule::Tunnel` over HTTP/1.1 `Upgrade` and HTTP/2 extended `CONNECT`, `capsule::Accept`, `Client::open_tunnel` | Done |
 | UDP proxying | RFC 9298: URI templates, targets, request and response rules, UDP payloads in HTTP Datagrams, `connect_udp` module (sans-I/O) | Done |
 | UDP proxying in the client and server | RFC 9298: `Client::connect_udp`, `connect_udp::UdpTunnel`, `server::UdpProxy`; setting the IPv4 don't-fragment bit explicitly needs a socket option outside Tokio | Done |
-| IP proxying | RFC 9484: URI templates, scopes, address and route capsules, IP packet checks, `connect_ip` module (sans-I/O) | Done |
+| IP proxying | RFC 9484: URI templates, scopes, address and route capsules, IP packet checks, the link state of both ends, route sets, address pools, ICMP errors, `connect_ip` module (sans-I/O) | Done |
 | IP proxying in the client and server | RFC 9484 requires TLS or QUIC (§4), and an IP proxy needs a TUN device or raw sockets | Planned |
 | TCP proxying (CONNECT-TCP) | draft-ietf-httpbis-connect-tcp-18: URI templates, targets, request and response rules, `DATA` and `FINAL_DATA` capsules, clean and abrupt ends, refusals of classic `CONNECT`, `connect_tcp` module (sans-I/O) | Done |
 | TCP proxying in the client and server | draft-ietf-httpbis-connect-tcp-18: `Client::connect_tcp`, `connect_tcp::TcpTunnel` with `relay`, `server::TcpProxy` (Happy Eyeballs, 100 (Continue), `Proxy-Status`), clean and abrupt closures as `FINAL_DATA`, TCP RST and `CONNECT_ERROR`; not in TLS early data | Done |

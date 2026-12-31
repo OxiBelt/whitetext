@@ -6,6 +6,18 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `connect_ip` module (RFC 9484) gets what an end of
+  an IP tunnel needs besides its messages, still without I/O: `Link`, the
+  assigned addresses and advertised routes of both ends, which reads and
+  makes the capsules that change them and checks the source, destination
+  and protocol of each packet (§7.2, §11), refuses source routes, and at
+  a proxy counts only what `accept_routes` and `accept_addresses` take of
+  the client's routes and addresses; `RouteSet`, the ranges of a
+  `ROUTE_ADVERTISEMENT`, now also checked for routes that overlap one for
+  all protocols (§4.7.3); `AddressPool`, which leases a proxy's addresses;
+  `UNROUTABLE`, the prefixes that no proxy should route; `icmp_error`, the
+  ICMP messages about packets that are not forwarded (§7.2.1); and
+  `mtu_probe` and `echo_reply` for the check of the IPv6 minimum MTU.
 - `whitetext-core`: `client_hints::HintStore` (RFC 8942) remembers which
   `https` origins opted in to which Client Hints with `Accept-CH` and adds
   the hints that have a value to requests of those origins. `client-hints`

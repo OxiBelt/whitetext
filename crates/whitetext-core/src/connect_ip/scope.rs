@@ -2,7 +2,7 @@
 
 use alloc::string::{String, ToString};
 use core::fmt;
-use core::net::IpAddr;
+use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use crate::masque;
 use crate::uri::percent;
@@ -11,11 +11,22 @@ use crate::uri::percent;
 /// past the length all zero (§4.6, §4.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IpPrefix {
-    addr: IpAddr,
-    len: u8,
+    pub(super) addr: IpAddr,
+    pub(super) len: u8,
 }
 
 impl IpPrefix {
+    /// Every IPv4 address, `0.0.0.0/0`.
+    pub const ALL_IPV4: Self = Self {
+        addr: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        len: 0,
+    };
+    /// Every IPv6 address, `::/0`.
+    pub const ALL_IPV6: Self = Self {
+        addr: IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+        len: 0,
+    };
+
     /// The prefix of `addr` with `len` bits: at most the address length,
     /// and the bits past it must be zero.
     pub fn new(addr: IpAddr, len: u8) -> Result<Self, InvalidPrefix> {
@@ -38,6 +49,13 @@ impl IpPrefix {
     /// The address, with the bits past the length zero.
     pub fn addr(&self) -> IpAddr {
         self.addr
+    }
+
+    /// The last address of the prefix.
+    pub fn last_addr(&self) -> IpAddr {
+        let bits = bits(self.addr);
+        let host = !mask(self.len, bits) & (u128::MAX >> (128 - bits));
+        from_u128(self.addr, to_u128(self.addr) | host)
     }
 
     /// The prefix length in bits.
@@ -66,7 +84,7 @@ impl fmt::Display for IpPrefix {
 }
 
 /// The number of bits of an address of the version of `addr`.
-fn bits(addr: IpAddr) -> u32 {
+pub(super) fn bits(addr: IpAddr) -> u32 {
     match addr {
         IpAddr::V4(_) => 32,
         IpAddr::V6(_) => 128,
@@ -74,10 +92,21 @@ fn bits(addr: IpAddr) -> u32 {
 }
 
 /// The address as an integer, right-aligned.
-fn to_u128(addr: IpAddr) -> u128 {
+pub(super) fn to_u128(addr: IpAddr) -> u128 {
     match addr {
         IpAddr::V4(v4) => u128::from(v4.to_bits()),
         IpAddr::V6(v6) => v6.to_bits(),
+    }
+}
+
+/// The address of the integer `value`, of the version of `like`. An IPv4
+/// value must fit 32 bits; a larger one gives the last address.
+pub(super) fn from_u128(like: IpAddr, value: u128) -> IpAddr {
+    match like {
+        IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::from_bits(
+            u32::try_from(value).unwrap_or(u32::MAX),
+        )),
+        IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::from_bits(value)),
     }
 }
 
@@ -184,8 +213,21 @@ impl Scope {
             ScopeTarget::Prefix(prefix) => prefix.contains(peer),
             ScopeTarget::Any | ScopeTarget::Name(_) => true,
         };
-        let icmp = matches!((peer, protocol), (IpAddr::V4(_), 1) | (IpAddr::V6(_), 58));
-        host && (icmp || self.ipproto.is_none_or(|p| p == protocol))
+        host && (is_icmp(peer, protocol) || self.ipproto.is_none_or(|p| p == protocol))
+    }
+}
+
+/// Whether `protocol` is the ICMP of the IP version of `addr`, which is
+/// allowed whatever protocol a scope or route names (§4.6, §4.7.3).
+pub(super) fn is_icmp(addr: IpAddr, protocol: u8) -> bool {
+    protocol == icmp_of(addr)
+}
+
+/// The protocol number of the ICMP of the IP version of `addr`.
+pub(super) fn icmp_of(addr: IpAddr) -> u8 {
+    match addr {
+        IpAddr::V4(_) => 1,
+        IpAddr::V6(_) => 58,
     }
 }
 
