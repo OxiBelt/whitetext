@@ -8,7 +8,8 @@
 //! With the `connect-udp-ecn-dscp` feature, `ecn_dscp` holds the Context IDs
 //! that stand for the ECN and DSCP bits of the IP packets, and a
 //! `MarkedUdpTunnel` carries UDP payloads with them:
-//! `Client::connect_udp_marked` opens one.
+//! `Client::connect_udp_marked` opens one, and
+//! `server::UdpProxy::ecn_dscp` serves them.
 
 #[doc(inline)]
 pub use whitetext_core::connect_udp::*;

@@ -23,11 +23,14 @@ const MAX_CONTEXT_ID_LEN: u64 = 8;
 /// transports such as QUIC that react to congestion marks.
 ///
 /// The client opens one with
-/// [`Client::connect_udp_marked`](crate::client::Client::connect_udp_marked).
-/// A proxy that does not support the extension carries the payloads without
-/// markings: see [`is_enabled`](Self::is_enabled). A server accepts a
-/// request with [`capsule::Accept`](crate::capsule::Accept), adds the field
-/// of [`Contexts::proxy`] to the response and makes the tunnel with
+/// [`Client::connect_udp_marked`](crate::client::Client::connect_udp_marked);
+/// the proxy side is
+/// [`UdpProxy::ecn_dscp`](crate::server::UdpProxy::ecn_dscp). A proxy that
+/// does not support the extension carries the payloads without markings:
+/// see [`is_enabled`](Self::is_enabled). A server that is not to use
+/// `UdpProxy` accepts a request with
+/// [`capsule::Accept`](crate::capsule::Accept), adds the field of
+/// [`Contexts::proxy`] to the response and makes the tunnel with
 /// [`new`](Self::new).
 ///
 /// ```no_run

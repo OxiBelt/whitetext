@@ -41,6 +41,10 @@
 //! requests that bring credentials in cleartext, and reports these so that
 //! they can be revoked (RFC 10095).
 //!
+//! With the `connect-udp-ecn-dscp` feature, [`UdpProxy::ecn_dscp`] keeps the
+//! ECN and DSCP bits of the packets that it proxies
+//! (draft-ietf-masque-connect-udp-ecn-dscp-02).
+//!
 //! With the `well-known` feature, [`WellKnownRoutes`] serves well-known
 //! URIs (RFC 8615) with documents or handlers of their own.
 //!
@@ -251,6 +255,8 @@ pub use connect_ip::IpProxy;
 pub use connect_tcp::TcpProxy;
 #[cfg(feature = "connect-udp")]
 pub use connect_udp::UdpProxy;
+#[cfg(feature = "connect-udp-ecn-dscp")]
+pub use connect_udp::{EcnDscp, UdpDirection};
 #[cfg(feature = "credential-protection")]
 pub use credentials::{DEFAULT_EXPOSED_PERIOD, DEFAULT_MAX_EXPOSED, ProtectCredentials};
 #[cfg(feature = "delta-codings")]

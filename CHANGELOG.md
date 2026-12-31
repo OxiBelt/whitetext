@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `h1` and the `connect-udp-ecn-dscp` feature,
+  `server::UdpProxy::ecn_dscp` keeps the ECN and DSCP bits of the packets
+  in both directions (draft-ietf-masque-connect-udp-ecn-dscp-02) for
+  clients that offer it. `server::EcnDscp` says what becomes of DSCPs,
+  which differ between networks: `ecn_only` drops them, `with_dscp` maps
+  them. It works on Linux and Android; elsewhere the proxy does not take up
+  the extension, since it cannot read the bits. The feature adds a
+  dependency on `nix` on these two systems.
 - `whitetext`: the `connect-udp-ecn-dscp` feature (off by default) passes
   `connect_udp::ecn_dscp` on, and with `h1` UDP tunnels in the client keep
   the ECN and DSCP bits of the packets
