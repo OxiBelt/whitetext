@@ -95,8 +95,17 @@ impl Template {
     /// Takes the static bytes out of `packet` (§5.1.1), which must have
     /// every one of them. Derived fields must be out already.
     pub fn remove(&self, packet: &[u8]) -> Result<Vec<u8>, Unprocessable> {
-        let left = packet.len().checked_sub(self.static_len());
-        let mut out = Vec::with_capacity(left.ok_or(Unprocessable)?);
+        let mut out = Vec::with_capacity(packet.len());
+        self.remove_into(packet, &mut out)?;
+        Ok(out)
+    }
+
+    /// Like [`remove`](Self::remove), appending to `out`.
+    pub(super) fn remove_into(
+        &self,
+        packet: &[u8],
+        out: &mut Vec<u8>,
+    ) -> Result<(), Unprocessable> {
         let mut from = 0;
         for StaticSegment { offset, bytes } in &self.segments {
             let at = usize::try_from(*offset).map_err(|_| Unprocessable)?;
@@ -108,7 +117,7 @@ impl Template {
             from = at + bytes.len();
         }
         out.extend_from_slice(&packet[from..]);
-        Ok(out)
+        Ok(())
     }
 
     /// Puts the static bytes back into `payload` (§5.2.1). Fails if the

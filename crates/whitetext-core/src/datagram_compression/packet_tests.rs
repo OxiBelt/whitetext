@@ -7,7 +7,7 @@ use super::*;
 
 /// The packet of figure 14: TCP over IPv6, without data. The checksum there,
 /// 0x8f6b, is not the one of this packet, which is 0x87b1.
-fn draft_packet() -> Vec<u8> {
+pub(super) fn draft_packet() -> Vec<u8> {
     hex(
         "6004bcde 00200679 20010db885a3000000008a2e03707334 20010db8a42b000000007c3a143a1529
          0050d475 6caa4bd7 9b16794e 8010041e 87b10000 0101080a 119a5db3 d9b4d48d",

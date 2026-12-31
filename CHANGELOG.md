@@ -15,7 +15,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
   template, derived field and checksum offload contexts.
   `HeaderName::HTTP_DATAGRAM_CONTEXTS`. `Template`, `DerivedFields` and
   `ChecksumOffload` take bytes out of the packets of a `Layout` (IP
-  packets, Ethernet frames or any payload) and put them back.
+  packets, Ethernet frames or any payload) and put them back. `Contexts`
+  keeps the processing contexts of both ends of a tunnel within the
+  capabilities of each, makes and reads their capsules, and compresses and
+  decompresses datagrams.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.
