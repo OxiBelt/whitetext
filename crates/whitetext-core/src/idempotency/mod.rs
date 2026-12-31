@@ -25,17 +25,24 @@
 //!
 //! - [`IdempotencyKey`]: the field (§2.1), and random UUIDs as keys (§2.2);
 //! - [`Refusal`]: the error responses (§2.7), with a link to the
-//!   [`Documentation`] of the resource.
+//!   [`Documentation`] of the resource;
+//! - [`Ledger`]: the keys that a resource has seen, which tells first
+//!   requests, retries and concurrent ones apart, and those that reuse a key
+//!   for something else (§2.3 to §2.6).
 //!
 //! A key is not a credential, but whoever knows the key of another client
 //! may be able to read the response to its request (§5). A resource should
-//! therefore look keys up together with who sent them, and check their
-//! format first.
+//! therefore look keys up together with who sent them, as [`Ledger`] does,
+//! and check their format first.
 
 mod key;
+mod ledger;
+#[cfg(test)]
+mod ledger_tests;
 mod refusal;
 #[cfg(test)]
 mod tests;
 
 pub use key::{IdempotencyKey, InvalidKey};
+pub use ledger::{Begin, Ledger, Limits, Ticket};
 pub use refusal::{Documentation, Refusal};
