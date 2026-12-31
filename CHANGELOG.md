@@ -6,6 +6,16 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: the `webtransport` feature, WebTransport over HTTP/2 on Tokio
+  (draft-ietf-webtrans-http2-16), off by default. `Client::webtransport`
+  and `Client::webtransport_with` open sessions on the HTTP/2 connection to
+  an `https` host, with application protocols to choose from, and
+  `client::Builder::webtransport` sets their windows. A
+  `webtransport::WebTransport` opens and accepts streams, which implement
+  `AsyncRead` and `AsyncWrite`, carries datagrams, exports keying material
+  of its TLS connection and ends with a code and a message;
+  `WebTransport::new` runs a `webtransport::Session` over any other
+  transport. `ErrorKind::WebTransport` tells how a session ended.
 - `whitetext-h2`: the `webtransport` feature (WebTransport over HTTP/2,
   draft-ietf-webtrans-http2-16). `Config::webtransport` sends the settings,
   `Connection::peer_enables_webtransport` tells a client whether it may ask

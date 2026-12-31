@@ -114,6 +114,9 @@ pub(super) struct Connector {
     /// Where alternative services that `ALTSVC` frames advertise go.
     #[cfg(feature = "alt-svc")]
     pub(super) alt_svc: Arc<super::alt_svc::Known>,
+    /// The settings of WebTransport sessions.
+    #[cfg(feature = "webtransport")]
+    pub(super) webtransport: whitetext_core::webtransport::Config,
 }
 
 /// The HTTP/2 connections of a client, one per host, or fewer when hosts
@@ -372,6 +375,8 @@ async fn drive(
         idle: None,
         closing: false,
         useless: true,
+        #[cfg(feature = "webtransport")]
+        webtransport: crate::webtransport::Carrier::new(connector.webtransport),
     };
     driver.run().await;
     // An alternative service that ends its connections before they answer
@@ -474,6 +479,8 @@ struct Driver {
     alt_svc: (Arc<super::alt_svc::Known>, String),
     #[cfg(all(feature = "origin-frame", feature = "tls"))]
     others: Others,
+    #[cfg(feature = "webtransport")]
+    webtransport: crate::webtransport::Carrier,
 }
 
 impl Driver {
@@ -602,7 +609,11 @@ impl Driver {
                     ..
                 } => self.on_reset(stream_id, error_code),
                 // New requests go to a new connection.
-                Event::GoAway { .. } => self.stop_taking(),
+                Event::GoAway { .. } => {
+                    #[cfg(feature = "webtransport")]
+                    self.webtransport.on_goaway();
+                    self.stop_taking();
+                }
                 // On a stream, the frame is for the origin of its request.
                 // On stream 0, only the origin that the connection was
                 // opened for is taken: a cleartext connection is
@@ -667,6 +678,11 @@ impl Driver {
         };
         let (sender, mut body) = Body::channel_with_length(BODY_CHANNEL, length);
         self.transport.get_ref().mark(&mut body);
+        #[cfg(feature = "webtransport")]
+        if exchange.connect && self.conn.webtransport_limits(id).is_some() {
+            self.webtransport.link(id, &mut body);
+            self.webtransport.on_response(&self.conn, id);
+        }
         let mut inbox = Inbox::new(sender);
         if end_stream {
             inbox.push_end(HeaderMap::new());
@@ -713,6 +729,11 @@ impl Driver {
                 origin,
             } = command;
             if reply.is_closed() {
+                continue;
+            }
+            #[cfg(feature = "webtransport")]
+            if let Err(error) = self.transport.get_ref().check_webtransport(&head) {
+                let _ = reply.send(Outcome::Done(Err(error)));
                 continue;
             }
             let end_stream = body.is_empty();
@@ -880,6 +901,10 @@ impl Driver {
                 Poll::Pending => break,
             }
         }
+        #[cfg(feature = "webtransport")]
+        self.webtransport.poll_exports(cx, |context, len| {
+            self.transport.get_ref().export(context, len)
+        });
         for (&id, exchange) in &mut self.streams {
             if let Some(pump) = &mut exchange.pump
                 && pump.as_mut().poll(cx).is_ready()

@@ -293,7 +293,7 @@ as RFC 9113 alone says.
 | Extension | Feature | Sans-I/O | Tokio | Status |
 |---|---|---|---|---|
 | Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
-| WebTransport (draft-ietf-webtrans-http2-16) | `webtransport` | `whitetext-core`, `whitetext-h2` | `whitetext` | Sans-I/O done |
+| WebTransport (draft-ietf-webtrans-http2-16) | `webtransport` | `whitetext-core`, `whitetext-h2` | `whitetext` | Client done, server planned |
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
@@ -358,6 +358,28 @@ concerns the connection:
   numbers for `WT_ERROR`, `WT_STREAM_STATE_ERROR` and
   `WT_FLOW_CONTROL_ERROR` yet (§11.3), so `PROTOCOL_ERROR`,
   `STREAM_CLOSED` and `FLOW_CONTROL_ERROR` stand in for them.
+
+The Tokio part is `whitetext::webtransport::WebTransport`. A task of its own
+moves a `Session` over its transport: the bodies of the extended `CONNECT`
+exchange (`Client::webtransport`), or any `AsyncRead + AsyncWrite` that the
+application gives to `WebTransport::new`. The handles of the session and of
+its streams share the `Session` under a lock that is never held across an
+`await`, and are woken by its events once the lock is released.
+
+- The task always reads, unless 256 KiB of output wait, so one session cannot
+  hold up the HTTP/2 connection that others share: what a peer may send is
+  bounded by the windows of the session, not by the window of the stream.
+- The HTTP/2 connection task gives a session its limits, tells it of `GOAWAY`
+  (which counts as `WT_DRAIN_SESSION`, §6.13) and exports keying material of
+  the TLS connection for it (§5.3).
+- A request goes out only on a connection whose TLS keying material can be
+  exported, which is TLS 1.3, or TLS 1.2 with the extended master secret
+  (§7).
+- A session that ended has 10 seconds to send what is left with
+  `END_STREAM` and to read the peer's. After an error of the peer the stream
+  is reset with the code of `error_code`.
+- The client sends no capsules before the response (§3.2 allows it), and
+  sends its limits for streams in `WebTransport-Init` besides the settings.
 
 #### Extensible priorities (RFC 9218)
 

@@ -85,6 +85,10 @@ struct Shared {
     finished: AtomicBool,
     /// Signalled at the first read.
     demand: Notify,
+    /// On a body that a connection made, and which carries a WebTransport
+    /// session: its link to the connection.
+    #[cfg(all(feature = "h1", feature = "webtransport"))]
+    webtransport: std::sync::Mutex<Option<Box<crate::webtransport::Link>>>,
 }
 
 impl Body {
@@ -285,6 +289,29 @@ impl Body {
     #[cfg(all(feature = "h1", feature = "concealed"))]
     pub(crate) fn concealed(&self) -> Option<&Arc<whitetext_security::concealed::Export>> {
         self.concealed.as_ref()
+    }
+
+    /// Notes the link of the WebTransport session that this body, a streamed
+    /// one, carries to its connection.
+    #[cfg(all(feature = "h1", feature = "webtransport"))]
+    pub(crate) fn set_webtransport(&mut self, link: crate::webtransport::Link) {
+        if let Inner::Channel { shared, .. } = &self.inner {
+            let slot = shared.webtransport.lock();
+            *slot.unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(link));
+        }
+    }
+
+    /// The link of the WebTransport session that this body carries, once.
+    #[cfg(all(feature = "h1", feature = "webtransport"))]
+    pub(crate) fn take_webtransport(&mut self) -> Option<crate::webtransport::Link> {
+        let Inner::Channel { shared, .. } = &self.inner else {
+            return None;
+        };
+        let slot = shared.webtransport.lock();
+        let link = slot
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()?;
+        Some(*link)
     }
 
     /// A copy of a body held in memory, for retrying a request. The data
