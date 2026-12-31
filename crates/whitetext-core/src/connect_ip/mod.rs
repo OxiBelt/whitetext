@@ -46,15 +46,50 @@
 //! request that checks the IPv6 minimum MTU (§7.2), and an
 //! [`AddressPool`] leases a proxy's addresses.
 //!
+//! With the `connect-ip-dns` feature, the ends also exchange
+//! [`DnsConfiguration`]s and [`Nat64Prefix`]es
+//! (draft-ietf-masque-connect-ip-dns-07), which a [`Link`] ignores until it
+//! is told to expect them:
+//!
+//! ```
+//! # #[cfg(feature = "connect-ip-dns")] {
+//! use whitetext_core::connect_ip::{
+//!     DnsConfiguration, DomainName, IpPrefix, Link, Nameserver, Role, RouteSet,
+//! };
+//!
+//! let internal = DnsConfiguration {
+//!     nameservers: vec![Nameserver::unencrypted(["192.0.2.33".parse()?])],
+//!     internal_domains: vec![DomainName::new("internal.corp.example")?],
+//!     search_domains: vec![DomainName::new("corp.example")?],
+//! };
+//! let mut proxy = Link::new(Role::Proxy);
+//! let mut client = Link::new(Role::Client);
+//! client.expect_dns(true);
+//! let office = IpPrefix::new("192.0.2.0".parse()?, 24)?;
+//! client.receive(&proxy.advertise(RouteSet::from_prefixes([office]))?)?;
+//! client.receive(&proxy.assign_dns(&[internal.clone()])?)?;
+//!
+//! let host = DomainName::new("wiki.internal.corp.example")?;
+//! let selected = DnsConfiguration::select(client.dns(), &host);
+//! assert_eq!(selected, Some(&internal));
+//! assert_eq!(DnsConfiguration::select(client.dns(), &"example.org".parse()?), None);
+//! # }
+//! # Ok::<(), Box<dyn core::error::Error>>(())
+//! ```
+//!
 //! IP proxying must run over TLS or QUIC (§4), which is for the endpoint
 //! to see to. Over HTTP/1.1 a client must not send packets before the 101
 //! response (RFC 9931 §6.4).
 
 mod capsules;
+#[cfg(feature = "connect-ip-dns")]
+mod dns;
 mod icmp;
 mod link;
 #[cfg(test)]
 mod link_tests;
+#[cfg(feature = "connect-ip-dns")]
+mod nat64;
 mod packet;
 mod pool;
 mod routes;
@@ -81,8 +116,15 @@ pub use capsules::{
     ADDRESS_ASSIGN, ADDRESS_REQUEST, AssignedAddress, InvalidIpCapsule, IpAddressRange, IpCapsule,
     ROUTE_ADVERTISEMENT, RequestedAddress,
 };
+#[cfg(feature = "connect-ip-dns")]
+pub use dns::{
+    DNS_ASSIGN, DnsConfiguration, DomainName, InvalidDomainName, InvalidSvcParam, Nameserver,
+    SvcParams,
+};
 pub use icmp::{IcmpError, MIN_IPV6_MTU, echo_reply, icmp_error, is_mtu_probe_reply, mtu_probe};
 pub use link::{Link, Rejection, Role};
+#[cfg(feature = "connect-ip-dns")]
+pub use nat64::{Nat64Prefix, PREF64};
 pub use packet::{InvalidPacket, PacketInfo, decrement_hop_limit, parse_packet};
 pub use pool::AddressPool;
 pub use routes::{RouteSet, UNROUTABLE};

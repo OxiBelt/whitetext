@@ -54,6 +54,7 @@ run -p whitetext --no-default-features --features h1,credential-protection --loc
 run -p whitetext --no-default-features --features h1,client-hints,tls --locked
 run -p whitetext --no-default-features --features h1,json,cbor --locked
 run -p whitetext-core --no-default-features --features delta-codings --locked
+run -p whitetext-core --no-default-features --features connect-ip-dns --locked
 run -p whitetext --no-default-features --features h1,delta-codings --locked
 run -p whitetext --no-default-features --features h1,cache,delta-codings --locked
 run -p whitetext --no-default-features --features h1,cache,cache-status,stale-content,no-vary-search,delta-codings,gzip,deflate --locked

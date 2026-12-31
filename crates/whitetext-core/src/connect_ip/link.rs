@@ -11,6 +11,8 @@ use super::{
     AssignedAddress, IcmpError, InvalidIpCapsule, InvalidPacket, IpCapsule, IpPrefix, PacketInfo,
     RequestedAddress, RouteSet,
 };
+#[cfg(feature = "connect-ip-dns")]
+use super::{DNS_ASSIGN, DnsConfiguration, Nat64Prefix, PREF64};
 use crate::capsule::Capsule;
 
 /// Which end of the tunnel a [`Link`] is.
@@ -93,6 +95,17 @@ pub struct Link {
     local_routes: Option<Routes>,
     /// What the peer advertised.
     peer_routes: Routes,
+    #[cfg(feature = "connect-ip-dns")]
+    names: Names,
+}
+
+/// The DNS and NAT64 configuration that the peer sent.
+#[cfg(feature = "connect-ip-dns")]
+#[derive(Clone, Debug, Default)]
+struct Names {
+    expected: bool,
+    dns: Vec<DnsConfiguration>,
+    nat64: Vec<Nat64Prefix>,
 }
 
 /// Assigned addresses, with what is quick to search of them: a peer may
@@ -157,6 +170,8 @@ impl Link {
             peer_addresses: Addresses::default(),
             local_routes: None,
             peer_routes: Routes::default(),
+            #[cfg(feature = "connect-ip-dns")]
+            names: Names::default(),
         }
     }
 
@@ -198,6 +213,10 @@ impl Link {
     /// A malformed capsule fails, and so does a `ROUTE_ADVERTISEMENT`
     /// that breaks a rule of §4.7.3: the stream must then be aborted.
     pub fn receive(&mut self, capsule: &Capsule) -> Result<Option<IpCapsule>, InvalidIpCapsule> {
+        #[cfg(feature = "connect-ip-dns")]
+        if !self.names.expected && matches!(capsule.capsule_type, DNS_ASSIGN | PREF64) {
+            return Ok(None);
+        }
         let Some(received) = IpCapsule::decode(capsule)? else {
             return Ok(None);
         };
@@ -216,6 +235,10 @@ impl Link {
                     Role::Proxy => Routes::default(),
                 };
             }
+            #[cfg(feature = "connect-ip-dns")]
+            IpCapsule::DnsAssign(dns) => self.names.dns.clone_from(dns),
+            #[cfg(feature = "connect-ip-dns")]
+            IpCapsule::Pref64(nat64) => self.names.nat64.clone_from(nat64),
         }
         Ok(Some(received))
     }
@@ -271,6 +294,70 @@ impl Link {
         let capsule = IpCapsule::from(routes.clone()).to_capsule()?;
         self.local_routes = Some(Routes::new(routes));
         Ok(capsule)
+    }
+
+    /// Whether this end takes the DNS configurations and NAT64 prefixes of
+    /// its peer, which it does not at first. Until then
+    /// [`receive`](Self::receive) ignores their capsules like ones of
+    /// unknown types, even malformed ones. Turning it off forgets what came.
+    ///
+    /// Whoever sets the DNS configuration of a host can direct its
+    /// connections elsewhere, so only expect one from a peer that you trust
+    /// with that, such as the IP proxy of your VPN; a proxy does not from its
+    /// clients (draft-ietf-masque-connect-ip-dns-07 §3.5, §5).
+    #[cfg(feature = "connect-ip-dns")]
+    pub fn expect_dns(&mut self, expected: bool) {
+        if !expected {
+            self.names = Names::default();
+        }
+        self.names.expected = expected;
+    }
+
+    /// Whether this end [expects](Self::expect_dns) DNS configurations and
+    /// NAT64 prefixes.
+    #[cfg(feature = "connect-ip-dns")]
+    pub fn expects_dns(&self) -> bool {
+        self.names.expected
+    }
+
+    /// The DNS configurations that the peer sent last. None means that it has
+    /// no DNS service for this end.
+    ///
+    /// A nameserver may be outside of the tunnel, where others see the
+    /// queries. Whether one is inside is up to the
+    /// [`peer_routes`](Self::peer_routes).
+    #[cfg(feature = "connect-ip-dns")]
+    pub fn dns(&self) -> &[DnsConfiguration] {
+        &self.names.dns
+    }
+
+    /// The NAT64 prefixes that the peer sent last.
+    #[cfg(feature = "connect-ip-dns")]
+    pub fn nat64_prefixes(&self) -> &[Nat64Prefix] {
+        &self.names.nat64
+    }
+
+    /// The `DNS_ASSIGN` of `configurations`, all that this end has for the
+    /// peer from now on; none withdraws the earlier ones. Fails if this end
+    /// did not [advertise](Self::advertise) its routes first
+    /// ([`InvalidIpCapsule::DNS_BEFORE_ROUTES`]), or if a configuration is
+    /// not valid.
+    #[cfg(feature = "connect-ip-dns")]
+    pub fn assign_dns(
+        &self,
+        configurations: &[DnsConfiguration],
+    ) -> Result<Capsule, InvalidIpCapsule> {
+        if self.local_routes.is_none() {
+            return Err(InvalidIpCapsule::DNS_BEFORE_ROUTES);
+        }
+        IpCapsule::DnsAssign(configurations.to_vec()).to_capsule()
+    }
+
+    /// The `PREF64` of `prefixes`, those of all NAT64 translators that the
+    /// peer can use from now on; none withdraws the earlier ones.
+    #[cfg(feature = "connect-ip-dns")]
+    pub fn assign_nat64(&self, prefixes: &[Nat64Prefix]) -> Result<Capsule, InvalidIpCapsule> {
+        IpCapsule::Pref64(prefixes.to_vec()).to_capsule()
     }
 
     /// Checks a packet that this end is about to send to the peer.

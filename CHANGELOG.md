@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `connect-ip-dns` feature, off by default, adds DNS
+  and PREF64 configuration (draft-ietf-masque-connect-ip-dns-07) to the
+  `connect_ip` module: the capsules `IpCapsule::DnsAssign` and
+  `IpCapsule::Pref64`, `DnsConfiguration`, `Nameserver` with its service
+  parameters `SvcParams` (RFC 9460, RFC 9461), `DomainName`, and
+  `Nat64Prefix` (RFC 6052). A `Link` takes them from its peer only once
+  `Link::expect_dns` says so. `IpCapsule` is now `#[non_exhaustive]`.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.

@@ -207,6 +207,7 @@ run in cleartext and over TLS.
 | IP proxying | RFC 9484: URI templates, scopes, address and route capsules, IP packet checks, the link state of both ends, route sets, address pools, ICMP errors, `connect_ip` module (sans-I/O) | Done |
 | IP proxying in the client | RFC 9484: `Client::connect_ip` over TLS, `connect_ip::IpTunnel` with `relay` to a TUN interface or another `PacketDevice` of the application | Done |
 | IP proxying in the server | RFC 9484: `server::IpProxy` over TLS, on a `connect_ip::IpNetwork` that joins the tunnels to a TUN interface or another `PacketDevice` of the application | Done |
+| DNS configuration for IP proxying | draft-ietf-masque-connect-ip-dns-07: `DNS_ASSIGN` and `PREF64` capsules, nameservers with service parameters (RFC 9460, RFC 9461), internal and search domains, NAT64 prefixes (RFC 6052), in the `connect_ip` module (sans-I/O) | Done |
 | TCP proxying (CONNECT-TCP) | draft-ietf-httpbis-connect-tcp-18: URI templates, targets, request and response rules, `DATA` and `FINAL_DATA` capsules, clean and abrupt ends, refusals of classic `CONNECT`, `connect_tcp` module (sans-I/O) | Done |
 | TCP proxying in the client and server | draft-ietf-httpbis-connect-tcp-18: `Client::connect_tcp`, `connect_tcp::TcpTunnel` with `relay`, `server::TcpProxy` (Happy Eyeballs, 100 (Continue), `Proxy-Status`), clean and abrupt closures as `FINAL_DATA`, TCP RST and `CONNECT_ERROR`; not in TLS early data | Done |
 | Binary HTTP messages | RFC 9292: known- and indeterminate-length encoding, strict decoding, `bhttp` module (sans-I/O) | Done |

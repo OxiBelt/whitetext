@@ -393,14 +393,17 @@ impl IpReceiver {
                 Err(rejection) => IpEvent::Rejected(capsule.value, rejection),
             }));
         }
-        let received = lock(&self.link).receive(&capsule)?;
-        Ok(received.map(|received| match received {
+        let Some(received) = lock(&self.link).receive(&capsule)? else {
+            return Ok(None);
+        };
+        Ok(Some(match received {
             IpCapsule::AddressAssign(addresses) => IpEvent::Addresses(addresses),
             IpCapsule::AddressRequest(requests) => IpEvent::AddressRequest(requests),
             // The link checked the ranges.
             IpCapsule::RouteAdvertisement(ranges) => {
                 IpEvent::Routes(RouteSet::from_ranges(ranges).unwrap_or_default())
             }
+            _ => return Ok(None),
         }))
     }
 }
