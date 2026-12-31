@@ -6,6 +6,15 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: byte range patches
+  (draft-ietf-httpapi-patch-byterange-05), `PATCH` requests that write at
+  given positions of a resource, in the `byterange_patch` module behind the
+  new feature `byterange-patch` (off by default). `Parser` reads
+  `message/byterange`, `multipart/byteranges` and `application/byteranges`
+  from pieces of any size and checks the length of the data; `Target` and
+  `ContentOffset` are the header fields that say where the data goes. New
+  are also `HeaderName::CONTENT_OFFSET` and, in `prefer`, the preference
+  `transaction`.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.
