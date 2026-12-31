@@ -147,7 +147,10 @@
 //! carry the packets of the application or of its TUN interface, over TLS
 //! only (it enables `tls`); `connect-ethernet` adds
 //! `whitetext::connect_ethernet`, proxying Ethernet frames in HTTP
-//! (draft-ietf-masque-connect-ethernet-18); `connect-tcp` adds
+//! (draft-ietf-masque-connect-ethernet-18), and with `h1`
+//! `client::Client::connect_ethernet`, whose tunnels carry the frames of the
+//! application or of its TAP interface, over TLS only (it enables `tls`);
+//! `connect-tcp` adds
 //! `whitetext::connect_tcp`, template-driven TCP proxying
 //! (draft-ietf-httpbis-connect-tcp-18), and with `h1`
 //! `client::Client::connect_tcp` and `server::TcpProxy`; `bhttp` adds
@@ -318,6 +321,11 @@ pub mod patch;
 pub mod proxy_status;
 #[cfg(all(feature = "forwarded", feature = "h1"))]
 mod random;
+#[cfg(all(
+    feature = "h1",
+    any(feature = "connect-ip", feature = "connect-ethernet")
+))]
+mod relay;
 #[cfg(feature = "h1")]
 pub mod server;
 #[cfg(feature = "tls")]

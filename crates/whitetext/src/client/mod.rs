@@ -123,6 +123,8 @@ mod client_hints;
 mod compression;
 #[cfg(feature = "concealed")]
 mod concealed;
+#[cfg(feature = "connect-ethernet")]
+mod connect_ethernet;
 #[cfg(feature = "connect-ip")]
 mod connect_ip;
 #[cfg(feature = "connect-tcp")]

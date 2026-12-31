@@ -104,6 +104,11 @@ pub enum ErrorKind {
     /// sent, or it arrived and the tunnel must be aborted.
     #[cfg(feature = "connect-udp")]
     Datagram(whitetext_core::connect_udp::DatagramError),
+    /// An Ethernet frame ends inside its header
+    /// (draft-ietf-masque-connect-ethernet-18 §6): it was not sent, and the
+    /// tunnel goes on.
+    #[cfg(feature = "connect-ethernet")]
+    EthernetFrame(whitetext_core::connect_ethernet::InvalidFrame),
     /// A packet may not pass through an IP tunnel (RFC 9484): it was not
     /// sent, and the tunnel goes on.
     #[cfg(feature = "connect-ip")]
@@ -278,6 +283,13 @@ impl From<whitetext_core::connect_udp::DatagramError> for Error {
     }
 }
 
+#[cfg(feature = "connect-ethernet")]
+impl From<whitetext_core::connect_ethernet::InvalidFrame> for Error {
+    fn from(error: whitetext_core::connect_ethernet::InvalidFrame) -> Self {
+        Self::new(ErrorKind::EthernetFrame(error))
+    }
+}
+
 #[cfg(feature = "connect-ip")]
 impl From<whitetext_core::connect_ip::Rejection> for Error {
     fn from(rejection: whitetext_core::connect_ip::Rejection) -> Self {
@@ -367,6 +379,8 @@ impl fmt::Display for Error {
             ErrorKind::TunnelRefused(head) => write!(f, "tunnel refused with {}", head.status),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => error.fmt(f),
+            #[cfg(feature = "connect-ethernet")]
+            ErrorKind::EthernetFrame(error) => error.fmt(f),
             #[cfg(feature = "connect-ip")]
             ErrorKind::IpPacket(error) => write!(f, "IP packet refused: {error}"),
             #[cfg(feature = "connect-ip")]
@@ -419,6 +433,8 @@ impl std::error::Error for Error {
             ErrorKind::Capsule(error) => Some(error),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => Some(error),
+            #[cfg(feature = "connect-ethernet")]
+            ErrorKind::EthernetFrame(error) => Some(error),
             #[cfg(feature = "connect-ip")]
             ErrorKind::IpPacket(error) => Some(error),
             #[cfg(feature = "connect-ip")]

@@ -236,8 +236,10 @@ connect-udp = ["capsule", "proxy-status", "whitetext-core/connect-udp"]
 # `capsule`, `proxy-status`, and `tls`, which IP proxying requires (§4).
 connect-ip = ["capsule", "proxy-status", "tls", "whitetext-core/connect-ip"]
 # Proxying Ethernet frames in HTTP (draft-ietf-masque-connect-ethernet-18):
-# `whitetext::connect_ethernet`; enables `capsule`.
-connect-ethernet = ["capsule", "whitetext-core/connect-ethernet"]
+# `whitetext::connect_ethernet`, and with `h1` Ethernet tunnels:
+# `Client::connect_ethernet`; enables `capsule`, and `tls`, which Ethernet
+# proxying requires (§4).
+connect-ethernet = ["capsule", "tls", "whitetext-core/connect-ethernet"]
 # Template-driven TCP proxying (CONNECT-TCP,
 # draft-ietf-httpbis-connect-tcp-18): `whitetext::connect_tcp`, and with
 # `h1` TCP tunnels: `Client::connect_tcp` and the `server::TcpProxy`

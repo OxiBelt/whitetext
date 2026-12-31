@@ -2,11 +2,10 @@
 
 use std::future::Future;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{Notify, mpsc};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::Instant;
 use whitetext_core::connect_ip::{
     AssignedAddress, RequestedAddress, echo_reply, icmp_error, parse_packet,
 };
@@ -14,14 +13,12 @@ use whitetext_core::connect_ip::{
 use super::{IpEvent, IpSender, IpTunnel, PacketDevice};
 use crate::capsule::Capsule;
 use crate::error::{Error, ErrorKind};
+use crate::relay::{Activity, End, join};
 
 /// Room for any IP packet.
 pub(crate) const MAX_PACKET: usize = 65_535;
 /// How many messages of this end wait to be written.
 pub(crate) const CONTROL_QUEUE: usize = 16;
-/// How long a tunnel that is ending waits for what it is writing, before
-/// it is aborted instead, and then for the peer's end.
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How many ICMP errors go to the peer at once, and how often another may
 /// (RFC 4443 §2.4 (f)).
 const ICMP_BURST: u32 = 10;
@@ -127,17 +124,6 @@ pub(crate) enum Outgoing {
     Capsule(Capsule),
 }
 
-/// What ends a tunnel besides its two ends.
-pub(crate) struct End<'a, F> {
-    /// The times of the tunnel's packets.
-    pub(crate) activity: &'a Activity,
-    /// How long it may go without one.
-    pub(crate) idle: Option<Duration>,
-    /// Completes when the tunnel has to end, whether or not the peer reads
-    /// what it is sent.
-    pub(crate) closed: F,
-}
-
 /// Runs a tunnel: `reader`, which handles what arrives, and a writer that
 /// sends the messages of `control` and the packets of `device`. Ends when
 /// `reader` does, `device` closes, or `end` says. The tunnel is then
@@ -149,11 +135,7 @@ pub(crate) async fn run<D: PacketDevice>(
     reader: impl Future<Output = Result<(), Error>>,
     end: End<'_, impl Future<Output = ()>>,
 ) -> Result<(), Error> {
-    let End {
-        activity,
-        idle,
-        closed,
-    } = end;
+    let activity = end.activity;
     let stop = Notify::new();
     let writer = async {
         let mut buf = vec![0; MAX_PACKET];
@@ -182,83 +164,12 @@ pub(crate) async fn run<D: PacketDevice>(
         }
         sender.finish().await
     };
-    tokio::pin!(writer, reader);
-    let ended = tokio::select! {
-        written = &mut writer => return close(written, reader).await,
-        read = &mut reader => {
-            read?;
-            true
-        }
-        () = activity.expire(idle) => false,
-        () = closed => false,
-    };
-    stop.notify_one();
-    let written = tokio::time::timeout(CLOSE_TIMEOUT, writer)
-        .await
-        .unwrap_or(Err(ErrorKind::ConnectionClosed.into()));
-    if ended {
-        return written;
-    }
-    close(written, reader).await
-}
-
-/// Once this end finished its direction, waits for the peer to finish the
-/// other, for a while: dropping the tunnel before would reset an HTTP/2
-/// stream. What goes wrong then no longer matters.
-async fn close(
-    written: Result<(), Error>,
-    reader: impl Future<Output = Result<(), Error>>,
-) -> Result<(), Error> {
-    written?;
-    let _ = tokio::time::timeout(CLOSE_TIMEOUT, reader).await;
-    Ok(())
+    join(writer, reader, &stop, end).await
 }
 
 enum Next {
     Message(Outgoing),
     Packet(usize),
-}
-
-/// When a tunnel last carried a packet.
-#[derive(Debug)]
-pub(crate) struct Activity {
-    start: Instant,
-    /// Milliseconds after `start`.
-    last: AtomicU64,
-}
-
-impl Activity {
-    pub(crate) fn new() -> Self {
-        Self {
-            start: Instant::now(),
-            last: AtomicU64::new(0),
-        }
-    }
-
-    /// A packet passed now.
-    pub(crate) fn touch(&self) {
-        let elapsed = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.last.store(elapsed, Ordering::Relaxed);
-    }
-
-    /// Completes once no packet passed for `idle`; never without it.
-    async fn expire(&self, idle: Option<Duration>) {
-        let Some(idle) = idle else {
-            return std::future::pending().await;
-        };
-        loop {
-            let since = Duration::from_millis(self.last.load(Ordering::Relaxed));
-            // A deadline past what `Instant` holds never comes.
-            let at = self.start.checked_add(since);
-            let Some(at) = at.and_then(|t| t.checked_add(idle)) else {
-                return std::future::pending().await;
-            };
-            if Instant::now() >= at {
-                return;
-            }
-            sleep_until(at).await;
-        }
-    }
 }
 
 /// Limits the ICMP errors that one end sends (RFC 4443 §2.4 (f)): a token
@@ -300,6 +211,7 @@ mod tests {
 
     use super::*;
     use crate::capsule::{Config, Tunnel};
+    use crate::relay::CLOSE_TIMEOUT;
     use crate::tunnel::Transport;
 
     /// A device without packets.
@@ -355,21 +267,5 @@ mod tests {
         assert_eq!(allowed(&mut limit), 3);
         tokio::time::advance(Duration::from_secs(3600)).await;
         assert_eq!(allowed(&mut limit), 10);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn idle_tunnels_expire() {
-        let idle = Duration::from_secs(60);
-        let activity = Activity::new();
-        let start = Instant::now();
-        tokio::join!(activity.expire(Some(idle)), async {
-            tokio::time::sleep(Duration::from_secs(45)).await;
-            activity.touch();
-        });
-        assert_eq!(start.elapsed(), Duration::from_secs(105));
-        let never = tokio::time::timeout(idle * 1000, activity.expire(None));
-        assert!(never.await.is_err());
-        let never = tokio::time::timeout(idle * 1000, activity.expire(Some(Duration::MAX)));
-        assert!(never.await.is_err());
     }
 }

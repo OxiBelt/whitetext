@@ -6,6 +6,15 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `h1` and the `connect-ethernet` feature, which enables
+  `tls`, Ethernet tunnels (draft-ietf-masque-connect-ethernet-18) in the
+  client. `Client::connect_ethernet` (and `connect_ethernet_with`, for the
+  variables of a template and for fields such as `Authorization`) opens one
+  through a proxy's URI template, over TLS only.
+  `connect_ethernet::EthernetTunnel` sends and receives whole frames;
+  `EthernetTunnel::relay` joins it to a `connect_ethernet::FrameDevice`,
+  such as a TAP interface that the application opened. Frames that end
+  inside their header fail with the new `ErrorKind::EthernetFrame`.
 - `whitetext-core`, `whitetext`: the `connect_ethernet` module (feature
   `connect-ethernet`), proxying Ethernet frames in HTTP
   (draft-ietf-masque-connect-ethernet-18) without I/O: `Template`, the
