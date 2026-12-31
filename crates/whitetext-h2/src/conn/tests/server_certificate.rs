@@ -101,6 +101,7 @@ fn frames_mean_nothing_without_an_agreement() {
     for config in [Config::default(), enabled()] {
         let mut p = Peer::client(config);
         raw(&mut p.out, 0, b"one");
+        raw(&mut p.out, 1, b"one");
         p.flush().unwrap();
         assert!(p.answer().is_empty() && events(&mut p.conn).is_empty());
     }
