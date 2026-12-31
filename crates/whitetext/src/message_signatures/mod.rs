@@ -91,6 +91,8 @@ mod verifier;
 
 pub use keys::{SignatureKey, VerifyKeys};
 pub use signer::MessageSigner;
+#[cfg(feature = "web-bot-auth")]
+pub(crate) use signer::add_digest;
 pub use verifier::MessageVerifier;
 
 /// Why a message could not be signed, or its signature not be accepted.
@@ -112,6 +114,10 @@ pub enum MessageSignatureError {
     /// The signature of a response does not have the nonce that its request
     /// asked for.
     OtherNonce,
+    /// The request could not be signed for an agent, or the signature of an
+    /// agent is not valid ([`crate::web_bot_auth`]).
+    #[cfg(feature = "web-bot-auth")]
+    Agent(whitetext_security::web_bot_auth::Error),
 }
 
 impl fmt::Display for MessageSignatureError {
@@ -125,6 +131,8 @@ impl fmt::Display for MessageSignatureError {
                 f.write_str("the signed content-digest is not that of the content")
             }
             Self::OtherNonce => f.write_str("signature without the nonce that was asked for"),
+            #[cfg(feature = "web-bot-auth")]
+            Self::Agent(error) => error.fmt(f),
         }
     }
 }
@@ -134,6 +142,8 @@ impl std::error::Error for MessageSignatureError {
         match self {
             Self::Signature(error) => Some(error),
             Self::Digest(error) => Some(error),
+            #[cfg(feature = "web-bot-auth")]
+            Self::Agent(error) => Some(error),
             _ => None,
         }
     }
@@ -142,6 +152,13 @@ impl std::error::Error for MessageSignatureError {
 impl From<signatures::Error> for MessageSignatureError {
     fn from(error: signatures::Error) -> Self {
         Self::Signature(error)
+    }
+}
+
+#[cfg(feature = "web-bot-auth")]
+impl From<whitetext_security::web_bot_auth::Error> for MessageSignatureError {
+    fn from(error: whitetext_security::web_bot_auth::Error) -> Self {
+        Self::Agent(error)
     }
 }
 
@@ -191,7 +208,7 @@ fn default_label() -> Key {
 }
 
 /// A nonce of 16 random bytes in hexadecimal digits.
-fn random_nonce(provider: &CryptoProvider) -> Result<String, MessageSignatureError> {
+pub(crate) fn random_nonce(provider: &CryptoProvider) -> Result<String, MessageSignatureError> {
     let mut bytes = [0; 16];
     provider
         .random

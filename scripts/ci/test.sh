@@ -76,6 +76,7 @@ run -p whitetext --no-default-features --features h1,mutual,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,hoba,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,ece,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,signatures,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,tls,web-bot-auth,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,digest-fields,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,gzip,zstd --locked

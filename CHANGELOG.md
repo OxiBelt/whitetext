@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: Web Bot Auth in the client. `web_bot_auth::BotSigner` signs
+  requests as those of a crawler or another agent, and with `h1` and `tls`
+  `client::Builder::web_bot_auth` has it sign all requests over TLS. The
+  client answers `Accept-Signature`, remembers it for the origin and sends a
+  refused request once more with the signature asked for.
+  `web_bot_auth_when_asked` signs for origins that ask only.
+- `whitetext-core`: redirects to another origin drop `Signature-Agent` as
+  they do `Signature` and `Signature-Input`.
 - `whitetext-security`: Web Bot Auth
   (draft-ietf-webbotauth-httpsig-protocol-01) in the new `web_bot_auth`
   module (feature `web-bot-auth`, also of `whitetext`, off by default), by

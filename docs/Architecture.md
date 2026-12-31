@@ -1777,6 +1777,38 @@ On the server, two wrappers:
 Signatures in trailers, and `Signature` fields that a proxy adds over those of
 the client, need the sans-I/O module.
 
+### Web Bot Auth (draft-ietf-webbotauth-httpsig-protocol-01)
+
+By this draft of the IETF webbotauth group, crawlers and other automated
+clients sign their requests (RFC 9421) and name the `https` URL that provides
+their public keys in `Signature-Agent`. The URL is the identity of the agent.
+The feature `web-bot-auth` is off by default.
+
+`security::web_bot_auth` has the protocol without I/O, on which the types of
+`whitetext::web_bot_auth` and those of the client are built:
+
+- **`BotSigner`** signs a request with one key. By default it covers
+  `@method`, `@authority`, `@path` and `@query`, although the draft asks for
+  the authority only: such a signature would be good for any request to the
+  host. `content-type`, `content-encoding` and the digest of content in memory
+  are covered if they are there. The content of a streamed body is not, and
+  the request is signed nevertheless, since the signature says who sends it.
+- **`client::Builder::web_bot_auth`** (with `tls`) signs all requests over
+  TLS, last and together with those of `sign_requests`, whose label the
+  signature never takes. The draft asks for TLS, since others could use a
+  signature that they see; requests in cleartext stay unsigned.
+- **`Accept-Signature`** of a response is remembered for the origin, up to
+  1024 of them. A nonce in it is used once, and later signatures have one of
+  the client. A request that was refused with 401, 403 or 429 is sent again
+  once, unless its signature was what the server asks for, the signer cannot
+  make that, its body is gone or its method is not idempotent. After a 401 to
+  a request with credentials, the authenticator goes on instead. As with
+  other signatures, that of the answer covers what the signer covers by itself
+  too. With `web_bot_auth_when_asked`, origins that do not ask get no
+  signature.
+- **Redirects** to another origin take `Signature-Agent` off a request, as
+  they do `Signature` and `Signature-Input`.
+
 ### Encrypted content (RFC 8188)
 
 `whitetext::encryption` (feature `ece`) encrypts and decrypts the content of

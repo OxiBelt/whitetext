@@ -77,6 +77,9 @@ pub(super) struct Config {
     /// Signs requests and verifies responses.
     #[cfg(feature = "signatures")]
     pub(super) signatures: Signatures,
+    /// Signs requests as those of an agent.
+    #[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+    pub(super) bot: super::web_bot_auth::Bot,
     /// The most redirects a request follows; 0 follows none.
     #[cfg(feature = "redirect")]
     pub(super) max_redirects: usize,
@@ -140,6 +143,8 @@ impl Default for Config {
             concealed: ConcealedKeys::new(),
             #[cfg(feature = "signatures")]
             signatures: Signatures::default(),
+            #[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+            bot: Default::default(),
             #[cfg(feature = "redirect")]
             max_redirects: 0,
             #[cfg(feature = "redirect")]
