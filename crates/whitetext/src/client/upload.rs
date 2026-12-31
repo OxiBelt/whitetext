@@ -12,6 +12,7 @@ use whitetext_core::{
 };
 
 use super::Client;
+use super::exchange::is_interruption;
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
 
@@ -101,21 +102,6 @@ impl std::error::Error for UploadError {}
 
 fn upload_error(error: UploadError) -> Error {
     Error::new(ErrorKind::Upload(error))
-}
-
-/// Whether `error` means that no final response arrived (§11), so that
-/// the upload can be resumed.
-fn is_interruption(error: &Error) -> bool {
-    match error.kind() {
-        ErrorKind::Io(_)
-        | ErrorKind::Http1(_)
-        | ErrorKind::ConnectionClosed
-        | ErrorKind::Timeout
-        | ErrorKind::BodyIncomplete => true,
-        #[cfg(feature = "h2")]
-        ErrorKind::Http2(_) | ErrorKind::Http2Stream(_) | ErrorKind::Http2Send(_) => true,
-        _ => false,
-    }
 }
 
 fn lock(state: &Mutex<ClientUpload>) -> MutexGuard<'_, ClientUpload> {

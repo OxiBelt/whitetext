@@ -28,7 +28,9 @@
 //!   [`Documentation`] of the resource;
 //! - [`Ledger`]: the keys that a resource has seen, which tells first
 //!   requests, retries and concurrent ones apart, and those that reuse a key
-//!   for something else (§2.3 to §2.6).
+//!   for something else (§2.3 to §2.6);
+//! - [`Retries`]: when a client sends its request again, as a
+//!   [`RetryPolicy`] says.
 //!
 //! A key is not a credential, but whoever knows the key of another client
 //! may be able to read the response to its request (§5). A resource should
@@ -40,9 +42,11 @@ mod ledger;
 #[cfg(test)]
 mod ledger_tests;
 mod refusal;
+mod retry;
 #[cfg(test)]
 mod tests;
 
 pub use key::{IdempotencyKey, InvalidKey};
 pub use ledger::{Begin, Ledger, Limits, Ticket};
 pub use refusal::{Documentation, Refusal};
+pub use retry::{Retries, RetryPolicy};

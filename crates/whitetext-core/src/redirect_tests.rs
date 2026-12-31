@@ -97,6 +97,7 @@ fn applying() {
         (HeaderName::from_static("signature"), "sig1=:x:"),
         (HeaderName::from_static("signature-input"), "sig1=()"),
         (HeaderName::from_static("content-digest"), "sha-256=:x:"),
+        (HeaderName::IDEMPOTENCY_KEY, "\"k\""),
     ] {
         head.headers.append(name, HeaderValue::from_static(value));
     }

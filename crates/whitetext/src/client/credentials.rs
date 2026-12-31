@@ -25,7 +25,9 @@ impl Builder {
     /// Mark the values of other fields that hold secrets, such as an API
     /// key, so that the client knows them. It cannot tell secrets in the
     /// URI or the content. `Cookie` is not refused, since a cookie has the
-    /// `Secure` attribute to say that it needs a secure channel.
+    /// `Secure` attribute to say that it needs a secure channel, and neither
+    /// is `Idempotency-Key`, which names a request but does not say that
+    /// its client may do anything.
     ///
     /// Requests to `localhost` and loopback addresses may always carry
     /// credentials: they do not leave the machine.
@@ -62,6 +64,8 @@ fn has_credentials(head: &RequestHead) -> bool {
     head.headers.iter().any(|(name, value)| {
         *name == HeaderName::AUTHORIZATION
             || *name == HeaderName::PROXY_AUTHORIZATION
-            || (value.is_sensitive() && *name != HeaderName::COOKIE)
+            || (value.is_sensitive()
+                && *name != HeaderName::COOKIE
+                && *name != HeaderName::IDEMPOTENCY_KEY)
     })
 }

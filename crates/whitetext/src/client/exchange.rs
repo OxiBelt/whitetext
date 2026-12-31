@@ -51,6 +51,22 @@ pub(super) async fn resume(
         .map_err(|_| Error::new(ErrorKind::ConnectionClosed))?
 }
 
+/// Whether `error` means that no final response arrived, so that an upload
+/// can be resumed, or a request with an idempotency key sent again.
+#[cfg(any(feature = "resumable-upload", feature = "idempotency-key"))]
+pub(super) fn is_interruption(error: &Error) -> bool {
+    match error.kind() {
+        ErrorKind::Io(_)
+        | ErrorKind::Http1(_)
+        | ErrorKind::ConnectionClosed
+        | ErrorKind::Timeout
+        | ErrorKind::BodyIncomplete => true,
+        #[cfg(feature = "h2")]
+        ErrorKind::Http2(_) | ErrorKind::Http2Stream(_) | ErrorKind::Http2Send(_) => true,
+        _ => false,
+    }
+}
+
 /// Whether `error` means that a pooled connection was closed by the server
 /// before it answered, so that the request can be sent again.
 pub(super) fn is_stale(error: &Error) -> bool {

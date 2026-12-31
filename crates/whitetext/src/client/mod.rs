@@ -82,6 +82,11 @@
 //! HOBA (RFC 7486) with a key of the client, which
 //! [`Client::hoba_register`] registers.
 //!
+//! With the `idempotency-key` feature, [`Client::request_idempotent`] sends a
+//! request that is not idempotent by itself, such as a `POST`, with an
+//! `Idempotency-Key`, and again when no response arrives
+//! (draft-ietf-httpapi-idempotency-key-header-09).
+//!
 //! With the `ws` feature, [`Client::websocket`] opens WebSocket
 //! connections ([`crate::websocket`]); other protocol switches (101
 //! responses, plain `CONNECT` tunnels over HTTP/1.1) end the exchange.
@@ -145,6 +150,8 @@ mod h2;
 mod hoba;
 #[cfg(feature = "hsts")]
 mod hsts;
+#[cfg(feature = "idempotency-key")]
+mod idempotency;
 #[cfg(feature = "live-ranges")]
 mod live;
 mod loopback;
