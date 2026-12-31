@@ -62,6 +62,9 @@ pub(super) struct Stream {
     /// Whether a 2xx response to `CONNECT` was sent or received: from
     /// then on the stream carries the tunnel's data only.
     pub(super) tunnel: bool,
+    /// The limits of the WebTransport session that the stream carries.
+    #[cfg(feature = "webtransport")]
+    pub(super) webtransport: Option<Box<super::webtransport::SessionLimits>>,
     /// On a server stream, the priority of the response (RFC 9218).
     #[cfg(feature = "priority")]
     pub(super) priority: whitetext_core::priority::Priority,
@@ -91,6 +94,8 @@ impl Stream {
             final_response: false,
             connect: false,
             tunnel: false,
+            #[cfg(feature = "webtransport")]
+            webtransport: None,
             #[cfg(feature = "priority")]
             priority: whitetext_core::priority::Priority::DEFAULT,
             #[cfg(feature = "priority")]

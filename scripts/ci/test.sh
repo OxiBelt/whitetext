@@ -15,6 +15,7 @@ run() {
 
 run --workspace --all-features --locked
 run -p whitetext-h2 --no-default-features --locked
+run -p whitetext-h2 --no-default-features --features webtransport --locked
 run -p whitetext --no-default-features --locked
 run -p whitetext --no-default-features --features h1 --locked
 run -p whitetext --no-default-features --features h2 --locked

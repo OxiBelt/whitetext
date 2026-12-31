@@ -425,6 +425,10 @@ impl Connection {
         }
         stream.expected_len = if tunnel { None } else { expected };
         stream.connect = tunnel;
+        #[cfg(feature = "webtransport")]
+        {
+            stream.webtransport = self.webtransport_request(&head);
+        }
         stream.head_request = head.method == Method::HEAD;
         self.streams.insert(id, stream);
         #[cfg(feature = "priority")]
@@ -505,6 +509,8 @@ impl Connection {
         s.expected_len = expected;
         s.no_content |= no_content;
         s.recv = if end_stream { Half::Closed } else { Half::Open };
+        #[cfg(feature = "webtransport")]
+        self.webtransport_response(id, &head);
         self.push_event(Event::Response {
             stream_id: id,
             head,
@@ -645,6 +651,9 @@ impl Connection {
                     }
                     self.peer.enable_connect_protocol = setting.value == 1;
                 }
+                #[cfg(feature = "webtransport")]
+                _ => self.on_webtransport_setting(setting)?,
+                #[cfg(not(feature = "webtransport"))]
                 _ => {}
             }
         }

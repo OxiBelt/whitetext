@@ -36,6 +36,8 @@ mod recv;
 mod send;
 mod stream;
 mod upgrade;
+#[cfg(feature = "webtransport")]
+mod webtransport;
 
 #[cfg(test)]
 mod tests;
@@ -53,6 +55,8 @@ use crate::hpack::{Decoder, Encoder};
 pub use config::Config;
 use stream::Stream;
 pub use upgrade::UpgradeError;
+#[cfg(feature = "webtransport")]
+pub use webtransport::{SessionLimits, error_code};
 
 /// Which end of the connection this is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,6 +241,12 @@ pub enum SendError {
     /// extended `CONNECT`.
     #[cfg(feature = "extended-connect")]
     ExtendedConnectDisabled,
+    /// A request for a WebTransport session needs the server's
+    /// `SETTINGS_WT_ENABLED` and `SETTINGS_ENABLE_CONNECT_PROTOCOL`
+    /// (draft-ietf-webtrans-http2-16 §3.1); see
+    /// [`Connection::peer_enables_webtransport`].
+    #[cfg(feature = "webtransport")]
+    WebTransportDisabled,
     /// An `ALTSVC` frame cannot carry this origin or value; see
     /// [`Connection::send_altsvc`].
     #[cfg(feature = "alt-svc")]
@@ -260,6 +270,10 @@ impl fmt::Display for SendError {
             #[cfg(feature = "extended-connect")]
             Self::ExtendedConnectDisabled => {
                 f.write_str("the HTTP/2 server did not enable extended CONNECT")
+            }
+            #[cfg(feature = "webtransport")]
+            Self::WebTransportDisabled => {
+                f.write_str("the HTTP/2 server did not enable WebTransport")
             }
             #[cfg(feature = "alt-svc")]
             Self::InvalidAltSvc => f.write_str("invalid HTTP/2 ALTSVC frame"),
@@ -372,6 +386,8 @@ pub struct Connection {
     goaway_sent: Option<StreamId>,
     /// The last of our streams the peer processes, once it sent `GOAWAY`.
     goaway_received: Option<StreamId>,
+    #[cfg(feature = "webtransport")]
+    peer_webtransport: webtransport::PeerWebTransport,
     #[cfg(feature = "priority")]
     priorities: priority::Priorities,
     #[cfg(feature = "origin-frame")]
@@ -451,6 +467,8 @@ impl Connection {
             dropped: BTreeSet::new(),
             goaway_sent: None,
             goaway_received: None,
+            #[cfg(feature = "webtransport")]
+            peer_webtransport: webtransport::PeerWebTransport::default(),
             #[cfg(feature = "priority")]
             priorities: priority::Priorities::default(),
             #[cfg(feature = "origin-frame")]
