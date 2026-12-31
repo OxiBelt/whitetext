@@ -10,9 +10,9 @@ the authentication schemes, signatures, digests and encrypted content coding
 of `whitetext-security` (every mechanism feature on, with its RustCrypto
 provider), the content codings and compression dictionaries of
 `whitetext-compression`, and the WebDAV synchronization, iCalendar, vCard,
-CalDAV, CardDAV, CalDAV scheduling, CBOR, JSON patch and delta coding
-modules of `whitetext-core`. The high-level `whitetext` crate is not fuzzed
-yet; it adds I/O around these layers.
+CalDAV, CardDAV, CalDAV scheduling, CBOR, JSON patch, byte range patch and
+delta coding modules of `whitetext-core`. The high-level `whitetext` crate
+is not fuzzed yet; it adds I/O around these layers.
 
 The project is not a member of the workspace (the root `Cargo.toml`
 excludes it). It has its own `Cargo.toml` and `Cargo.lock`, depends on the
@@ -125,6 +125,8 @@ returns without panicking.
 | `form_data` | mime | limits, flags and four piece sizes, then a body | Forms (RFC 7578): pieces give what `Form::parse` does; without nested files, each `multipart` part is a field with its content decoded; safe file names have no path; a received form that is encoded again keeps its content, types and names |
 | `draft_fields` | drafts | a field selector, then up to three field lines and two URI references, or three integers and a field line | `Sec-Purpose` (pre-denied-01), `No-Vary-Search` (no-vary-search-11), `Upload-Limit` (resumable-upload-16): what parses writes a value that parses equal; a No-Vary-Search config holds a reference equivalent to itself, is symmetric, and equivalent references have equal simplified queries; limits that parse are consistent; the upload fields read back what was written (clamped to the largest Integer) and ignore other values; content codings are lowercase, without `identity`, and `Unencoded-Digest` (unencoded-digest-05) is sensitive exactly with `aes128gcm` |
 | `upload_state` | drafts | a side, limits, a creation request, then up to 64 operations with chosen fields, sizes and statuses | `resumable_upload::server::Upload`: the offset never decreases nor passes the length or `max-size`, a refused chunk changes nothing, a deactivated resource stays so and accepts nothing, a completed upload's length is its offset, rejections are client errors; `client::ClientUpload`: the offset never decreases nor passes a known length, which never changes, and appends start at the offset |
+| `byterange_patch` | drafts | a format, limits, four piece sizes and limits for applying, a document, then the content of a patch | Byte range patches (httpapi-patch-byterange-05): pieces give the parts and errors of the whole; events come in order and stop at an error; each part has the data that its target takes; a patch that is written again, in every format that can carry it, parses to the same; applied at once and as the data arrives, it gives the document or error of a model |
+| `byterange_upload` | drafts | a document, a segment size and formats, bits for the kind of server, client and earlier document, then what a model server does with each request | `byterange_patch::SegmentedUpload`: whatever the server cuts off, loses, allocates or refuses, the requests are well-formed and end; a success leaves the whole document, unless somebody else wrote where the client cannot see it; a document that was there before is not changed unless the client takes it for its own; and each failure has its cause |
 
 `src/lib.rs` holds the shared helpers: `input::Input` reads a fuzz input as
 a program (every read succeeds, so any input is valid), `split` cuts bytes

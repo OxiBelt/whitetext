@@ -28,6 +28,8 @@ mod seeds_webdav;
 mod seeds_ws;
 
 mod bhttp_message;
+mod byterange_patch;
+mod byterange_upload;
 mod caldav;
 mod caldav_scheduling;
 mod capsule_stream;
@@ -110,6 +112,8 @@ mod ws_handshake;
 mod ws_uri;
 
 pub use bhttp_message::bhttp_message;
+pub use byterange_patch::byterange_patch;
+pub use byterange_upload::byterange_upload;
 pub use caldav::caldav;
 pub use caldav_scheduling::caldav_scheduling;
 pub use capsule_stream::capsule_stream;
