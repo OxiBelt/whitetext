@@ -141,7 +141,9 @@
 //! Datagrams (RFC 9297), and with `h1` tunnels that carry capsules
 //! (`capsule::Accept`, `client::Client::open_tunnel`); `connect-udp` adds
 //! `whitetext::connect_udp`, proxying UDP in HTTP (RFC 9298), and with
-//! `h1` `client::Client::connect_udp` and `server::UdpProxy`; `connect-ip`
+//! `h1` `client::Client::connect_udp` and `server::UdpProxy`;
+//! `connect-udp-bind` adds `whitetext::connect_udp::bind`, bound UDP
+//! proxying (draft-ietf-masque-connect-udp-listen-16); `connect-ip`
 //! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484), and with
 //! `h1` `client::Client::connect_ip` and `server::IpProxy`, whose tunnels
 //! carry the packets of the application or of its TUN interface, over TLS

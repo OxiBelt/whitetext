@@ -24,8 +24,10 @@ Structured Field Values (RFC 9651), `ext-value`, extended parameter values (RFC
 `CDN-Loop` field (RFC 8586); `client-cert`, the `Client-Cert` and
 `Client-Cert-Chain` fields of reverse proxies (RFC 9440); `well-known`,
 well-known URIs (RFC 8615); `capsule`, the Capsule Protocol and HTTP Datagrams
-(RFC 9297); `connect-udp`, proxying UDP in HTTP (RFC 9298); `connect-ip`,
-proxying IP in HTTP (RFC 9484); `connect-tcp`, template-driven TCP proxying
+(RFC 9297); `connect-udp`, proxying UDP in HTTP (RFC 9298);
+`connect-udp-bind`, UDP tunnels to any number of hosts
+(draft-ietf-masque-connect-udp-listen-16); `connect-ip`, proxying IP in HTTP
+(RFC 9484); `connect-tcp`, template-driven TCP proxying
 (draft-ietf-httpbis-connect-tcp-18); `bhttp`, binary HTTP messages (RFC 9292);
 `resumable-upload`, resumable uploads (draft-ietf-httpbis-resumable-upload-16);
 `no-vary-search`, the `No-Vary-Search` field

@@ -230,6 +230,9 @@ capsule = ["sf", "whitetext-core/capsule"]
 # which reports failures in `Proxy-Status`; enables `capsule` and
 # `proxy-status`.
 connect-udp = ["capsule", "proxy-status", "whitetext-core/connect-udp"]
+# Bound UDP proxying (draft-ietf-masque-connect-udp-listen-16):
+# `whitetext::connect_udp::bind`; enables `connect-udp`.
+connect-udp-bind = ["connect-udp", "whitetext-core/connect-udp-bind"]
 # Proxying IP in HTTP (RFC 9484): `whitetext::connect_ip`, and with `h1` IP
 # tunnels: `Client::connect_ip`, and the `server::IpProxy` service on a
 # `connect_ip::IpNetwork`, which reports failures in `Proxy-Status`; enables

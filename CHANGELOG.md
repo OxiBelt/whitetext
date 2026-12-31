@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the feature `connect-udp-bind` (passed on by
+  `whitetext`, off by default) and its module `connect_udp::bind`, the
+  messages of bound UDP proxying (draft-ietf-masque-connect-udp-listen-16),
+  UDP tunnels to any number of hosts: the `Connect-UDP-Bind` and
+  `Proxy-Public-Address` fields, requests for the target `*`
+  (`BindScope`), the capsules that register and close Context IDs
+  (`BindCapsule`), and datagrams with the peer's address.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.
