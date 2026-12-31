@@ -344,7 +344,13 @@ fn stopping_races_with_the_end() {
     client.recv(&stop).unwrap();
     server.recv(&end).unwrap();
     server.stop(id, 0);
-    assert_eq!(server.output(), b"");
+    // Only room for another stream.
+    let max = Config::default().windows.max_streams_uni + 1;
+    let room = Capsule::MaxStreams {
+        direction: UNI,
+        max,
+    };
+    assert_eq!(server.output(), wire(&[room]));
     let credit = Capsule::MaxStreamData { id, max: 1 << 40 };
     assert_eq!(fails(client, &[&stop]), SessionErrorKind::StreamState);
 
@@ -647,4 +653,58 @@ fn the_end_of_the_transport_ends_the_session() {
     client.abort();
     assert!(client.output().is_empty());
     assert_eq!(client.close_reason(), Some(&CloseReason::Aborted));
+}
+
+#[test]
+fn finished_streams_leave_the_queue_of_writers() {
+    // The session's limit blocks every write, and never moves.
+    let (mut client, mut server) = pair(limits(0, 100, 2));
+    for _ in 0..50 {
+        let id = client.open(BIDI).unwrap();
+        exchange(&mut client, &mut server);
+        assert_eq!(server.accept(BIDI), Some(id));
+        assert_eq!(server.write(id, b"x"), Err(StreamError::Blocked));
+        client.stop(id, 1);
+        client.finish(id).unwrap();
+        exchange(&mut client, &mut server);
+        assert_eq!(server.read(id, &mut [0; 9]), Ok(0));
+        assert_eq!(server.write(id, b"x"), Err(StreamError::Stopped(1)));
+        exchange(&mut client, &mut server);
+        client.read(id, &mut [0; 9]).unwrap_err();
+    }
+    assert!(server.streams.is_empty());
+    assert!(server.writers.is_empty());
+}
+
+#[test]
+fn each_stream_that_ends_makes_room_for_another() {
+    let (mut client, mut server) = pair(limits(100, 100, 5));
+    let ids: Vec<_> = (0..5).map(|_| client.open(UNI).unwrap()).collect();
+    assert_eq!(client.open(UNI), Err(StreamError::Blocked));
+    client.finish(ids[3]).unwrap();
+    exchange(&mut client, &mut server);
+    assert_eq!(server.read(ids[3], &mut [0; 9]), Ok(0));
+    exchange(&mut client, &mut server);
+    client.open(UNI).unwrap();
+    assert_eq!(client.open(UNI), Err(StreamError::Blocked));
+}
+
+#[test]
+fn limits_of_streams_stay_within_what_ids_allow() {
+    let all = limits(u64::MAX, u64::MAX, u64::MAX);
+    let mut session = Session::new(Role::Client, Config::default(), all, all);
+    assert_eq!(session.own.each_ref().map(|own| own.max), [MAX_STREAMS; 2]);
+    let theirs = session.theirs.each_ref().map(|t| t.credit.max);
+    assert_eq!(theirs, [MAX_STREAMS; 2]);
+    assert_eq!(session.output(), b"");
+}
+
+#[test]
+fn consuming_more_than_there_is_takes_all() {
+    let (mut client, _) = pair(limits(100, 100, 1));
+    client.drain();
+    client.output();
+    client.consume(1);
+    client.consume(usize::MAX);
+    assert_eq!(client.output(), b"");
 }
