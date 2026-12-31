@@ -54,7 +54,8 @@ class FakeRun:
             return 0, f"{self.ipv6}\n", ""
         self.clients.append(args)
         version = "2" if args[1] == "h2" else "1.1"
-        good = (0, tunnels.expected(version, self.ipv6 == "yes"), "")
+        compressed = args[-1] == "compressed"
+        good = (0, tunnels.expected(version, self.ipv6 == "yes", compressed), "")
         return self.outputs.get(args[2], good)
 
 
@@ -75,9 +76,13 @@ class ScenarioTest(unittest.TestCase):
             with self.subTest(suite=suite):
                 scenarios = tunnels.scenarios(suite, list(e2e.SUITES[suite].ports))
                 self.assertEqual([s.name for s in scenarios], [
-                    "whitetext -> whitetext (http1-tls, connect-ip)",
-                    "whitetext -> whitetext (h2, connect-ip)",
-                    f"whitetext -> {suite} -> whitetext (http1-tls, connect-ip)",
+                    f"{path} ({protocol}, {label})"
+                    for label in ("connect-ip", "connect-ip, compressed")
+                    for path, protocol in (
+                        ("whitetext -> whitetext", "http1-tls"),
+                        ("whitetext -> whitetext", "h2"),
+                        (f"whitetext -> {suite} -> whitetext", "http1-tls"),
+                    )
                 ])
                 # Each has an interface of its own.
                 self.assertEqual(len({s.source for s in scenarios}), len(scenarios))
@@ -92,7 +97,7 @@ class ScenarioTest(unittest.TestCase):
                 fake = FakeRun(ipv6)
                 failures, logs = run_suite(fake)
                 self.assertEqual(failures, 0, logs)
-                self.assertEqual(len([line for line in logs if line.startswith("PASS")]), 3)
+                self.assertEqual(len([line for line in logs if line.startswith("PASS")]), 6)
                 self.assertEqual("connect-ip: IPv4 only, the kernel has no IPv6" in logs,
                                  ipv6 == "no")
                 image, arguments, options = fake.started["ip-target-h2"]
@@ -105,11 +110,13 @@ class ScenarioTest(unittest.TestCase):
                 self.assertEqual(fake.clients[-1], (
                     "ip-client", "http/1.1-tls",
                     "https://server:8445/.well-known/masque/ip/{target}/{ipproto}/",
-                    "ip-source-suite:7000",
+                    "ip-source-suite-compressed:7000", "compressed",
                 ))
+                self.assertEqual(fake.clients[0][-1], "ip-source-http1-tls:7000")
 
     def test_failures(self) -> None:
         url = "https://ip-h2:8080" + tunnels.TEMPLATE_PATH
+        # The same answer goes to both tunnels over HTTP/2.
         for output, failure in (
             ((1, "", "tunnel refused"), "ip-client exited with 1: tunnel refused"),
             ((0, tunnels.expected("1.1", True), ""), "read "),
@@ -118,9 +125,10 @@ class ScenarioTest(unittest.TestCase):
         ):
             with self.subTest(output=output):
                 failures, logs = run_suite(FakeRun(outputs={url: output}))
-                self.assertEqual(failures, 1)
+                self.assertEqual(failures, 2)
                 failed = [line for line in logs if line.startswith("FAIL")]
                 self.assertIn(f"(h2, connect-ip): {failure}", failed[0])
+                self.assertIn(f"(h2, connect-ip, compressed): {failure}", failed[1])
         failures, logs = run_suite(FakeRun(ipv6=""))
         self.assertEqual((failures, len(logs)), (1, 1))
 
@@ -173,7 +181,9 @@ class PeerTest(unittest.TestCase):
     def test_the_commands_exist(self) -> None:
         main = (e2e.ROOT / "crates" / "whitetext-e2e" / "src" / "main.rs").read_text()
         self.assertIn('["ip-server", protocol, port, stack]', main)
-        self.assertIn('["ip-client", protocol, template, stack]', main)
+        self.assertIn('["ip-client", protocol, template, stack, compressed @ ..]', main)
+        self.assertIn("const COMPRESSED_MTU: u64 = 65_535;", RUST_SOURCE)
+        self.assertTrue(tunnels.COMPRESSED.endswith(" 65535"))
 
     def test_every_suite_builds_the_image(self) -> None:
         for suite in e2e.SUITES:

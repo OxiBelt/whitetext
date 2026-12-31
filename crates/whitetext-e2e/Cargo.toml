@@ -87,6 +87,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "connect-ip",
     "connect-tcp",
     "connect-udp",
+    # The compressed tunnels.
+    "datagram-compression",
     "forwarded",
     "proxy-status",
     "well-known",

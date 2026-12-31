@@ -12,11 +12,15 @@
 //!   addresses of 192.0.2.0/25 and 2001:db8::/112, routes only
 //!   192.0.2.192/26 and 2001:db8:0:0:1::/80, and takes packets of up to
 //!   [`MTU`] bytes. Without TLS it expects a proxy in front that ended it.
+//!   Its datagrams are compressed for clients that ask for it
+//!   (draft-ietf-masque-http-datagram-compression-02).
 //! - `ip-client <protocol> <template> <stack>`: asks for
 //!   [`PROHIBITED`], which the proxy does not route, then opens a tunnel for
 //!   any target and relays it to `stack` until the results of its checks
 //!   come. It prints the refusal's status and `Proxy-Status` error, the
-//!   HTTP version and the results.
+//!   HTTP version and the results. With a last argument `compressed`, the
+//!   tunnel is, and the line of the version also has the largest packet
+//!   that the proxy says it takes, [`COMPRESSED_MTU`].
 
 use std::io;
 use std::net::IpAddr;
@@ -27,6 +31,7 @@ use tokio::net::UdpSocket;
 use whitetext::connect_ip::{
     AddressPool, IpEvent, IpNetwork, IpPrefix, IpTunnel, PacketDevice, Scope, ScopeTarget, Template,
 };
+use whitetext::datagram_compression::{Capabilities, DatagramCompression, Layout};
 use whitetext::proxy_status::ProxyStatus;
 use whitetext::server::IpProxy;
 use whitetext::{Body, ErrorKind, Request, Response, ResponseHead, StatusCode};
@@ -35,6 +40,9 @@ use crate::{proxy, transport};
 
 /// The largest packet of the proxy's network.
 const MTU: u16 = 1400;
+/// What the proxy offers as the limit of compressed packets: any, since the
+/// network reports the larger ones.
+const COMPRESSED_MTU: u64 = 65_535;
 /// The addresses for clients.
 const POOLS: [&str; 2] = ["192.0.2.0/25", "2001:db8::/112"];
 /// What the proxy routes: a part of the network of `ip_stack.py`.
@@ -145,7 +153,11 @@ pub(crate) async fn server(protocol: &str, port: u16, stack: &str) -> Result<(),
     .map_err(text)?;
     let service = IpProxy::new(template, network, not_found)
         .name(proxy::ID)
-        .allow_cleartext(transport::scheme(protocol) == "http");
+        .allow_cleartext(transport::scheme(protocol) == "http")
+        .datagram_compression(DatagramCompression::new().accept(Capabilities {
+            mtu: Some(COMPRESSED_MTU),
+            ..Capabilities::recommended(Layout::Ip)
+        }));
     let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
@@ -158,15 +170,29 @@ pub(crate) async fn server(protocol: &str, port: u16, stack: &str) -> Result<(),
 }
 
 /// Runs the checks of `stack` through the proxy of `template`.
-pub(crate) async fn client(protocol: &str, template: &str, stack: &str) -> Result<String, String> {
-    tokio::time::timeout(TIMEOUT, exchange(protocol, template, stack))
+pub(crate) async fn client(
+    protocol: &str,
+    template: &str,
+    stack: &str,
+    compressed: bool,
+) -> Result<String, String> {
+    tokio::time::timeout(TIMEOUT, exchange(protocol, template, stack, compressed))
         .await
         .map_err(|_| format!("no results within {TIMEOUT:?}"))?
 }
 
-async fn exchange(protocol: &str, template: &str, stack: &str) -> Result<String, String> {
+async fn exchange(
+    protocol: &str,
+    template: &str,
+    stack: &str,
+    compressed: bool,
+) -> Result<String, String> {
     let template = Template::parse(template).map_err(text)?;
-    let client = transport::client(protocol)?.build();
+    let mut client = transport::client(protocol)?;
+    if compressed {
+        client = client.datagram_compression(DatagramCompression::new());
+    }
+    let client = client.build();
     let prohibited = Scope {
         target: ScopeTarget::Prefix(prefix(PROHIBITED)?),
         ipproto: None,
@@ -188,13 +214,15 @@ async fn exchange(protocol: &str, template: &str, stack: &str) -> Result<String,
         .await
         .map_err(|error| format!("tunnel refused: {error}"))?;
     let addresses = addresses(&mut tunnel).await?;
+    let mtu = tunnel.peer_mtu();
+    let mtu = mtu.map_or_else(String::new, |mtu| format!(" compressed mtu {mtu}"));
     let device = Stack::connect(stack).await?;
     device.set_up(&addresses).await?;
     let relayed = tunnel.relay(&device, |_| {}).await;
     relayed.map_err(|error| format!("the tunnel failed: {error}"))?;
     let results = device.results.lock().ok().and_then(|mut slot| slot.take());
     Ok(format!(
-        "{} {error}\n{}\n{}",
+        "{} {error}\n{}{mtu}\n{}",
         refusal.status.as_u16(),
         transport::version(protocol),
         results.ok_or("the proxy ended the tunnel")?

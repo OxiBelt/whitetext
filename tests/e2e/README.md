@@ -621,7 +621,9 @@ routes.
   with the default template to the UDP echo on the peer's loopback
   (`127.0.0.1:9000`, the only destination it allows), sends `BODY` and
   expects `echo:` and `BODY` back; over HTTP/2 with the extended
-  `CONNECT`.
+  `CONNECT`. `connect-udp-compressed` sends 20 datagrams with compression
+  (draft-ietf-masque-http-datagram-compression-02) at both ends, checks
+  every echo, and that each end defined contexts that the other took.
 - **TCP proxying** (CONNECT-TCP, draft-ietf-httpbis-connect-tcp-18):
   `whitetext-e2e tcp-client` opens a tunnel with the default template to
   the TCP echo on the peer's loopback (`127.0.0.1:9001`), sends `BODY` in a
@@ -670,6 +672,12 @@ an address that is not leased. The last three must get the right ICMP
 error. The kernels at both ends check every packet, checksum and ICMP
 message that whitetext made or changed.
 
+Every scenario runs a second time with compressed datagrams
+(draft-ietf-masque-http-datagram-compression-02), so that the kernels check
+the packets that whitetext restored. The client then also prints the limit
+that the proxy sent in `HTTP-Datagram-Contexts`, which shows that both
+agreed.
+
 The interface containers need `/dev/net/tun` and `NET_ADMIN` in their own
 network namespace. Where the kernel of the Docker host has no IPv6, the run
 says so and checks IPv4 only. httpd answers paths with `%2F`, as in an IP
@@ -677,9 +685,9 @@ prefix for a target, with 404 unless it has `AllowEncodedSlashes NoDecode`
 and `nocanon` ([httpd.conf](peer/httpd.conf)).
 
 The peer's commands are `ip-server <capability> <port> <interface>` and
-`ip-client <capability> <template> <interface>`, which prints the refusal's
-status and `Proxy-Status` error, the HTTP version and the results of the
-source, a line each.
+`ip-client <capability> <template> <interface> [compressed]`, which prints
+the refusal's status and `Proxy-Status` error, the HTTP version and the
+results of the source, a line each.
 
 ## Internet-Draft scenarios
 

@@ -164,7 +164,8 @@ class ScenarioTest(unittest.TestCase):
             self.assertEqual({s.protocol for s in scenarios}, set(proxy.PROTOCOLS))
             through = {(s.client, s.extension) for s in scenarios if s.server == "peer"}
             self.assertEqual(through, {
-                ("curl", "forwarded"), ("whitetext", "connect-udp"), ("whitetext", "connect-tcp"),
+                ("curl", "forwarded"), ("whitetext", "connect-udp"),
+                ("whitetext", "connect-udp-compressed"), ("whitetext", "connect-tcp"),
             })
             for scenario in scenarios:
                 needed = {e2e.PROTOCOLS[scenario.protocol].capability}
@@ -219,6 +220,12 @@ class ScenarioTest(unittest.TestCase):
              proxy.TCP_TARGET),
             fake.calls,
         )
+        self.assertIn(
+            ("client", "udp-client", "http/1.1-tls",
+             "https://server:8445/.well-known/masque/udp/{target_host}/{target_port}/",
+             proxy.UDP_TARGET, "compressed"),
+            fake.calls,
+        )
         urls = {call[2] for call in fake.calls if call[0] == "curl"}
         self.assertLessEqual({
             "http://server:8083/forwarded",
@@ -232,7 +239,7 @@ class PeerTest(unittest.TestCase):
     def test_peer_has_the_commands_and_constants(self) -> None:
         main = (PEER_SRC / "main.rs").read_text()
         self.assertIn('["proxy-server", protocol, port]', main)
-        self.assertIn('["udp-client", protocol, template, target]', main)
+        self.assertIn('["udp-client", protocol, template, target, compressed @ ..]', main)
         self.assertIn('["tcp-client", protocol, template, target]', main)
         source = (PEER_SRC / "proxy.rs").read_text()
         self.assertIn(f'const ID: &str = "{proxy.ID}";', source)
