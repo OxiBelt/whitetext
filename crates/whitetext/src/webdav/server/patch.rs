@@ -67,7 +67,8 @@ impl Target {
 }
 
 /// Whether `a` and `b` are of the same file. Elsewhere than on Unix, a
-/// file made when another was has the same metadata.
+/// file made when another was has the same metadata, and on Windows one that
+/// takes the name of a file removed just before (file system tunneling).
 fn same_file(a: &Metadata, b: &Metadata) -> bool {
     #[cfg(unix)]
     {
@@ -133,9 +134,13 @@ impl FileSystem {
     ///
     /// The server knows what its own requests change. Whether another program
     /// replaced a file is known from its inode on Unix, and from its creation
-    /// time elsewhere. Where file names differ only in case or in their
-    /// Unicode form but name the same file, as is usual on macOS and Windows,
-    /// requests that use both names at the same time are not kept apart.
+    /// time elsewhere. Windows can give a file the creation time of one of the
+    /// same name that was removed just before, so with `transaction=persist` a
+    /// patch can miss there that another program replaced the file, and
+    /// succeed although its data went to the old one. Where file names differ
+    /// only in case or in their Unicode form but name the same file, as is
+    /// usual on macOS and Windows, requests that use both names at the same
+    /// time are not kept apart.
     pub fn with_byterange_patch(mut self) -> Self {
         self.inner_mut().ext.patches = Some(Patches::default());
         self
