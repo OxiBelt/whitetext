@@ -27,6 +27,7 @@ mod seeds;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use whitetext_core::webtransport::Limits;
 use whitetext_core::{
     Authority, HeaderMap, HeaderName, HeaderValue, Method, PathAndQuery, RequestHead, ResponseHead,
     Scheme, StatusCode,
@@ -136,8 +137,19 @@ fn config(input: &mut Input<'_>) -> Config {
     config.max_control_backlog = *input.pick(&[0, 9, 100, 4096, 64 << 10]);
     config.max_empty_frames = u32::from(input.byte() % 8);
     // A client on an `h2` connection processes `ORIGIN` frames.
-    if input.byte() & 1 == 1 {
+    let flags = input.byte();
+    if flags & 1 == 1 {
         config.initial_origin = Some("https://example.com".into());
+    }
+    // Sessions of WebTransport, which a server also announces with
+    // extended `CONNECT`.
+    if flags & 2 == 2 {
+        let limits = Limits {
+            max_data: u64::from(flags) << (flags / 4),
+            max_streams_bidi: u64::from(flags),
+            ..Limits::default()
+        };
+        config.webtransport = Some(limits);
     }
     config
 }
