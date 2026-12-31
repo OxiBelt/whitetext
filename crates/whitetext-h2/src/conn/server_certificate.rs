@@ -41,6 +41,9 @@ impl Connection {
                 "SERVER_CERTIFICATE from a client",
             ));
         }
+        if !self.peer.server_certificates {
+            return Ok(());
+        }
         let authenticator = match ServerCertificateFrame::decode(&u) {
             Some(Ok(frame)) => frame.authenticator,
             Some(Err(FrameError::Connection { code, reason })) => {
@@ -49,9 +52,6 @@ impl Connection {
             // `decode` reports no stream errors.
             Some(Err(_)) | None => return Ok(()),
         };
-        if !self.peer.server_certificates {
-            return Ok(());
-        }
         if self.server_certificates >= self.config.max_server_certificates {
             return Err(self.fail(
                 ErrorCode::ENHANCE_YOUR_CALM,

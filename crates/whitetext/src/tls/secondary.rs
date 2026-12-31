@@ -196,6 +196,15 @@ impl SecondaryVerifier {
     /// at this time and without fetching anything. If not, the certificate
     /// is not used for the host, which is no error of the connection (§6.2).
     ///
+    /// There is less to go by than in a handshake: no OCSP response came
+    /// with the certificate and none is fetched. So a verifier that lets
+    /// certificates pass when it cannot tell whether they are revoked lets
+    /// every revoked one pass here, and one that requires evidence takes
+    /// none. A verifier can tell the two cases apart in
+    /// `ServerCertVerifier::verify_server_cert_with_context`; one that has
+    /// only the methods for handshakes with evidence of its own is asked
+    /// without that evidence.
+    ///
     /// The certificate alone is no reason to send requests for the host to
     /// this server: like for the certificate of the handshake, the DNS
     /// should agree (§7.1), or an `ORIGIN` frame (RFC 8336).
