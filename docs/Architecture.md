@@ -296,7 +296,7 @@ as RFC 9113 alone says.
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
-| Secondary certificates of servers (draft-ietf-httpbis-secondary-server-certs-03) | `secondary-certificates` | `whitetext-h2` | `whitetext` | Sans-I/O and the Tokio server done; HTTP/3 waits for QUIC |
+| Secondary certificates of servers (draft-ietf-httpbis-secondary-server-certs-03) | `secondary-certificates` | `whitetext-h2` | `whitetext` | Done; HTTP/3 waits for QUIC |
 
 #### Extended CONNECT (RFC 8441)
 
@@ -534,9 +534,9 @@ connections (RFC 9113 §9.1.1), which is off by default:
   server sends an `ORIGIN` frame without the origin counts as an
   alternative that does not work.
 
-Only the names of the certificate are compared again, not what else a
-custom verifier checks, and never for a client whose TLS configuration has
-client certificates.
+Only the names of the handshake's certificate are compared again, not what
+else a custom verifier checks, and never for a client whose TLS
+configuration has client certificates.
 
 #### Secondary certificates (draft-ietf-httpbis-secondary-server-certs-03)
 
@@ -587,6 +587,21 @@ frames of the client is left out. The server does not check which hosts
 requests are for, as without secondary certificates.
 `Config::server_certificates` has no effect there: the server announces
 the setting over TLS and with certificates only, never in cleartext.
+
+The Tokio client takes the certificates with
+`client::Builder::secondary_certificates`, which has the verifier that
+`SecondaryVerifier` needs. They widen
+[`coalescing`](#the-origin-frame-rfc-8336), and mean nothing without it: another
+origin may join a connection if a secondary certificate is good for its
+host, but the DNS or the Origin Set has to agree as for the certificate of
+the handshake (§7.1). The client agrees on the setting only on connections
+that origins share, so not on those to alternative services, with client
+certificates or in cleartext. What a server proved counts for its
+connection only and not after a resumption (§7.1). The certificate is
+verified for the host when an origin is about to join; one that the
+verifier refuses is not used on the connection any more, and the origin
+gets a connection of its own (§6.2). An authenticator that proves nothing
+ends the connection with `SERVER_CERTIFICATE_INVALID`.
 
 The draft has no code points yet. The crate uses experimental ones (RFC
 9113 §11): 0xf5 for the frame, 0xf5ce for the setting and the error code.

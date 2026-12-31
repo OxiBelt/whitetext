@@ -64,6 +64,9 @@ impl Live {
 pub(super) type Map = HashMap<Key, Live>;
 
 type Reply = oneshot::Sender<Outcome>;
+/// The connections of a client, for the task of one of them.
+#[cfg(feature = "tls")]
+pub(super) type WeakMap = std::sync::Weak<Mutex<Map>>;
 type Pump = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// Requests queued for a connection task.
@@ -303,14 +306,14 @@ impl Connections {
     }
 }
 
-fn lock(map: &Mutex<Map>) -> MutexGuard<'_, Map> {
+pub(super) fn lock(map: &Mutex<Map>) -> MutexGuard<'_, Map> {
     map.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What the driver of a connection that origins can share knows of the
 /// others: the connections of the client, and its own part.
 #[cfg(feature = "tls")]
-type Others = Option<(std::sync::Weak<Mutex<Map>>, Arc<Reach>)>;
+type Others = Option<(WeakMap, Arc<Reach>)>;
 #[cfg(not(feature = "tls"))]
 #[derive(Default)]
 struct Others;
@@ -354,14 +357,20 @@ async fn drive(
 ) {
     #[cfg(not(feature = "alt-svc"))]
     let _ = key;
-    #[cfg(not(all(feature = "origin-frame", feature = "tls")))]
+    #[cfg(not(any(
+        all(feature = "origin-frame", feature = "tls"),
+        feature = "secondary-certificates"
+    )))]
     let _ = others;
     #[cfg(all(feature = "alt-svc", feature = "tls"))]
     let known = Arc::clone(&connector.alt_svc);
     let mut driver = Driver {
         #[cfg(feature = "alt-svc")]
         alt_svc: (connector.alt_svc, key.origin()),
-        #[cfg(all(feature = "origin-frame", feature = "tls"))]
+        #[cfg(any(
+            all(feature = "origin-frame", feature = "tls"),
+            feature = "secondary-certificates"
+        ))]
         others,
         transport: Transport::new(io),
         conn,
@@ -472,7 +481,10 @@ struct Driver {
     /// connection.
     #[cfg(feature = "alt-svc")]
     alt_svc: (Arc<super::alt_svc::Known>, String),
-    #[cfg(all(feature = "origin-frame", feature = "tls"))]
+    #[cfg(any(
+        all(feature = "origin-frame", feature = "tls"),
+        feature = "secondary-certificates"
+    ))]
     others: Others,
 }
 
@@ -625,6 +637,13 @@ impl Driver {
                         #[cfg(not(feature = "tls"))]
                         let _ = exchange;
                         known.record(own, &alt_svc);
+                    }
+                }
+                #[cfg(feature = "secondary-certificates")]
+                Event::ServerCertificate { authenticator } => {
+                    if let Some((map, reach)) = &self.others {
+                        let io = self.transport.get_mut();
+                        reach.certify(&authenticator, io, &mut self.conn, map);
                     }
                 }
                 #[cfg(all(feature = "origin-frame", feature = "tls"))]

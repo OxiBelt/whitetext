@@ -103,6 +103,14 @@ impl SecondaryCertificate {
     pub fn chain(&self) -> &[CertificateDer<'static>] {
         &self.chain
     }
+
+    /// Whether the certificate names `host`.
+    #[cfg(feature = "h1")]
+    pub(crate) fn names(&self, host: &ServerName<'_>) -> bool {
+        self.chain.first().is_some_and(|c| {
+            ParsedCertificate::try_from(c).is_ok_and(|c| verify_server_name(&c, host).is_ok())
+        })
+    }
 }
 
 /// Checks the secondary certificates that servers send to a client

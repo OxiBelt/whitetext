@@ -27,6 +27,8 @@ use crate::client::h2::Map;
 use crate::client::pool::Key;
 use crate::client::{Builder, Client, Inner};
 use crate::error::{Error, ErrorKind};
+#[cfg(feature = "secondary-certificates")]
+use crate::tls::SecondaryVerifier;
 use crate::tls::TlsInfo;
 
 /// How many origins the client remembers the shared connection of. The
@@ -37,7 +39,9 @@ const MAX_KEPT: usize = 1024;
 /// ([`Builder::coalescing`]).
 ///
 /// The connection must always present a certificate that is valid for the
-/// host of each origin.
+/// host of each origin, in the handshake or, with
+/// `Builder::secondary_certificates` (feature `secondary-certificates`),
+/// after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Coalescing {
@@ -76,11 +80,11 @@ impl Builder {
     /// are extended `CONNECT` requests. Connections to alternative services
     /// (RFC 7838) are not shared, but heed the `ORIGIN` frame.
     ///
-    /// The certificate was verified for the first origin, and only its names
-    /// are compared for the others. So leave this off if the verifier of the
-    /// TLS configuration treats hosts differently, such as one that pins
-    /// certificates. It has no effect if the TLS configuration has client
-    /// certificates, which one origin may ask for and another not.
+    /// The certificate of the handshake was verified for the first origin, and
+    /// only its names are compared for the others. So leave this off if the
+    /// verifier of the TLS configuration treats hosts differently, such as one
+    /// that pins certificates. It has no effect if the TLS configuration has
+    /// client certificates, which one origin may ask for and another not.
     pub fn coalescing(mut self, coalescing: Coalescing) -> Self {
         self.config.coalescing = coalescing;
         self
@@ -94,16 +98,22 @@ pub(in crate::client) struct Reach {
     own: Key,
     remote: SocketAddr,
     tls: Arc<TlsInfo>,
+    /// What checks the secondary certificates of the server, if it may send
+    /// them.
+    #[cfg(feature = "secondary-certificates")]
+    pub(super) verifier: Option<SecondaryVerifier>,
     state: Mutex<State>,
 }
 
 #[derive(Debug, Default)]
-struct State {
+pub(super) struct State {
     /// The Origin Set, once the server sent an `ORIGIN` frame.
     #[cfg(feature = "origin-frame")]
     set: Option<OriginSet>,
     /// The origins that got a 421.
     misdirected: BTreeSet<String>,
+    #[cfg(feature = "secondary-certificates")]
+    pub(super) proven: super::secondary::Proven,
 }
 
 impl State {
@@ -135,7 +145,7 @@ impl Reach {
         &self.own
     }
 
-    fn state(&self) -> MutexGuard<'_, State> {
+    pub(super) fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -182,15 +192,17 @@ impl Reach {
         admitted
     }
 
-    /// Whether the certificate is valid for the host of `key`.
+    /// Whether a certificate of the server is valid for the host of `key`.
     fn is_certified_for(&self, key: &Key) -> bool {
-        let (Some(certificate), Ok(name)) =
-            (self.tls.peer_certificates().first(), server_name(key))
-        else {
+        let Ok(name) = server_name(key) else {
             return false;
         };
-        ParsedCertificate::try_from(certificate)
-            .is_ok_and(|certificate| verify_server_name(&certificate, &name).is_ok())
+        let certified = self.tls.peer_certificates().first().is_some_and(|c| {
+            ParsedCertificate::try_from(c).is_ok_and(|c| verify_server_name(&c, &name).is_ok())
+        });
+        #[cfg(feature = "secondary-certificates")]
+        let certified = certified || self.is_proven_for(&name);
+        certified
     }
 
     /// Notes that the origin of `key` got a 421 on the connection.
@@ -286,8 +298,8 @@ fn listed_origin(key: &Key) -> String {
 
 impl Inner {
     /// What the new connection `io` to `key` can be used for, if origins
-    /// share connections, and its initial origin (RFC 8336 §2.3) in
-    /// `config`.
+    /// share connections, with `config` as
+    /// [`prepare_sharing`](Self::prepare_sharing) makes it.
     pub(super) fn reach(
         &self,
         key: &Key,
@@ -295,11 +307,13 @@ impl Inner {
         config: &mut whitetext_h2::Config,
     ) -> Option<Arc<Reach>> {
         let remote = io.remote().ok()?;
-        self.set_initial_origin(key, remote, config).then(|| {
+        self.prepare_sharing(key, remote, config).then(|| {
             Arc::new(Reach {
                 own: key.clone(),
                 remote,
                 tls: Arc::clone(io.info()),
+                #[cfg(feature = "secondary-certificates")]
+                verifier: self.tls.as_ref().and_then(|tls| tls.secondary.clone()),
                 state: Mutex::default(),
             })
         })
@@ -307,8 +321,9 @@ impl Inner {
 
     /// Whether origins share connections. If they do, puts the initial
     /// origin (RFC 8336 §2.3) of one to `key`, which goes to `remote`, in
-    /// `config`.
-    pub(super) fn set_initial_origin(
+    /// `config`, and lets the server send secondary certificates if the
+    /// client can check them.
+    pub(super) fn prepare_sharing(
         &self,
         key: &Key,
         remote: SocketAddr,
@@ -317,9 +332,14 @@ impl Inner {
         let Some(tls) = &self.tls else {
             return false;
         };
-        let tls = tls.connector.config();
-        if self.config.coalescing == Coalescing::Off || tls.client_auth_cert_resolver.has_certs() {
+        let certs = &tls.connector.config().client_auth_cert_resolver;
+        if self.config.coalescing == Coalescing::Off || certs.has_certs() {
             return false;
+        }
+        // Alternative services share nothing.
+        #[cfg(feature = "secondary-certificates")]
+        if tls.secondary.is_some() && !key.is_alternative() {
+            super::secondary::enable(config);
         }
         #[cfg(feature = "origin-frame")]
         {
