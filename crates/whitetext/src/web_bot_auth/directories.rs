@@ -18,6 +18,7 @@ use whitetext_security::web_bot_auth::{
 use crate::body::Body;
 use crate::client::{Client, is_public_address};
 use crate::clock;
+use crate::web_bot_auth::KeyUnavailable;
 
 type Allow = Arc<dyn Fn(&AgentUrl) -> bool + Send + Sync>;
 
@@ -87,34 +88,6 @@ struct Running {
     /// Closed when the fetch is over.
     done: watch::Receiver<()>,
 }
-
-/// Why it is not known whether an agent has a key.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyUnavailable {
-    /// The agent is not one whose directory may be fetched
-    /// ([`DirectoriesBuilder::allow_agents`]).
-    NotAllowed,
-    /// The directory of the agent does not have the key, or no longer.
-    NoKey,
-    /// The directory could not be fetched, now or a short time ago.
-    Failed,
-    /// There are too many fetches, in all or from the host.
-    Busy,
-}
-
-impl fmt::Display for KeyUnavailable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::NotAllowed => "the directory of the agent may not be fetched",
-            Self::NoKey => "the agent does not provide the key",
-            Self::Failed => "the directory of the agent could not be fetched",
-            Self::Busy => "too many key directories are being fetched",
-        })
-    }
-}
-
-impl std::error::Error for KeyUnavailable {}
 
 /// The settings of [`Directories`].
 pub struct DirectoriesBuilder {

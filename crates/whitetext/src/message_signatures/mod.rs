@@ -165,15 +165,15 @@ impl From<whitetext_security::web_bot_auth::Error> for MessageSignatureError {
 /// How the client sees the target of a request, where that differs from
 /// what its head says.
 #[derive(Clone, Debug, Default)]
-struct Target {
-    scheme: Option<Scheme>,
-    authority: Option<Authority>,
+pub(crate) struct Target {
+    pub(crate) scheme: Option<Scheme>,
+    pub(crate) authority: Option<Authority>,
 }
 
 impl Target {
     /// `head` with the target as the client sees it. An HTTP/1.1 request
     /// has no scheme when it did not come over TLS.
-    fn context<'a>(&'a self, head: &'a RequestHead) -> RequestContext<'a> {
+    pub(crate) fn context<'a>(&'a self, head: &'a RequestHead) -> RequestContext<'a> {
         let scheme = self.scheme.as_ref().or(head.scheme.as_ref());
         let context = RequestContext::new(head).with_scheme(scheme.unwrap_or(&Scheme::HTTP));
         match &self.authority {

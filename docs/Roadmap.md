@@ -78,7 +78,7 @@ then in the high-level API
 | Digest Fields | RFC 9530 | Done |
 | Message Signatures | RFC 9421 | Done |
 | JSON Web Keys | RFC 7517, RFC 7638 and the keys of RFC 7518 and RFC 8037 that sign: public keys, their sets and thumbprints, sans-I/O | Done |
-| Web Bot Auth | draft-ietf-webbotauth-httpsig-protocol-01: signatures of agents and key directories, sans-I/O; `whitetext::web_bot_auth` and `client::Builder::web_bot_auth` sign requests, and `Directories` fetches keys | Client done |
+| Web Bot Auth | draft-ietf-webbotauth-httpsig-protocol-01: signatures of agents and key directories, sans-I/O; `whitetext::web_bot_auth` signs and verifies requests, fetches and publishes keys, for the client (`client::Builder::web_bot_auth`) and the server (`server::VerifyBots`, `server::PublishBotKeys`) | Done |
 | High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM, Mutual and HOBA authenticators and server wrappers, message signatures, encrypted content and `Concealed` authentication bound to the TLS connection done; the Docker end-to-end matrix runs them, `Basic` with nginx and httpd and `Digest` with httpd too, and `Concealed` in both directions with an independent client and server on pyOpenSSL | In progress |
 
 ## Content codings

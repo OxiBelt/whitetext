@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
+  verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
+  service which agents a request is from, or refuses requests of none
+  (`require`), asks for signatures with `Accept-Signature` and can accept each
+  one once (`unique_nonces`). `web_bot_auth::PublishedKeys` and
+  `server::PublishBotKeys` answer requests for the keys of an agent.
 - Key directories of Web Bot Auth agents (feature `web-bot-auth`).
   `security::web_bot_auth::DirectoryCache` keeps them without I/O and says
   when to fetch one, and with `h1` and `tls` `web_bot_auth::Directories`

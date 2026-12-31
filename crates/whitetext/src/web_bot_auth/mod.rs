@@ -8,7 +8,12 @@
 //!
 //! [`BotSigner`] signs requests. With `h1` and `tls`,
 //! `client::Builder::web_bot_auth` has it sign all that a client sends over
-//! TLS. On the other side, [`Directories`] fetches and keeps the keys of
+//! TLS. [`PublishedKeys`] answers requests for the keys of an agent, as
+//! `server::PublishBotKeys` does.
+//!
+//! On the other side, [`BotVerifier`] verifies the signatures of requests,
+//! as `server::VerifyBots` does for a service, and tells which agents they
+//! are from. With `h1` and `tls`, `Directories` fetches and keeps the keys of
 //! agents.
 //!
 //! ```
@@ -44,10 +49,16 @@ use whitetext_security::web_bot_auth;
 
 #[cfg(all(feature = "h1", feature = "tls"))]
 mod directories;
+mod published;
 mod signer;
+mod verifier;
 
 #[cfg(all(feature = "h1", feature = "tls"))]
-pub use directories::{Directories, DirectoriesBuilder, KeyUnavailable};
+pub use directories::{Directories, DirectoriesBuilder};
+pub use published::PublishedKeys;
 #[cfg(all(feature = "h1", feature = "tls"))]
 pub(crate) use signer::Asked;
 pub use signer::BotSigner;
+pub use verifier::{
+    BotCheck, BotIdentity, BotOutcome, BotVerifier, Bots, KeyUnavailable, VerifiedBot,
+};
