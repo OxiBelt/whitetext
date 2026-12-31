@@ -13,7 +13,7 @@ use super::{DIRECTIONS, config, limits};
 use crate::input::Input;
 
 /// Rounds after which two applications that still do something never end.
-const MAX_ROUNDS: usize = 2_000_000;
+const MAX_ROUNDS: usize = 500_000;
 
 /// What an application wants with the streams that it opens, and those that
 /// answer.
@@ -203,8 +203,8 @@ pub(super) fn events(input: &mut Input<'_>) {
     let longest = usize::try_from(least.min().unwrap() * 50)
         .unwrap()
         .clamp(20, 60_000);
-    // How much the transport takes at a time.
-    let pieces = [input.u16(), input.u16()].map(|n| usize::from(n) + 1);
+    // How much the transport takes at a time, enough for an end in time.
+    let pieces = [input.u16(), input.u16()].map(|n| usize::from(n) + 1 + longest / 200);
     let mut app = |i: usize, role| {
         let session = Session::new(role, configs[i].clone(), given[i], given[1 - i]);
         App::new(input, session, longest)
