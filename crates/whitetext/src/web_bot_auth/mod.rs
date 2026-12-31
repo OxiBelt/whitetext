@@ -8,7 +8,8 @@
 //!
 //! [`BotSigner`] signs requests. With `h1` and `tls`,
 //! `client::Builder::web_bot_auth` has it sign all that a client sends over
-//! TLS.
+//! TLS. On the other side, [`Directories`] fetches and keeps the keys of
+//! agents.
 //!
 //! ```
 //! # #[cfg(feature = "rustcrypto")]
@@ -41,8 +42,12 @@
 #[cfg(doc)]
 use whitetext_security::web_bot_auth;
 
+#[cfg(all(feature = "h1", feature = "tls"))]
+mod directories;
 mod signer;
 
+#[cfg(all(feature = "h1", feature = "tls"))]
+pub use directories::{Directories, DirectoriesBuilder, KeyUnavailable};
 #[cfg(all(feature = "h1", feature = "tls"))]
 pub(crate) use signer::Asked;
 pub use signer::BotSigner;
