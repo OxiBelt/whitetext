@@ -7,6 +7,17 @@ published crate of the workspace (docs/Maintenance.md#releases).
 ## Unreleased
 
 - `whitetext`: with `h1` and the `connect-ip` feature, which now enables
+  `proxy-status` too, IP tunnels (RFC 9484) in the server.
+  `server::IpProxy` serves `connect-ip` requests that come over TLS on a
+  `connect_ip::IpNetwork`, which leases addresses to the clients, tells
+  them their routes and carries their packets to and from a
+  `PacketDevice` of the application. Clients keep to their own addresses
+  and routes; the routes that they advertise count only where
+  `IpNetworkBuilder::accept_routes` lets them. The proxy resolves names,
+  answers address requests, reports dropped packets with ICMP errors,
+  ends tunnels that do not carry the IPv6 minimum MTU and reports refusals
+  in `Proxy-Status`.
+- `whitetext`: with `h1` and the `connect-ip` feature, which now enables
   `tls`, IP tunnels (RFC 9484) in the client. `Client::connect_ip` (and
   `connect_ip_with`, for fields such as `Authorization`) opens one through
   a proxy's URI template, over TLS only. `connect_ip::IpTunnel` requests,

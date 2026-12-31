@@ -96,8 +96,9 @@ Templates.
 - **Extensions**: UDP and IP proxying take the proxy's URI Template from
   the application (`connect_udp::Template`, `connect_ip::Template`), with
   `default_for` producing the registered well-known template only as a
-  default (RFC 9298 §3, RFC 9484 §3). `UdpProxy` matches requests by path
-  and query, so the template's authority can name any deployment.
+  default (RFC 9298 §3, RFC 9484 §3). `UdpProxy` and `IpProxy` match
+  requests by path and query, so the template's authority can name any
+  deployment.
   **Follows.**
 
 §4.4.2 recommends `https`; §4.4.3 recommends the default ports.
@@ -240,5 +241,4 @@ dropped (RFC 9298 §4), as their RFCs require. **Follows.**
 
 ## Follow-up
 
-- TLS (browntls): IP proxying (RFC 9484 requires TLS or QUIC).
 - Optional helpers for browser-facing deployments (§4.13).

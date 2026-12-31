@@ -16,9 +16,9 @@ use crate::capsule::Capsule;
 use crate::error::{Error, ErrorKind};
 
 /// Room for any IP packet.
-const MAX_PACKET: usize = 65_535;
+pub(crate) const MAX_PACKET: usize = 65_535;
 /// How many messages of this end wait to be written.
-const CONTROL_QUEUE: usize = 16;
+pub(crate) const CONTROL_QUEUE: usize = 16;
 /// How long a tunnel that is ending waits for what it is writing, before
 /// it is aborted instead, and then for the peer's end.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);

@@ -231,9 +231,10 @@ capsule = ["sf", "whitetext-core/capsule"]
 # `proxy-status`.
 connect-udp = ["capsule", "proxy-status", "whitetext-core/connect-udp"]
 # Proxying IP in HTTP (RFC 9484): `whitetext::connect_ip`, and with `h1` IP
-# tunnels: `Client::connect_ip` and `connect_ip::IpTunnel`; enables
-# `capsule`, and `tls`, which IP proxying requires (§4).
-connect-ip = ["capsule", "tls", "whitetext-core/connect-ip"]
+# tunnels: `Client::connect_ip`, and the `server::IpProxy` service on a
+# `connect_ip::IpNetwork`, which reports failures in `Proxy-Status`; enables
+# `capsule`, `proxy-status`, and `tls`, which IP proxying requires (§4).
+connect-ip = ["capsule", "proxy-status", "tls", "whitetext-core/connect-ip"]
 # Template-driven TCP proxying (CONNECT-TCP,
 # draft-ietf-httpbis-connect-tcp-18): `whitetext::connect_tcp`, and with
 # `h1` TCP tunnels: `Client::connect_tcp` and the `server::TcpProxy`

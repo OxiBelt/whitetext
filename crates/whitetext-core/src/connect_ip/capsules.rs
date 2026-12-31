@@ -264,6 +264,9 @@ impl InvalidIpCapsule {
     /// A capsule longer than its receiver takes, which a receiver cannot
     /// act on and must not ignore: the peer would count on what it said.
     pub const TOO_LONG: Self = Self("capsule too long");
+    /// A Request ID of an address that the peer still has, which it must
+    /// not use again (§4.7.2).
+    pub const REUSED_REQUEST_ID: Self = Self("Request ID used again");
 
     /// What is wrong.
     pub fn reason(&self) -> &'static str {
