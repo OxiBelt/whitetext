@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `webtransport` feature with the module
+  `webtransport`, WebTransport over HTTP/2
+  (draft-ietf-webtrans-http2-16): its capsules with an incremental decoder
+  that does not buffer stream data, stream IDs, flow control limits, the
+  `WebTransport-Init`, `WT-Available-Protocols` and `WT-Protocol` fields,
+  the rules for the request and response, and the TLS exporter context of a
+  session. New are `Protocol::WEBTRANSPORT` and the names of the three
+  fields.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.
