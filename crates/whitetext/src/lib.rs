@@ -142,8 +142,10 @@
 //! (`capsule::Accept`, `client::Client::open_tunnel`); `connect-udp` adds
 //! `whitetext::connect_udp`, proxying UDP in HTTP (RFC 9298), and with
 //! `h1` `client::Client::connect_udp` and `server::UdpProxy`; `connect-ip`
-//! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484) without
-//! I/O, since IP proxying requires TLS; `connect-tcp` adds
+//! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484), and with
+//! `h1` `client::Client::connect_ip`, whose tunnels carry the packets of
+//! the application or of its TUN interface, over TLS only (it enables
+//! `tls`); `connect-tcp` adds
 //! `whitetext::connect_tcp`, template-driven TCP proxying
 //! (draft-ietf-httpbis-connect-tcp-18), and with `h1`
 //! `client::Client::connect_tcp` and `server::TcpProxy`; `bhttp` adds
@@ -279,6 +281,8 @@ pub mod client;
 pub mod clock;
 #[cfg(feature = "compression")]
 pub mod compression;
+#[cfg(feature = "connect-ip")]
+pub mod connect_ip;
 #[cfg(feature = "connect-tcp")]
 pub mod connect_tcp;
 #[cfg(feature = "connect-udp")]

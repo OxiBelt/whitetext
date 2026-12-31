@@ -104,6 +104,14 @@ pub enum ErrorKind {
     /// sent, or it arrived and the tunnel must be aborted.
     #[cfg(feature = "connect-udp")]
     Datagram(whitetext_core::connect_udp::DatagramError),
+    /// A packet may not pass through an IP tunnel (RFC 9484): it was not
+    /// sent, and the tunnel goes on.
+    #[cfg(feature = "connect-ip")]
+    IpPacket(whitetext_core::connect_ip::Rejection),
+    /// An address or route capsule of an IP tunnel (RFC 9484 §4.7) cannot
+    /// be sent, or a malformed one arrived and the tunnel must be aborted.
+    #[cfg(feature = "connect-ip")]
+    IpCapsule(whitetext_core::connect_ip::InvalidIpCapsule),
     /// A CONNECT-TCP data stream ended abruptly or is invalid
     /// (draft-ietf-httpbis-connect-tcp-18 §3.5, §3.5.1): it ended without
     /// `FINAL_DATA` or inside a capsule, or carried TCP payload after
@@ -270,6 +278,20 @@ impl From<whitetext_core::connect_udp::DatagramError> for Error {
     }
 }
 
+#[cfg(feature = "connect-ip")]
+impl From<whitetext_core::connect_ip::Rejection> for Error {
+    fn from(rejection: whitetext_core::connect_ip::Rejection) -> Self {
+        Self::new(ErrorKind::IpPacket(rejection))
+    }
+}
+
+#[cfg(feature = "connect-ip")]
+impl From<whitetext_core::connect_ip::InvalidIpCapsule> for Error {
+    fn from(error: whitetext_core::connect_ip::InvalidIpCapsule) -> Self {
+        Self::new(ErrorKind::IpCapsule(error))
+    }
+}
+
 #[cfg(feature = "connect-tcp")]
 impl From<whitetext_core::connect_tcp::StreamError> for Error {
     fn from(error: whitetext_core::connect_tcp::StreamError) -> Self {
@@ -345,6 +367,10 @@ impl fmt::Display for Error {
             ErrorKind::TunnelRefused(head) => write!(f, "tunnel refused with {}", head.status),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => error.fmt(f),
+            #[cfg(feature = "connect-ip")]
+            ErrorKind::IpPacket(error) => write!(f, "IP packet refused: {error}"),
+            #[cfg(feature = "connect-ip")]
+            ErrorKind::IpCapsule(error) => error.fmt(f),
             #[cfg(feature = "connect-tcp")]
             ErrorKind::TcpStream(error) => write!(f, "CONNECT-TCP stream error: {error}"),
             #[cfg(feature = "connect-tcp")]
@@ -393,6 +419,10 @@ impl std::error::Error for Error {
             ErrorKind::Capsule(error) => Some(error),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => Some(error),
+            #[cfg(feature = "connect-ip")]
+            ErrorKind::IpPacket(error) => Some(error),
+            #[cfg(feature = "connect-ip")]
+            ErrorKind::IpCapsule(error) => Some(error),
             #[cfg(feature = "connect-tcp")]
             ErrorKind::TcpStream(error) => Some(error),
             #[cfg(feature = "bhttp")]

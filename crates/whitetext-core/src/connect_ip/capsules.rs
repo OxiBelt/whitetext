@@ -261,6 +261,10 @@ const TRUNCATED: InvalidIpCapsule = InvalidIpCapsule("truncated capsule");
 pub struct InvalidIpCapsule(pub(super) &'static str);
 
 impl InvalidIpCapsule {
+    /// A capsule longer than its receiver takes, which a receiver cannot
+    /// act on and must not ignore: the peer would count on what it said.
+    pub const TOO_LONG: Self = Self("capsule too long");
+
     /// What is wrong.
     pub fn reason(&self) -> &'static str {
         self.0

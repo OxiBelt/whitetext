@@ -6,6 +6,16 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `h1` and the `connect-ip` feature, which now enables
+  `tls`, IP tunnels (RFC 9484) in the client. `Client::connect_ip` (and
+  `connect_ip_with`, for fields such as `Authorization`) opens one through
+  a proxy's URI template, over TLS only. `connect_ip::IpTunnel` requests,
+  assigns and reports addresses and routes, sends and forwards IP packets,
+  and keeps to the addresses and routes of both ends in both directions;
+  `IpTunnel::relay` joins it to a `connect_ip::PacketDevice`, such as a
+  TUN interface that the application opened. Refused packets fail with the
+  new `ErrorKind::IpPacket`, malformed capsules with
+  `ErrorKind::IpCapsule`.
 - `whitetext-core`: the `connect_ip` module (RFC 9484) gets what an end of
   an IP tunnel needs besides its messages, still without I/O: `Link`, the
   assigned addresses and advertised routes of both ends, which reads and
