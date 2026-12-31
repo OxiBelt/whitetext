@@ -35,7 +35,7 @@ The `security` feature adds the HTTP security mechanisms of
 `whitetext-security` as `whitetext::security`, with the cryptography provider
 of the `rustcrypto` feature (on by default). Each mechanism is a feature
 of the same name that turns `security` on: `basic`, `bearer`,
-`concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
+`concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `jwk`, `mutual`,
 `precis`, `scram` and `signatures`. `digest-fields` also adds
 `whitetext::integrity`, which adds the integrity fields (RFC 9530) to bodies
 and checks them, and `signatures` `whitetext::message_signatures`, which signs

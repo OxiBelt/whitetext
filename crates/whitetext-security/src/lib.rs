@@ -38,6 +38,8 @@
 //!   8188);
 //! - `hoba` (feature `hoba`): HTTP Origin-Bound Authentication (RFC
 //!   7486), with RSA-SHA256 and RSA-SHA1 signatures;
+//! - `jwk` (feature `jwk`): public keys as JSON Web Keys (RFC 7517, RFC
+//!   7518, RFC 8037) and their thumbprints (RFC 7638);
 //! - `mutual` (feature `mutual`): Mutual authentication (RFC 8120) with
 //!   the KAM3 algorithms of RFC 8121 over MODP groups and P-256 and
 //!   P-521, for clients and servers;
@@ -73,6 +75,8 @@ pub mod digest_fields;
 pub mod ece;
 #[cfg(feature = "hoba")]
 pub mod hoba;
+#[cfg(feature = "jwk")]
+pub mod jwk;
 #[cfg(feature = "mutual")]
 pub mod mutual;
 #[cfg(feature = "precis")]

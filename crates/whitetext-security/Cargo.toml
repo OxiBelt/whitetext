@@ -56,6 +56,9 @@ digest-fields = ["whitetext-core/sf"]
 # The `Unencoded-Digest` and `Want-Unencoded-Digest` fields
 # (draft-ietf-httpbis-unencoded-digest-05) in `digest_fields`.
 unencoded-digest = ["digest-fields"]
+# Public keys as JSON Web Keys (RFC 7517) and their thumbprints (RFC 7638):
+# `jwk`.
+jwk = ["whitetext-core/json"]
 # HTTP Message Signatures (RFC 9421): `signatures`, over Structured Fields.
 signatures = ["whitetext-core/sf"]
 # SCRAM authentication (RFC 7804): `scram`, with the PRECIS profiles.
