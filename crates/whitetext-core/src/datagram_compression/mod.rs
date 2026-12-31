@@ -44,12 +44,21 @@
 //! # Ok::<(), Box<dyn core::error::Error>>(())
 //! ```
 //!
+//! [`Template`], [`DerivedFields`] and [`ChecksumOffload`] also do the work
+//! on a packet: `remove` or `begin` at the sender, `restore` or `complete`
+//! at the receiver. A sender takes out only what the receiver puts back
+//! unchanged.
+//!
 //! This is an Internet-Draft: its capsule types are provisional and may
 //! change before it becomes an RFC.
 
 mod capabilities;
 mod capsules;
+mod checksum;
 mod fields;
+mod packet;
+#[cfg(test)]
+mod packet_tests;
 #[cfg(test)]
 mod tests;
 
@@ -62,6 +71,7 @@ pub use capsules::{
     TEMPLATE_ASSIGN, TEMPLATE_CLOSE, Template, is_context_capsule,
 };
 pub use fields::{DerivedField, DerivedFields};
+pub use packet::Layout;
 
 /// A capsule that defines, acknowledges or closes a processing context is
 /// malformed or breaks a rule of §4: the request stream must be aborted
@@ -86,3 +96,16 @@ impl fmt::Display for ContextError {
 }
 
 impl core::error::Error for ContextError {}
+
+/// A packet does not fit a processing context: a sender must send it in
+/// another way (§5.1.4), and a receiver must drop it (§5.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unprocessable;
+
+impl fmt::Display for Unprocessable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("packet does not fit the datagram context")
+    }
+}
+
+impl core::error::Error for Unprocessable {}

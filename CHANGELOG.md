@@ -13,7 +13,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `Capabilities`, the `HTTP-Datagram-Contexts` field, and
   `ContextCapsule`, the capsules that assign, acknowledge and close
   template, derived field and checksum offload contexts.
-  `HeaderName::HTTP_DATAGRAM_CONTEXTS`.
+  `HeaderName::HTTP_DATAGRAM_CONTEXTS`. `Template`, `DerivedFields` and
+  `ChecksumOffload` take bytes out of the packets of a `Layout` (IP
+  packets, Ethernet frames or any payload) and put them back.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.

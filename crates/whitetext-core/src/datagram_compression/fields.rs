@@ -99,6 +99,17 @@ impl DerivedFields {
     /// frames.
     pub const ETHERNET: Self = Self(0x3ff);
 
+    /// The set of `fields`.
+    pub const fn of(fields: &[DerivedField]) -> Self {
+        let mut set = Self::NONE;
+        let mut i = 0;
+        while i < fields.len() {
+            set.0 |= 1 << fields[i] as u8;
+            i += 1;
+        }
+        set
+    }
+
     /// Adds `field`; `false` if it was there.
     pub fn insert(&mut self, field: DerivedField) -> bool {
         let new = !self.contains(field);
@@ -152,6 +163,6 @@ impl FromIterator<DerivedField> for DerivedFields {
 
 impl<const N: usize> From<[DerivedField; N]> for DerivedFields {
     fn from(fields: [DerivedField; N]) -> Self {
-        fields.into_iter().collect()
+        Self::of(&fields)
     }
 }
