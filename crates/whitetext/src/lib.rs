@@ -246,6 +246,7 @@
 //! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
 //! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | `server::RequireSignature`, `server::SignResponses` |
 //! | `ece` | `client::Builder::decrypt` | `server::Decrypt`, `server::Encrypt` |
+//! | `digest-problem-types` | `integrity::read_problem` | `server::CheckIntegrity` |
 //!
 //! The authenticators send credentials only to their
 //! `client::ProtectionSpace` (an origin and, optionally, a realm), and

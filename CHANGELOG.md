@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with the `digest-problem-types` feature,
+  `integrity::read_problem` reads what a server found wrong with the digest
+  fields of a request (draft-ietf-httpapi-digest-fields-problem-types-06),
+  and `Integrity::accepted_by` takes the algorithm for another try from its
+  `Want-*` fields. With `h1`, `server::CheckIntegrity` checks the integrity
+  fields of requests and refuses those that fail with 400 (Bad Request) and
+  these problem types.
 - `whitetext-security`: the `digest-problem-types` feature adds
   `digest_fields::problem` (draft-ietf-httpapi-digest-fields-problem-types-06),
   the problem types with which a server tells that digest fields of a request
