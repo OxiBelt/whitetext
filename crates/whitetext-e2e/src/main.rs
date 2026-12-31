@@ -93,6 +93,9 @@
 //!   <protocol> <cleartext base> <TLS base>` and `hint-client <protocol>
 //!   <cleartext base> <TLS base>`: HTTP Strict Transport Security,
 //!   credentials in cleartext and Client Hints ([`strict`]);
+//! - `quota-client <protocol> <base>`, `quota-server <protocol> <port>` and
+//!   `quota-suite-client <protocol> <base>`: quotas and the `RateLimit`
+//!   fields ([`quotas`]);
 //! - `early-data-client <protocol> <base> <declining base>`: requests in TLS
 //!   early data ([`early_data`]);
 //! - `relay <host> <port>...`: TCP connections to a server, with a
@@ -128,6 +131,7 @@ mod identity;
 mod patches;
 mod protection;
 mod proxy;
+mod quotas;
 mod relay;
 mod schedule;
 mod semantics;
@@ -233,6 +237,9 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      strict-server <protocol> <cleartext port> <TLS port> | \
                      hsts-client <protocol> <cleartext base> <TLS base> | \
                      hint-client <protocol> <cleartext base> <TLS base> | \
+                     quota-client <protocol> <base> | \
+                     quota-server <protocol> <port> | \
+                     quota-suite-client <protocol> <base> | \
                      early-data-client <protocol> <base> <declining base> | \
                      relay <host> <port>...>";
 
@@ -555,6 +562,20 @@ fn main() -> ExitCode {
             Ok(()) => runtime(report(strict::hint_client(protocol, base, tls_base))),
             Err(code) => code,
         },
+        ["quota-client", protocol, base] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(quotas::client(protocol, base))),
+            Err(code) => code,
+        },
+        ["quota-suite-client", protocol, base] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(quotas::suite_client(protocol, base))),
+            Err(code) => code,
+        },
+        ["quota-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(quotas::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
         ["early-data-client", protocol, base, declining] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(early_data::client(protocol, base, declining))),
             Err(code) => code,

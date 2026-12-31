@@ -42,8 +42,9 @@ defines their requests and checks. The proxy and tunnel scenarios
 binary HTTP) are `proxy.py`'s. The scenarios of Internet-Drafts (resumable
 uploads, 419, `Unencoded-Digest`, `No-Vary-Search`) are `drafts.py`'s and
 run after the authentication ones, then those of transport security (HSTS,
-credentials in cleartext, Client Hints), `strict.py`'s, and then those of TLS
-early data (`early_data.py`, in the jobs of one suite).
+credentials in cleartext, Client Hints), `strict.py`'s, those of quotas
+(`RateLimit`), `quotas.py`'s, and then those of TLS early data
+(`early_data.py`, in the jobs of one suite).
 
 The WebSocket protocols have no server among the peers: the suite's server
 is a proxy to a `whitetext-e2e` server, so their curl scenario through the
@@ -93,6 +94,7 @@ import identity
 import patches
 import protection
 import proxy
+import quotas
 import security
 import semantics
 import strict
@@ -210,7 +212,7 @@ PROTOCOLS: dict[str, Protocol] = {
 ALIASES = (
     "whitetext-{}", "whitetext-dav-{}", "whitetext-proxy-{}", "whitetext-drafts-{}",
     "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}", "strict-{}",
-    "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}", "protection-{}",
+    "quota-{}", "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}", "protection-{}",
     "websockets-{}", "ip-{}", "delta-{}", "delta-python-{}",
 )
 
@@ -1109,6 +1111,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )
             failures += strict.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), CLIENT_IMAGE, log,
+            )
+            failures += quotas.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), CLIENT_IMAGE, log,
             )

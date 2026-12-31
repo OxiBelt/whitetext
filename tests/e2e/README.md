@@ -746,6 +746,28 @@ port>`, `strict-client <capability> <cleartext base> <TLS base> <file>`,
 the same arguments; the clients print `PASS <check>` or `FAIL <check>: <why>`
 per check.
 
+## Quota scenarios
+
+[`quotas.py`](quotas.py) defines the scenarios of the `RateLimit` fields
+(draft-ietf-httpapi-ratelimit-headers-12), for `http1`, `h2c`, `http1-tls`
+and `h2`. Their server is `whitetext-e2e quota-server`
+(`crates/whitetext-e2e/src/quotas.rs`), `RateLimit` around a plain service,
+which the harness starts per protocol as `quota-<protocol>` on port 8096.
+
+- **The server**: curl sees the policy, what is left and the partition key of
+  its user, and the 429 with `Retry-After` and the problem type
+  `quota-exceeded` once nothing is; another user has a quota of their own; a
+  hidden quota shows in the refusal only.
+- **The client**: without `rate_limits` it gets the same 429. With it, seven
+  requests to a resource that allows three in two seconds all succeed, two at
+  a time, and a wait of an hour is an error at once. Against nginx and httpd,
+  which say on `/quota` that nothing is left for two seconds and answer
+  `/busy` with 503 and `Retry-After: 2`, it waits that long.
+
+The peer's commands are `quota-server <capability> <port>`, `quota-client
+<capability> <base>` and `quota-suite-client <capability> <base>`; the
+clients print `PASS <check>` or `FAIL <check>: <why>` per check.
+
 ## Early data scenarios
 
 [`early_data.py`](early_data.py) defines the scenarios of requests in TLS
