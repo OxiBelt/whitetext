@@ -112,6 +112,20 @@ pub enum ErrorKind {
     /// be sent, or a malformed one arrived and the tunnel must be aborted.
     #[cfg(feature = "connect-ip")]
     IpCapsule(whitetext_core::connect_ip::InvalidIpCapsule),
+    /// A capsule about the contexts of compressed datagrams
+    /// (draft-ietf-masque-http-datagram-compression-02 §4) is malformed or
+    /// breaks a rule: the tunnel must be aborted.
+    #[cfg(feature = "datagram-compression")]
+    DatagramContext(whitetext_core::datagram_compression::ContextError),
+    /// A context for compressing datagrams cannot be defined. The tunnel
+    /// goes on.
+    #[cfg(feature = "datagram-compression")]
+    DatagramContextRefused(whitetext_core::datagram_compression::AssignError),
+    /// A packet is longer than the peer of a tunnel takes
+    /// (draft-ietf-masque-http-datagram-compression-02 §3.2.1): it was not
+    /// sent, and the tunnel goes on.
+    #[cfg(feature = "datagram-compression")]
+    PacketTooLong(whitetext_core::datagram_compression::PacketTooLong),
     /// A CONNECT-TCP data stream ended abruptly or is invalid
     /// (draft-ietf-httpbis-connect-tcp-18 §3.5, §3.5.1): it ended without
     /// `FINAL_DATA` or inside a capsule, or carried TCP payload after
@@ -292,6 +306,27 @@ impl From<whitetext_core::connect_ip::InvalidIpCapsule> for Error {
     }
 }
 
+#[cfg(feature = "datagram-compression")]
+impl From<whitetext_core::datagram_compression::ContextError> for Error {
+    fn from(error: whitetext_core::datagram_compression::ContextError) -> Self {
+        Self::new(ErrorKind::DatagramContext(error))
+    }
+}
+
+#[cfg(feature = "datagram-compression")]
+impl From<whitetext_core::datagram_compression::AssignError> for Error {
+    fn from(error: whitetext_core::datagram_compression::AssignError) -> Self {
+        Self::new(ErrorKind::DatagramContextRefused(error))
+    }
+}
+
+#[cfg(feature = "datagram-compression")]
+impl From<whitetext_core::datagram_compression::PacketTooLong> for Error {
+    fn from(error: whitetext_core::datagram_compression::PacketTooLong) -> Self {
+        Self::new(ErrorKind::PacketTooLong(error))
+    }
+}
+
 #[cfg(feature = "connect-tcp")]
 impl From<whitetext_core::connect_tcp::StreamError> for Error {
     fn from(error: whitetext_core::connect_tcp::StreamError) -> Self {
@@ -371,6 +406,12 @@ impl fmt::Display for Error {
             ErrorKind::IpPacket(error) => write!(f, "IP packet refused: {error}"),
             #[cfg(feature = "connect-ip")]
             ErrorKind::IpCapsule(error) => error.fmt(f),
+            #[cfg(feature = "datagram-compression")]
+            ErrorKind::DatagramContext(error) => error.fmt(f),
+            #[cfg(feature = "datagram-compression")]
+            ErrorKind::DatagramContextRefused(error) => error.fmt(f),
+            #[cfg(feature = "datagram-compression")]
+            ErrorKind::PacketTooLong(error) => error.fmt(f),
             #[cfg(feature = "connect-tcp")]
             ErrorKind::TcpStream(error) => write!(f, "CONNECT-TCP stream error: {error}"),
             #[cfg(feature = "connect-tcp")]
@@ -423,6 +464,12 @@ impl std::error::Error for Error {
             ErrorKind::IpPacket(error) => Some(error),
             #[cfg(feature = "connect-ip")]
             ErrorKind::IpCapsule(error) => Some(error),
+            #[cfg(feature = "datagram-compression")]
+            ErrorKind::DatagramContext(error) => Some(error),
+            #[cfg(feature = "datagram-compression")]
+            ErrorKind::DatagramContextRefused(error) => Some(error),
+            #[cfg(feature = "datagram-compression")]
+            ErrorKind::PacketTooLong(error) => Some(error),
             #[cfg(feature = "connect-tcp")]
             ErrorKind::TcpStream(error) => Some(error),
             #[cfg(feature = "bhttp")]
