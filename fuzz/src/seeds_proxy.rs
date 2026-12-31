@@ -1,7 +1,7 @@
 //! Seeds of the proxy and tunnel targets (`proxy_fields`,
 //! `capsule_stream`, `connect_tcp_stream`, `masque_templates`,
-//! `connect_ip_packets`, `connect_ip_link`, `connect_ip_routes`,
-//! `bhttp_message`).
+//! `connect_ip_packets`, `bind_contexts`, `connect_ip_link`,
+//! `connect_ip_routes`, `bhttp_message`).
 
 use crate::input::put_short_field;
 
@@ -112,6 +112,11 @@ pub(crate) fn masque_templates() -> Vec<Vec<u8>> {
         seed(
             0,
             b"https://example.org/.well-known/masque/udp/{target_host}/{target_port}/",
+            b"/.well-known/masque/udp/%2A/%2A/",
+        ),
+        seed(
+            0,
+            b"https://example.org/.well-known/masque/udp/{target_host}/{target_port}/",
             b"/.well-known/masque/udp/192.0.2.6/443/",
         ),
         seed(
@@ -199,6 +204,34 @@ pub(crate) fn connect_ip_packets() -> Vec<Vec<u8>> {
             ],
         ),
     ]
+}
+
+pub(crate) fn bind_contexts() -> Vec<Vec<u8>> {
+    let field = |out: &mut Vec<u8>, bytes: &[u8]| put_short_field(out, bytes);
+    // The client opens the uncompressed context and one for a peer, both
+    // ends send, then the client closes the first.
+    let mut exchange = vec![0, 0, 0, 0, 5, 0x85, 0, 1, 5, 0x85, 3, 1, 2, b'h', b'i'];
+    exchange.extend([0x83, 5, 1, b'x', 5, 0x85, 2, 0, 5]);
+    // Both open one for the same peer at once.
+    let race = vec![0, 1, 0, 0, 5, 0x85, 0, 2, 0x80, 2, 5, 0x85, 5, 0x85];
+    // A proxy takes two registrations, a datagram and a closure.
+    let mut proxy = vec![1, 0, 0];
+    for (op, value) in [
+        (0x12, &[2, 0][..]),
+        (0x12, &[4, 4, 192, 0, 2, 1, 3, 0xe9]),
+        (0x01, &[2, 4, 192, 0, 2, 2, 0, 53, b'x']),
+        (0x32, &[2]),
+    ] {
+        proxy.push(op);
+        field(&mut proxy, value);
+    }
+    let mut fields = vec![2, 0];
+    field(
+        &mut fields,
+        br#""192.0.2.45:54321", "[2001:db8::1234]:54321""#,
+    );
+    field(&mut fields, b"?1");
+    vec![exchange, race, proxy, fields]
 }
 
 pub(crate) fn connect_ip_link() -> Vec<Vec<u8>> {

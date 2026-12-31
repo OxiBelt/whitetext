@@ -38,6 +38,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "connect-ip",
   "connect-tcp",
   "connect-udp",
+  "connect-udp-bind",
   "content-disposition",
   "cookie",
   "credential-protection",
@@ -566,6 +567,13 @@ bench = false
 [[bin]]
 name = "connect_ip_packets"
 path = "fuzz_targets/connect_ip_packets.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bind_contexts"
+path = "fuzz_targets/bind_contexts.rs"
 test = false
 doc = false
 bench = false

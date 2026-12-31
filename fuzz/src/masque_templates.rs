@@ -11,6 +11,7 @@
 
 use whitetext_core::connect_ip::{self, ScopeTarget};
 use whitetext_core::connect_tcp;
+use whitetext_core::connect_udp::bind::{self, BindScope};
 use whitetext_core::connect_udp::{self, Target};
 use whitetext_core::{Authority, Scheme};
 
@@ -54,6 +55,22 @@ pub fn masque_templates(data: &[u8]) {
 
 fn udp(template: &connect_udp::Template, path: &str, default: bool) {
     let _ = template.match_variables(path);
+    // A bound tunnel's request finds the same target, or `*` for both.
+    let scope = bind::match_scope(template, path);
+    match &scope {
+        Ok(BindScope::Target(target)) => {
+            assert_eq!(template.match_target(path).as_ref().ok(), Some(target));
+        }
+        Ok(BindScope::Any) => assert!(template.match_target(path).is_err()),
+        Err(_) => {}
+    }
+    if let Ok(scope) = scope
+        && default
+    {
+        let uri = bind::expand(template, &scope).unwrap();
+        let again = bind::match_scope(template, uri.path_and_query().as_str());
+        assert_eq!(again, Ok(scope));
+    }
     let Ok(target) = template.match_target(path) else {
         return;
     };
