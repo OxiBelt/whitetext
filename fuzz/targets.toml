@@ -476,6 +476,14 @@ sources = ["crates/whitetext-core/src/masque/**", "crates/whitetext-core/src/con
 topic = "proxy"
 sources = ["crates/whitetext-core/src/connect_ip/capsules.rs", "crates/whitetext-core/src/connect_ip/packet.rs", "crates/whitetext-core/src/connect_ip/scope.rs", "crates/whitetext-core/src/capsule/**"]
 
+[targets.connect_ip_link]
+topic = "proxy"
+sources = ["crates/whitetext-core/src/connect_ip/link.rs", "crates/whitetext-core/src/connect_ip/icmp.rs", "crates/whitetext-core/src/connect_ip/routes.rs", "crates/whitetext-core/src/connect_ip/packet.rs", "crates/whitetext-core/src/connect_ip/capsules.rs", "crates/whitetext-core/src/connect_ip/scope.rs"]
+
+[targets.connect_ip_routes]
+topic = "proxy"
+sources = ["crates/whitetext-core/src/connect_ip/routes.rs", "crates/whitetext-core/src/connect_ip/pool.rs", "crates/whitetext-core/src/connect_ip/capsules.rs", "crates/whitetext-core/src/connect_ip/scope.rs"]
+
 [targets.bhttp_message]
 topic = "proxy"
 sources = ["crates/whitetext-core/src/bhttp/**", "crates/whitetext-core/src/capsule/varint.rs", "crates/whitetext-core/src/header/**", "crates/whitetext-core/src/field.rs", "crates/whitetext-core/src/uri.rs"]

@@ -1,6 +1,7 @@
 //! Seeds of the proxy and tunnel targets (`proxy_fields`,
 //! `capsule_stream`, `connect_tcp_stream`, `masque_templates`,
-//! `connect_ip_packets`, `bhttp_message`).
+//! `connect_ip_packets`, `connect_ip_link`, `connect_ip_routes`,
+//! `bhttp_message`).
 
 use crate::input::put_short_field;
 
@@ -197,6 +198,46 @@ pub(crate) fn connect_ip_packets() -> Vec<Vec<u8>> {
                 0x45, 0, 0, 20, 0, 0, 0, 0, 1, 6, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2,
             ],
         ),
+    ]
+}
+
+pub(crate) fn connect_ip_link() -> Vec<Vec<u8>> {
+    // The proxy assigns 10.0.0.2/32 and advertises 10.0.0.8 to 10.0.0.12,
+    // then the client sends UDP to 10.0.0.9, ICMP from another address and
+    // a raw packet that is none.
+    let assign = [0, 1, 0, 0x02, 0];
+    let advertise = [2, 1, 0x08, 0x0c, 0];
+    let udp = [8, 0x02, 9, 0x09, 9, 17, 0x40, 2, 1, 2, 0, 0x01, 5];
+    let forged = [9, 0x03, 9, 0x09, 9, 1, 0x40, 1, 8, 0, 0x01, 3];
+    // The proxy at 2001:db8::1 probes the MTU.
+    let probed = [7, 0, 3, 0x45, 0, 0, 0x81, 0, 0, 7, 0, 1, 0x82];
+    // The client asks for an address and advertises a route of its own,
+    // of which the proxy accepts a part.
+    let request = [6, 1, 0x02, 0];
+    let site = [3, 1, 0x82, 0x8a, 0, 5, 0, 0x82, 2];
+    vec![
+        [&assign[..], &advertise, &udp, &forged].concat(),
+        [&request[..], &assign, &probed].concat(),
+        [&advertise[..], &site, &udp].concat(),
+    ]
+}
+
+pub(crate) fn connect_ip_routes() -> Vec<Vec<u8>> {
+    vec![
+        // Two prefixes, without a part, within another, ICMP to a host.
+        vec![
+            0, 1, 2, 0x00, 4, 0x80, 0x85, 0, 0x05, 0, 1, 0x00, 3, 4, 0x15,
+        ],
+        // Ranges for all protocols, TCP and UDP, then one protocol of them.
+        vec![
+            0, 0, 3, 0x00, 0x03, 0, 0x05, 0x06, 2, 0x05, 0x09, 3, 5, 2, 3,
+        ],
+        // An intersection with prefixes, then IPv6 only.
+        vec![0, 1, 1, 0x00, 5, 2, 1, 2, 0x02, 1, 0x88, 1, 6, 0],
+        // A pool of eight addresses: leases, one of them asked for, returns.
+        vec![1, 0x00, 3, 0, 0, 3, 2, 0x05, 0, 3, 0, 1, 3, 3, 3, 3],
+        // A pool of prefixes with a router of its own.
+        vec![1, 0x80, 5, 1, 2, 1, 0x8f, 3, 3, 0, 0, 3, 1, 0x82, 0],
     ]
 }
 
