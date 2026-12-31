@@ -705,16 +705,27 @@ protocol as `whitetext-drafts-<protocol>` on port 8092.
 - **`No-Vary-Search`** (draft-ietf-httpbis-no-vary-search-11): the
   whitetext client cache serves `/search?q=...&utm=...` for another `utm`
   value, and curl sees the field.
+- **`Idempotency-Key`** (draft-ietf-httpapi-idempotency-key-header-09):
+  `/orders` counts how often each order is placed. The whitetext client
+  sends an order that takes longer than it waits for a response, so that
+  the retries with the same key meet 409 until they get the response to the
+  first try; the order must be placed once, and its key must be refused for
+  another order. curl gets 400 without a key, or with one that has no
+  quotes or is no UUID, the same 201 for a retry, 422 for another order
+  with the key, and an order of its own for another client with the key.
 - **Through the suites' proxies**: nginx and httpd proxy port 8084 to
   `whitetext-drafts-http1` over HTTP/1.1 (nginx streams request bodies).
   httpd passes the 104 response on. nginx forwards no 1xx response but 100
   and 103 and takes any other one for the final response, so it removes
   `Upload-Draft-Interop-Version` and the server sends no 104 (Appendix B);
-  the whitetext client's uploads and curl's must complete either way.
+  the whitetext client's uploads and curl's must complete either way. The
+  `Idempotency-Key` scenarios run through the proxies too: a client that
+  gives up a try then also ends the proxy's request.
 
 The peer's commands are `drafts-server <capability> <port>` and
-`drafts-client <capability> <base> <all | upload>`, which prints `PASS
-<check>` or `FAIL <check>: <why>` per check and fails if any failed.
+`drafts-client <capability> <base> <all | upload | idempotency>`, which
+prints `PASS <check>` or `FAIL <check>: <why>` per check and fails if any
+failed.
 
 ## Transport security scenarios
 
