@@ -426,6 +426,23 @@ pub(crate) fn webtransport_session() -> Vec<Vec<u8>> {
             &[7, 0, 0, 0, 99],
             &[10, 0xff, 0xff],
         ]),
+        // Two applications that act on events: what each wants is zeros.
+        [
+            &[2],
+            &config[..],
+            &config,
+            &[0, 0, 0, 9, 0xff, 0xff],
+            &[7; 102],
+        ]
+        .concat(),
+        [
+            &[2],
+            &config[..],
+            &config,
+            &[1, 2, 0xff, 0xff, 0, 50],
+            &[200; 102],
+        ]
+        .concat(),
         // Half a capsule as bytes, then the end.
         hostile(&[&[0, 0, 3, 0x40, 0, 9]]),
     ]

@@ -25,6 +25,23 @@ pub(super) struct PeerWebTransport {
     limits: Limits,
 }
 
+/// The session on a stream, whose limits are complete once the response
+/// accepted it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct StreamSession {
+    limits: SessionLimits,
+    established: bool,
+}
+
+impl StreamSession {
+    fn requested(local: Limits, remote: Limits) -> Box<Self> {
+        Box::new(Self {
+            limits: SessionLimits { local, remote },
+            established: false,
+        })
+    }
+}
+
 /// The error code with which to reset the stream of a session after an
 /// error of the peer (§3.4).
 ///
@@ -97,19 +114,17 @@ impl Connection {
         self.peer_webtransport.enabled && self.peer.enable_connect_protocol
     }
 
-    /// The limits with which the WebTransport session on a stream starts:
-    /// on a client once the response arrived, on a server once it was sent.
-    /// `None` for other streams, and once the stream is over.
+    /// The limits with which the WebTransport session on a stream starts,
+    /// once a 2xx response established it: on a client when that arrived, on
+    /// a server when it was sent. `None` before, for a session that was
+    /// refused, for other streams, and once the stream is over.
     ///
     /// Settings count only if their receiver acknowledged them before it sent
     /// the request or the response (§4.3.1); later ones change nothing for
     /// the session.
     pub fn webtransport_limits(&self, stream_id: StreamId) -> Option<SessionLimits> {
-        self.streams
-            .get(&stream_id)?
-            .webtransport
-            .as_deref()
-            .copied()
+        let session = self.streams.get(&stream_id)?.webtransport.as_deref()?;
+        session.established.then_some(session.limits)
     }
 
     /// Applies one of the peer's settings, if it is about WebTransport.
@@ -145,7 +160,7 @@ impl Connection {
     pub(super) fn webtransport_requested(
         &self,
         head: &RequestHead,
-    ) -> Result<Option<Box<SessionLimits>>, SendError> {
+    ) -> Result<Option<Box<StreamSession>>, SendError> {
         if !is_request(head) {
             return Ok(None);
         }
@@ -154,20 +169,16 @@ impl Connection {
         }
         let local = Limits::from_init(&head.headers)
             .map_err(|_| SendError::InvalidHead("invalid webtransport-init field"))?;
-        Ok(Some(Box::new(SessionLimits {
-            local,
-            remote: self.peer_webtransport.limits,
-        })))
+        let remote = self.peer_webtransport.limits;
+        Ok(Some(StreamSession::requested(local, remote)))
     }
 
     /// The same for a request that a server receives. An invalid field gives
     /// nothing: it is for the application to refuse the request.
-    pub(super) fn webtransport_request(&self, head: &RequestHead) -> Option<Box<SessionLimits>> {
+    pub(super) fn webtransport_request(&self, head: &RequestHead) -> Option<Box<StreamSession>> {
         is_request(head).then(|| {
-            Box::new(SessionLimits {
-                local: self.acknowledged_limits(),
-                remote: Limits::from_init(&head.headers).unwrap_or_default(),
-            })
+            let remote = Limits::from_init(&head.headers).unwrap_or_default();
+            StreamSession::requested(self.acknowledged_limits(), remote)
         })
     }
 
@@ -187,11 +198,12 @@ impl Connection {
             .and_then(|s| s.webtransport.as_deref_mut())
         {
             let side = if client {
-                &mut session.local
+                &mut session.limits.local
             } else {
-                &mut session.remote
+                &mut session.limits.remote
             };
             *side = side.max(limits);
+            session.established = true;
         }
     }
 }

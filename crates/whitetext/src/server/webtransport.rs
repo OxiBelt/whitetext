@@ -24,6 +24,11 @@ impl Builder {
     /// requests then. On every other connection, a request for a session is
     /// malformed and its stream reset with `PROTOCOL_ERROR`.
     ///
+    /// Each session holds what its windows let the client send, its buffer of
+    /// datagrams and some output, and a connection carries as many sessions
+    /// as it has streams. A service that takes sessions of anybody should
+    /// have low windows, and refuse sessions beyond a number of its own.
+    ///
     /// [`webtransport::Accept`]: crate::webtransport::Accept
     pub fn webtransport(mut self, config: SessionConfig) -> Self {
         self.config.webtransport = Some(config);
