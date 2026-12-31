@@ -134,6 +134,7 @@ mod connect_udp;
 #[cfg(feature = "cookie")]
 mod cookie;
 mod credentials;
+mod dial;
 #[cfg(feature = "compression-dictionary")]
 mod dictionary;
 #[cfg(feature = "digest-auth")]
@@ -187,7 +188,6 @@ mod well_known;
 
 use std::sync::Arc;
 
-use tokio::net::TcpStream;
 use whitetext_core::{
     HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead, Scheme, Uri,
     Version,
@@ -217,6 +217,7 @@ pub use client_hints::ClientHints;
 pub use concealed::ConcealedKeys;
 #[cfg(feature = "cookie")]
 pub use cookie::CookieJar;
+pub use dial::is_public_address;
 #[cfg(feature = "compression-dictionary")]
 pub(crate) use dictionary::Keeper;
 #[cfg(feature = "compression-dictionary")]
@@ -768,7 +769,7 @@ impl Client {
         if key.secure {
             return self.connect_tls(key).await;
         }
-        let connect = TcpStream::connect(key.address());
+        let connect = self.inner.config.dial.connect(key.address());
         let stream = match self.inner.config.connect_timeout {
             Some(timeout) => tokio::time::timeout(timeout, connect)
                 .await
@@ -794,6 +795,7 @@ impl Inner {
     fn h2_connector(&self, config: &whitetext_h2::Config) -> h2::Connector {
         h2::Connector {
             connect_timeout: self.config.connect_timeout,
+            dial: self.config.dial.clone(),
             config: config.clone(),
             idle_timeout: self.config.idle_timeout,
             #[cfg(feature = "alt-svc")]

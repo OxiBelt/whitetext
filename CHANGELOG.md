@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `client::Builder::allow_addresses` limits the addresses that
+  the client connects to, by a function that is asked right before each
+  connection, also after redirects and for alternative services and
+  WebSocket. `client::is_public_address` tells the addresses of the public
+  Internet from those of private networks and other special purposes.
 - `whitetext`: Web Bot Auth in the client. `web_bot_auth::BotSigner` signs
   requests as those of a crawler or another agent, and with `h1` and `tls`
   `client::Builder::web_bot_auth` has it sign all requests over TLS. The

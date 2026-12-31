@@ -259,7 +259,7 @@ impl Inner {
         let open = async {
             // Before anything goes to the network.
             server_name(key)?;
-            let tcp = connect_tcp(key, addresses).await?;
+            let tcp = connect_tcp(&self.config.dial, key, addresses).await?;
             let stream = connect(connector, key, tcp, http1).await?;
             if stream.early_data_outcome() != EarlyDataOutcome::Pending {
                 return Ok((self.secured(key, stream, http1)?, None));
@@ -269,7 +269,7 @@ impl Inner {
                 // A server that went back to TLS 1.2 fails such a handshake
                 // (RFC 8446 §D.3), and others may not cope with early data.
                 Err(_) => {
-                    let tcp = connect_tcp(key, addresses).await?;
+                    let tcp = connect_tcp(&self.config.dial, key, addresses).await?;
                     Ok((self.handshake(key, tcp, http1).await?, None))
                 }
             }
