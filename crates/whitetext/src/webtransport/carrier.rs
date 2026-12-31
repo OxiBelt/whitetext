@@ -78,6 +78,12 @@ impl Carrier {
         }
     }
 
+    /// Gives up the sessions that are not established on streams that are
+    /// over, of which `is_open` tells.
+    pub(crate) fn keep(&mut self, is_open: impl Fn(StreamId) -> bool) {
+        self.pending.retain(|&id, _| is_open(id));
+    }
+
     /// Says that the peer sent `GOAWAY`, which asks the sessions to end soon
     /// (§6.13).
     pub(crate) fn on_goaway(&self) {

@@ -11,8 +11,9 @@
 //!   connection;
 //! - on Tokio (with `h1`) a `WebTransport`, whose streams implement
 //!   `AsyncRead` and `AsyncWrite`. `WebTransport::new` runs a [`Session`]
-//!   over any transport, and `Client::webtransport` opens one with a
-//!   request, on the HTTP/2 connection that the client has to the server.
+//!   over any transport, `Client::webtransport` opens one with a request, on
+//!   the HTTP/2 connection that the client has to the server, and a service
+//!   accepts one with an `Accept` (`server::Builder::webtransport`).
 //!
 //! Sessions need TLS 1.3, or TLS 1.2 with the extended master secret (§7),
 //! and so an `https` URI. The draft has no numbers for its HTTP/2 error
@@ -24,6 +25,8 @@ pub use whitetext_core::webtransport::*;
 pub use whitetext_h2::webtransport::{SessionLimits, error_code};
 
 #[cfg(feature = "h1")]
+mod accept;
+#[cfg(feature = "h1")]
 mod carrier;
 #[cfg(feature = "h1")]
 mod driver;
@@ -34,6 +37,8 @@ mod shared;
 #[cfg(feature = "h1")]
 mod stream;
 
+#[cfg(feature = "h1")]
+pub use accept::{Accept, AllowedOrigins, Upgrade};
 #[cfg(feature = "h1")]
 pub(crate) use carrier::{Carrier, Link};
 #[cfg(feature = "h1")]

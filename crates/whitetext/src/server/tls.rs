@@ -192,8 +192,13 @@ where
             let Some(http2) = &config.http2 else {
                 return refuse(stream, config, TlsError::UnsupportedProtocol).await;
             };
-            let mut conn = whitetext_h2::Connection::server(http2.clone());
             let adequate = info.check_http2();
+            let security = Security::tls(info);
+            #[cfg(feature = "webtransport")]
+            let http2 = config.http2_for(http2, security.carries_sessions(&stream));
+            #[cfg(not(feature = "webtransport"))]
+            let http2 = http2.clone();
+            let mut conn = whitetext_h2::Connection::server(http2);
             if adequate.is_err() {
                 let code = whitetext_h2::frame::ErrorCode::INADEQUATE_SECURITY;
                 conn.abort(code, "TLS parameters");
@@ -202,7 +207,6 @@ where
             if let Some(origins) = &config.origins {
                 send_origins(&mut conn, origins);
             }
-            let security = Security::tls(info);
             let served = super::h2::serve(stream, service, config, security, conn, &[]).await;
             adequate?;
             served.map(|()| None)

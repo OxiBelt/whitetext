@@ -11,6 +11,11 @@ use crate::body::Body;
 #[cfg(feature = "concealed")]
 type Exporter<T> = fn(&T, &[u8]) -> Option<whitetext_security::concealed::Export>;
 
+/// Exports keying material of the TLS connection under a transport for a
+/// context of a WebTransport session (draft-ietf-webtrans-http2-16 §5.3).
+#[cfg(feature = "webtransport")]
+type SessionExporter<T> = fn(&T, &[u8], usize) -> Option<Vec<u8>>;
+
 /// The TLS connection under an HTTP connection over the transport `T`, or
 /// none.
 pub(crate) struct Security<T> {
@@ -18,6 +23,8 @@ pub(crate) struct Security<T> {
     tls: Option<std::sync::Arc<crate::tls::TlsInfo>>,
     #[cfg(feature = "concealed")]
     exporter: Option<Exporter<T>>,
+    #[cfg(feature = "webtransport")]
+    session_exporter: Option<SessionExporter<T>>,
     transport: PhantomData<fn(&T)>,
 }
 
@@ -28,6 +35,8 @@ impl<T> Security<T> {
             tls: None,
             #[cfg(feature = "concealed")]
             exporter: None,
+            #[cfg(feature = "webtransport")]
+            session_exporter: None,
             transport: PhantomData,
         }
     }
@@ -38,6 +47,13 @@ impl<T> Security<T> {
         return self.tls.is_some();
         #[cfg(not(feature = "tls"))]
         false
+    }
+
+    /// Exports `len` bytes of keying material for a WebTransport session with
+    /// `context`, if there is a TLS connection with some of its own.
+    #[cfg(feature = "webtransport")]
+    pub(crate) fn export(&self, transport: &T, context: &[u8], len: usize) -> Option<Vec<u8>> {
+        self.session_exporter?(transport, context, len)
     }
 
     /// Gives an HTTP/1.1 request that came over TLS without a scheme the
@@ -89,6 +105,14 @@ impl<T> Security<browntls::tokio::server::TlsStream<T>> {
                     .export_keying_material([0; EXPORT_LEN], label, Some(context))
                     .ok()
                     .map(Export::new)
+            }),
+            #[cfg(feature = "webtransport")]
+            session_exporter: Some(|stream, context, len| {
+                let label = whitetext_core::webtransport::EXPORTER_LABEL.as_bytes();
+                let connection = stream.get_ref().1;
+                connection
+                    .export_keying_material(vec![0; len], label, Some(context))
+                    .ok()
             }),
             transport: PhantomData,
         }
