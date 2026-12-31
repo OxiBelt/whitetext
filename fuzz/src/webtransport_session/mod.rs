@@ -1,12 +1,14 @@
 //! `webtransport_session`: the state of a WebTransport session
 //! (draft-ietf-webtrans-http2-16).
 //!
-//! The input is a program. In one mode, two [`Session`]s talk to each other
+//! The input is a program. In one mode ([`events`]), two applications act
+//! only when an event tells them to, and all that they want has to happen.
+//! In another, two [`Session`]s talk to each other
 //! while their applications open, write, end, reset, stop and read streams
 //! and send datagrams, and the transport carries any number of bytes at a
 //! time. Neither may find an error in what the other sends, data arrives as
 //! it was written, in order, and all of it in the end, with the end, reset
-//! or stop that the other side gave. In the other mode, one session takes
+//! or stop that the other side gave. In the last mode, one session takes
 //! bytes and capsules of the input: after an error it stays closed with it,
 //! and neither its output nor what it lets the peer buffer grows beyond its
 //! limits.
@@ -20,6 +22,8 @@ use whitetext_core::webtransport::{
 
 use crate::input::Input;
 
+mod events;
+
 /// How many operations a program has at most.
 const OPS: usize = 512;
 /// The most output that waits: 64 KiB before writers are refused, the last
@@ -31,10 +35,10 @@ const DIRECTIONS: [Direction; 2] = [Direction::Bidirectional, Direction::Unidire
 /// The `webtransport_session` fuzz target.
 pub fn webtransport_session(data: &[u8]) {
     let mut input = Input::new(data);
-    if input.bool() {
-        hostile(&mut input);
-    } else {
-        pair(&mut input);
+    match input.choose(3) {
+        0 => pair(&mut input),
+        1 => hostile(&mut input),
+        _ => events::events(&mut input),
     }
 }
 
@@ -55,12 +59,19 @@ fn config(input: &mut Input<'_>) -> Config {
     config
 }
 
-/// Limits of settings that the other end got, below the windows.
+/// Limits of settings that the other end got: none, the windows, or more.
 fn limits(input: &mut Input<'_>, windows: Limits) -> Limits {
-    if input.bool() {
-        windows
-    } else {
-        Limits::default()
+    match input.choose(3) {
+        0 => Limits::default(),
+        1 => windows,
+        _ => Limits {
+            max_data: windows.max_data + 90,
+            max_stream_data_uni: windows.max_stream_data_uni + 80,
+            max_stream_data_bidi_local: windows.max_stream_data_bidi_local + 70,
+            max_stream_data_bidi_remote: windows.max_stream_data_bidi_remote + 60,
+            max_streams_uni: windows.max_streams_uni + 1,
+            max_streams_bidi: windows.max_streams_bidi + 2,
+        },
     }
 }
 
@@ -91,6 +102,8 @@ struct Side {
     flows: BTreeMap<StreamId, Flow>,
     datagrams: VecDeque<Vec<u8>>,
     config: Config,
+    /// The limits that the peer got at first.
+    given: Limits,
 }
 
 impl Side {
@@ -108,6 +121,7 @@ fn pair(input: &mut Input<'_>) {
         flows: BTreeMap::new(),
         datagrams: VecDeque::new(),
         config: configs[i].clone(),
+        given: given[i],
     };
     let mut sides = [side(0, Role::Client), side(1, Role::Server)];
     for _ in 0..OPS {
@@ -205,7 +219,7 @@ fn write(input: &mut Input<'_>, one: &mut Side, other: &Side) {
 
 /// How much the application of `side` lets the peer send on `id`.
 fn window(side: &Side, id: StreamId) -> u64 {
-    let windows = side.config.windows;
+    let windows = side.config.windows.max(side.given);
     if id.direction() == Direction::Unidirectional {
         windows.max_stream_data_uni
     } else if id.initiator() == side.session.role() {
