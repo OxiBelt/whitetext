@@ -207,6 +207,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_proxy::connect_ip_routes,
     ),
     (
+        "connect_ip_dns",
+        crate::connect_ip_dns,
+        crate::seeds_proxy::connect_ip_dns,
+    ),
+    (
         "bhttp_message",
         crate::bhttp_message,
         crate::seeds_proxy::bhttp_message,
