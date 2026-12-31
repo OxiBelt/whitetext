@@ -95,6 +95,7 @@
 //! | `well-known` | [`well_known`] | Well-known URIs (RFC 8615) |
 //! | `capsule` | [`capsule`] | The Capsule Protocol and HTTP Datagrams (RFC 9297); enables `sf` |
 //! | `bhttp` | [`bhttp`] | Binary Representation of HTTP Messages (RFC 9292) |
+//! | `connect-ethernet` | [`connect_ethernet`] | Proxying Ethernet frames in HTTP (draft-ietf-masque-connect-ethernet-18); enables `capsule` and `uri-template` |
 //! | `connect-ip` | [`connect_ip`] | Proxying IP in HTTP (RFC 9484); enables `capsule` and `uri-template` |
 //! | `connect-tcp` | [`connect_tcp`] | Template-driven TCP proxying (draft-ietf-httpbis-connect-tcp-18); enables `capsule` and `uri-template` |
 //! | `connect-udp` | [`connect_udp`] | Proxying UDP in HTTP (RFC 9298); enables `capsule` and `uri-template` |
@@ -189,6 +190,8 @@ pub mod client_cert;
 pub mod client_hints;
 #[cfg(feature = "conditional")]
 pub mod conditional;
+#[cfg(feature = "connect-ethernet")]
+pub mod connect_ethernet;
 #[cfg(feature = "connect-ip")]
 pub mod connect_ip;
 #[cfg(feature = "connect-tcp")]
@@ -246,6 +249,7 @@ pub mod linkset;
 #[cfg(any(
     feature = "connect-udp",
     feature = "connect-ip",
+    feature = "connect-ethernet",
     feature = "connect-tcp"
 ))]
 mod masque;

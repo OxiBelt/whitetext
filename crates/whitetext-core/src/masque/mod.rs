@@ -1,6 +1,7 @@
-//! What proxying TCP (draft-ietf-httpbis-connect-tcp), UDP (RFC 9298)
-//! and IP (RFC 9484) in HTTP share: the rules of their URI Templates, the
-//! forms of their requests and responses, targets and registered names.
+//! What proxying TCP (draft-ietf-httpbis-connect-tcp), UDP (RFC 9298), IP
+//! (RFC 9484) and Ethernet (draft-ietf-masque-connect-ethernet) in HTTP
+//! share: the rules of their URI Templates, the forms of their requests and
+//! responses, targets and registered names.
 
 #[cfg(any(feature = "connect-udp", feature = "connect-tcp"))]
 mod target;
@@ -91,6 +92,11 @@ impl ProxyTemplate {
     }
 
     /// Whether the template uses the variable `name`.
+    #[cfg(any(
+        feature = "connect-udp",
+        feature = "connect-ip",
+        feature = "connect-tcp"
+    ))]
     pub(crate) fn has_variable(&self, name: &str) -> bool {
         self.template.variable_names().any(|n| n == name)
     }
@@ -339,6 +345,11 @@ fn only_token(headers: &HeaderMap, token: &str) -> bool {
 /// A byte of a registered name: unreserved characters and
 /// sub-delimiters (RFC 3986 §3.2.2), without percent-encodings since the
 /// value is decoded.
+#[cfg(any(
+    feature = "connect-udp",
+    feature = "connect-ip",
+    feature = "connect-tcp"
+))]
 pub(crate) fn is_reg_name(b: u8) -> bool {
     b.is_ascii_alphanumeric()
         || matches!(
