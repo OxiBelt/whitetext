@@ -64,6 +64,9 @@
 //! # }
 //! ```
 
+#[cfg(feature = "secondary-certificates")]
+mod secondary;
+
 use std::fmt;
 use std::io;
 
@@ -72,6 +75,8 @@ use whitetext_core::{Authority, Request, Response};
 use crate::body::Body;
 
 pub use browntls;
+#[cfg(feature = "secondary-certificates")]
+pub use secondary::{SecondaryCertificate, SecondaryCertificates, SecondaryVerifier};
 #[doc(inline)]
 pub use whitetext_core::tls::*;
 
