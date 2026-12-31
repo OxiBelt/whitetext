@@ -8,6 +8,8 @@
 #[doc(inline)]
 pub use whitetext_core::connect_udp::*;
 
+#[cfg(feature = "connect-udp-bind")]
+pub mod bind;
 #[cfg(feature = "h1")]
 mod tunnel;
 

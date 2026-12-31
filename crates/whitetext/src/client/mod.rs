@@ -112,6 +112,8 @@ mod basic;
 mod bearer;
 #[cfg(feature = "bhttp")]
 mod bhttp;
+#[cfg(feature = "connect-udp-bind")]
+mod bind_udp;
 mod builder;
 #[cfg(feature = "cache")]
 mod cache;
