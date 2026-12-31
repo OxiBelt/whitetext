@@ -216,7 +216,8 @@ fn refusal(status: StatusCode) -> Response<Body> {
 /// The [`WebTransport`] of an accepted request, once the response is sent:
 /// `.await` it in a task of its own. It fails with
 /// [`ErrorKind::ConnectionClosed`](crate::ErrorKind::ConnectionClosed) if the
-/// client left before. Dropping it resets the stream.
+/// client left before, or if the response that was sent is not a 2xx one any
+/// more. Dropping it resets the stream.
 pub struct Upgrade {
     transport: Transport,
     link: Link,
@@ -242,7 +243,17 @@ impl IntoFuture for Upgrade {
             protocol,
         } = self;
         Box::pin(async move {
-            let limits = link.established().await?;
+            let limits = match link.established().await {
+                Ok(limits) => limits,
+                Err(error) => {
+                    // Something may have turned the response into a refusal,
+                    // which ends without content.
+                    if let Transport::Tunnel(_, sender) = transport {
+                        sender.finish();
+                    }
+                    return Err(error);
+                }
+            };
             let config = link.config.clone();
             let session = Session::new(Role::Server, config, limits.local, limits.remote);
             Ok(WebTransport::linked(session, transport, link, protocol))
