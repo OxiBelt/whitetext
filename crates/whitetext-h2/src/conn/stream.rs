@@ -64,7 +64,7 @@ pub(super) struct Stream {
     pub(super) tunnel: bool,
     /// The limits of the WebTransport session that the stream carries.
     #[cfg(feature = "webtransport")]
-    pub(super) webtransport: Option<Box<super::webtransport::SessionLimits>>,
+    pub(super) webtransport: Option<Box<super::webtransport::StreamSession>>,
     /// On a server stream, the priority of the response (RFC 9218).
     #[cfg(feature = "priority")]
     pub(super) priority: whitetext_core::priority::Priority,

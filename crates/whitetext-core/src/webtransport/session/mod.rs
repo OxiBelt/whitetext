@@ -40,7 +40,8 @@ pub struct Config {
     ///
     /// `max_data` is about how much memory the data of a session can take.
     /// Each stream takes a little as well, and a peer can open all that it
-    /// may at once, so keep the limits of streams low too.
+    /// may at once, so keep the limits of streams low too, also those of the
+    /// settings (`local` of [`Session::new`]).
     pub windows: Limits,
     /// The longest datagram that is accepted; longer ones are dropped.
     pub max_datagram_size: usize,
@@ -263,7 +264,8 @@ struct Theirs {
 /// # Ok::<(), StreamError>(())
 /// ```
 ///
-/// Memory is bounded by the [`Config`] for what the peer sends, and by
+/// Memory is bounded by the [`Config`], or by limits in settings that are
+/// greater, for what the peer sends, and by
 /// about 64 KiB of output, beyond which writes are refused, for what it does
 /// not read.
 #[derive(Debug)]
@@ -317,11 +319,11 @@ impl Session {
         let windows = config.windows;
         let theirs = |max, window| Theirs {
             opened: 0,
-            credit: Credit::new(max, window, super::MAX_STREAMS),
+            credit: Credit::streams(max, window),
             accept: VecDeque::new(),
         };
         let own = |max| Own {
-            max,
+            max: u64::min(max, super::MAX_STREAMS),
             ..Own::default()
         };
         Self {
@@ -381,7 +383,7 @@ impl Session {
     /// Drops the first `n` bytes of the [`output`](Self::output), which were
     /// sent.
     pub fn consume(&mut self, n: usize) {
-        self.out_sent = (self.out_sent + n).min(self.out.len());
+        self.out_sent = self.out_sent.saturating_add(n).min(self.out.len());
         let left = self.out.len() - self.out_sent;
         if left == 0 {
             self.out.clear();
@@ -493,6 +495,9 @@ impl Session {
             if self.stopped.len() > MAX_REMEMBERED {
                 self.stopped.pop_first();
             }
+        }
+        if stream.send.queued {
+            self.writers.retain(|&writer| writer != id);
         }
         self.streams.remove(&id);
         self.credit_due.remove(&id);
