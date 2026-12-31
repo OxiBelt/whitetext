@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: the problem types of digest fields
+  (draft-ietf-httpapi-digest-fields-problem-types-06) in the Internet-Draft
+  scenarios (`tests/e2e/drafts.py`), to curl and the whitetext client, and
+  through nginx and httpd.
 - Fuzzing: the target `sec_digest_problems` compares the problems found in
   digest fields (draft-ietf-httpapi-digest-fields-problem-types-06) with a
   model and reads problem details.
