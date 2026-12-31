@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: compressing HTTP Datagrams
+  (draft-ietf-masque-http-datagram-compression-02) in the
+  `datagram_compression` module and the `datagram-compression` feature
+  (needs `capsule`; passed on by `whitetext`, off by default):
+  `Capabilities`, the `HTTP-Datagram-Contexts` field, and
+  `ContextCapsule`, the capsules that assign, acknowledge and close
+  template, derived field and checksum offload contexts.
+  `HeaderName::HTTP_DATAGRAM_CONTEXTS`.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.
