@@ -25,6 +25,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `Connection::send_server_certificate`; a client gets
   `Event::ServerCertificate` to validate them. The draft has no code points
   yet, so the crate uses experimental ones that will change.
+- Docker end-to-end tests: secondary certificates of servers in the
+  connection scenarios (`tests/e2e/connections.py`), between whitetext and
+  an independent Python client and server.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.
