@@ -6,6 +6,8 @@ use whitetext_core::{Method, RequestHead};
 use super::Client;
 use crate::capsule::Config;
 use crate::connect_udp::UdpTunnel;
+#[cfg(feature = "datagram-compression")]
+use crate::datagram_compression::Layout;
 use crate::error::{Error, ErrorKind};
 
 impl Client {
@@ -28,7 +30,17 @@ impl Client {
         let uri = template
             .expand(target)
             .map_err(|_| Error::new(ErrorKind::InvalidUri))?;
-        let head = RequestHead::from_uri(Method::GET, uri);
+        #[cfg_attr(not(feature = "datagram-compression"), expect(unused_mut))]
+        let mut head = RequestHead::from_uri(Method::GET, uri);
+        #[cfg(feature = "datagram-compression")]
+        if let Some(compression) = self.inner.config.datagram_compression {
+            compression.offer(Layout::Opaque, &mut head.headers);
+            let (tunnel, response) = self
+                .open_tunnel(head, UPGRADE_TOKEN, Config::default())
+                .await?;
+            let compressor = compression.client(Layout::Opaque, &response.headers);
+            return Ok(UdpTunnel::with_compression(tunnel, compressor));
+        }
         let (tunnel, _) = self
             .open_tunnel(head, UPGRADE_TOKEN, Config::default())
             .await?;

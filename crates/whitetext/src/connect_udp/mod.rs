@@ -8,6 +8,8 @@
 #[doc(inline)]
 pub use whitetext_core::connect_udp::*;
 
+#[cfg(all(feature = "h1", feature = "datagram-compression"))]
+mod compression;
 #[cfg(feature = "h1")]
 mod tunnel;
 

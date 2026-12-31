@@ -40,6 +40,7 @@ run -p whitetext --no-default-features --features h1,connect-udp --locked
 run -p whitetext --no-default-features --features h1,connect-tcp --locked
 run -p whitetext --no-default-features --features h1,connect-ip --locked
 run -p whitetext --no-default-features --features h1,datagram-compression --locked
+run -p whitetext --no-default-features --features h1,connect-udp,datagram-compression --locked
 run -p whitetext --no-default-features --features h1,connect-ip,datagram-compression --locked
 run -p whitetext --no-default-features --features h1,bhttp --locked
 run -p whitetext --no-default-features --features h1,webdav --locked

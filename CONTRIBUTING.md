@@ -165,6 +165,7 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,conn
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-tcp --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-ip --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,datagram-compression --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-udp,datagram-compression --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-ip,datagram-compression --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,bhttp --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav --locked -- -D warnings

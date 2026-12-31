@@ -6,6 +6,8 @@ use whitetext_core::connect_udp::{
 };
 
 use crate::capsule::{Receiver, Sender, Tunnel};
+#[cfg(feature = "datagram-compression")]
+use crate::datagram_compression::Shared;
 use crate::error::Error;
 
 /// A UDP tunnel through a proxy (RFC 9298): UDP payloads in HTTP
@@ -37,8 +39,8 @@ use crate::error::Error;
 /// ```
 #[derive(Debug)]
 pub struct UdpTunnel {
-    sender: UdpSender,
-    receiver: UdpReceiver,
+    pub(super) sender: UdpSender,
+    pub(super) receiver: UdpReceiver,
 }
 
 impl UdpTunnel {
@@ -46,9 +48,15 @@ impl UdpTunnel {
     pub fn new(tunnel: Tunnel) -> Self {
         let (sender, receiver) = tunnel.split();
         Self {
-            sender: UdpSender { inner: sender },
+            sender: UdpSender {
+                inner: sender,
+                #[cfg(feature = "datagram-compression")]
+                compression: None,
+            },
             receiver: UdpReceiver {
                 inner: receiver,
+                #[cfg(feature = "datagram-compression")]
+                compression: None,
                 failed: false,
             },
         }
@@ -76,9 +84,17 @@ impl UdpTunnel {
 }
 
 /// The sending half of a [`UdpTunnel`].
+///
+/// Cancelling a call may leave part of a capsule written, after which the
+/// tunnel is broken, as with [`Sender::send`]. With compression, later calls
+/// may then fail with
+/// [`ErrorKind::ConnectionClosed`](crate::ErrorKind::ConnectionClosed).
 #[derive(Debug)]
 pub struct UdpSender {
-    inner: Sender,
+    pub(super) inner: Sender,
+    /// The contexts, if the ends agreed on compression.
+    #[cfg(feature = "datagram-compression")]
+    pub(super) compression: Option<Shared>,
 }
 
 impl UdpSender {
@@ -89,6 +105,10 @@ impl UdpSender {
     pub async fn send(&mut self, payload: &[u8]) -> Result<(), Error> {
         let mut datagram = Vec::with_capacity(1 + payload.len());
         encode_udp_payload(payload, &mut datagram)?;
+        #[cfg(feature = "datagram-compression")]
+        if let Some(compression) = &self.compression {
+            return compression.send(&mut self.inner, payload).await;
+        }
         self.inner.send_datagram(&datagram).await
     }
 
@@ -98,10 +118,25 @@ impl UdpSender {
     }
 }
 
+/// What the proxy asks of a tunnel that may have compression.
+#[cfg(not(feature = "datagram-compression"))]
+impl UdpSender {
+    pub(crate) fn unacknowledged(&self) -> impl Future<Output = ()> + Send + use<> {
+        std::future::pending()
+    }
+
+    #[expect(clippy::unused_async)]
+    pub(crate) async fn acknowledge(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
 /// The receiving half of a [`UdpTunnel`].
 #[derive(Debug)]
 pub struct UdpReceiver {
     inner: Receiver,
+    #[cfg(feature = "datagram-compression")]
+    pub(super) compression: Option<Shared>,
     failed: bool,
 }
 
@@ -122,7 +157,12 @@ impl UdpReceiver {
             return None;
         }
         loop {
-            let event = match self.inner.recv().await? {
+            let next = self.inner.recv().await?;
+            #[cfg(feature = "datagram-compression")]
+            let next = self.decompress(next).transpose();
+            #[cfg(feature = "datagram-compression")]
+            let Some(next) = next else { continue };
+            let event = match next {
                 Ok(event) => event,
                 Err(error) => return Some(Err(self.fail(error))),
             };
