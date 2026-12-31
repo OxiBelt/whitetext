@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-h2`: secondary certificates of servers
+  (draft-ietf-httpbis-secondary-server-certs-03), feature
+  `secondary-certificates`: the `SERVER_CERTIFICATE` frame, on which both
+  ends agree with `Config::server_certificates`. A server sends the
+  exported authenticators (RFC 9261) of its TLS connection with
+  `Connection::send_server_certificate`; a client gets
+  `Event::ServerCertificate` to validate them. The draft has no code points
+  yet, so the crate uses experimental ones that will change.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.

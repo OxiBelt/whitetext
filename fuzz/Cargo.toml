@@ -89,7 +89,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "well-known",
 ] }
 whitetext-h1 = { path = "../crates/whitetext-h1" }
-whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority", "tls"] }
+whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority", "secondary-certificates", "tls"] }
 whitetext-security = { path = "../crates/whitetext-security", features = [
   "basic",
   "bearer",

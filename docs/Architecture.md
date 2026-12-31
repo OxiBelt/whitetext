@@ -296,6 +296,7 @@ as RFC 9113 alone says.
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
+| Secondary certificates of servers (draft-ietf-httpbis-secondary-server-certs-03) | `secondary-certificates` | `whitetext-h2` | `whitetext` | Sans-I/O done; HTTP/3 waits for QUIC |
 
 #### Extended CONNECT (RFC 8441)
 
@@ -536,6 +537,32 @@ connections (RFC 9113 §9.1.1), which is off by default:
 Only the names of the certificate are compared again, not what else a
 custom verifier checks, and never for a client whose TLS configuration has
 client certificates.
+
+#### Secondary certificates (draft-ietf-httpbis-secondary-server-certs-03)
+
+A server can prove on an `h2` connection that it has further certificates
+than that of the TLS handshake, so that clients use the connection for
+their hosts too. Each proof is an exported authenticator (RFC 9261), bound
+to the TLS connection, in a `SERVER_CERTIFICATE` frame on stream 0. With
+the `secondary-certificates` feature of `whitetext-h2`:
+
+- both ends agree with `Config::server_certificates`, which sends
+  `SETTINGS_HTTP_SERVER_CERT_AUTH` 1; `Connection::takes_server_certificates`
+  tells whether they did. The setting is 0 or 1 and does not go back to 0;
+- a server sends an authenticator with
+  `Connection::send_server_certificate`. It has to fit in one frame, so in
+  the client's `SETTINGS_MAX_FRAME_SIZE` (16,384 octets by default). A
+  client that sends a frame ends its connection;
+- a client gets `Event::ServerCertificate`, at most
+  `Config::max_server_certificates` times. The crate knows nothing of TLS:
+  the application validates each authenticator, and ends the connection
+  with `ErrorCode::SERVER_CERTIFICATE_INVALID` if that fails;
+- without the setting, the frame and the setting of the peer are ignored
+  like unknown ones, whatever they hold.
+
+The draft has no code points yet. The crate uses experimental ones (RFC
+9113 §11): 0xf5 for the frame, 0xf5ce for the setting and the error code.
+They will change, and work only between peers that use the same.
 
 ### Upgrade from HTTP/1.1
 
