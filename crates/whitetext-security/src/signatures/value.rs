@@ -268,6 +268,23 @@ fn normalized_authority(out: &mut String, request: &RequestContext<'_>, authorit
     }
 }
 
+/// Whether `request` is for one of `authorities`, compared as `@authority`
+/// has them.
+#[cfg(feature = "web-bot-auth")]
+pub(crate) fn is_for(request: &RequestContext<'_>, authorities: &[Authority]) -> bool {
+    let id = ComponentId::derived(Derived::Authority);
+    let normalized = |authority: &Authority| {
+        let mut out = String::new();
+        normalized_authority(&mut out, request, authority);
+        out
+    };
+    let Ok(wanted) = authority(&Cx { id: &id }, request) else {
+        return false;
+    };
+    let wanted = normalized(wanted.get());
+    authorities.iter().any(|a| normalized(a) == wanted)
+}
+
 /// Appends the value of a derived component of a request (RFC 9421 §2.2).
 fn derived(
     out: &mut String,

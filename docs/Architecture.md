@@ -1412,6 +1412,7 @@ from the newest RFC where two disagree:
 | `ece` | The `aes128gcm` encrypted content coding (RFC 8188); `whitetext::encryption` applies it to bodies, and the client and the server to messages ([Encrypted content](#encrypted-content-rfc-8188)) | Done |
 | `digest_fields` | `Content-Digest`, `Repr-Digest` and `Want-*` (RFC 9530, obsoleting RFC 3230's `Digest` and `Want-Digest`, which are not implemented); `whitetext::integrity` (Tokio) adds and checks them on bodies | Done |
 | `signatures` | HTTP Message Signatures (RFC 9421): component values, signature bases, `Signature-Input`, `Signature`, `Accept-Signature`, signing and verification with a caller-given policy and time; `whitetext::message_signatures` signs and verifies whole messages ([Message signatures](#message-signatures-rfc-9421)) | Done |
+| `web_bot_auth` | Web Bot Auth (draft-ietf-webbotauth-httpsig-protocol-01): the URL of an agent and `Signature-Agent`, signatures of requests, on their own or for `Accept-Signature`, that also cover other signatures, their checks before and after the key is known, key directories and the proof that their server has the keys. The caller fetches the directories; keys are looked up by the URL and the thumbprint | Done |
 
 The authentication framework of RFC 9110 §11 (challenges, credentials and
 their parameters) and Structured Fields (RFC 9651), which signatures and

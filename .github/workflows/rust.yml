@@ -173,6 +173,7 @@ jobs:
           cargo clippy -p whitetext-security --all-targets --no-default-features --features hoba --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features mutual --locked -- -D warnings
           cargo clippy -p whitetext-security --all-targets --no-default-features --features jwk --locked -- -D warnings
+          cargo clippy -p whitetext-security --all-targets --no-default-features --features web-bot-auth --locked -- -D warnings
 
       - name: Documentation
         env:

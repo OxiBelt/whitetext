@@ -224,7 +224,8 @@
 //! provider of the `rustcrypto` feature (on by default). Each mechanism is
 //! a feature of the same name that turns `security` on: `basic`, `bearer`,
 //! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `jwk`,
-//! `mutual`, `precis`, `scram` and `signatures`, and `unencoded-digest`
+//! `mutual`, `precis`, `scram`, `signatures` and `web-bot-auth`
+//! (draft-ietf-webbotauth-httpsig-protocol-01), and `unencoded-digest`
 //! (draft-ietf-httpbis-unencoded-digest-05), which enables
 //! `digest-fields`. `digest-fields` adds `whitetext::integrity`, which adds
 //! the integrity fields to bodies as they are sent and checks them as they

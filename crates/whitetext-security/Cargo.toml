@@ -61,6 +61,9 @@ unencoded-digest = ["digest-fields"]
 jwk = ["whitetext-core/json"]
 # HTTP Message Signatures (RFC 9421): `signatures`, over Structured Fields.
 signatures = ["whitetext-core/sf"]
+# Web Bot Auth, signatures of automated traffic
+# (draft-ietf-webbotauth-httpsig-protocol-01): `web_bot_auth`.
+web-bot-auth = ["digest-fields", "jwk", "signatures"]
 # SCRAM authentication (RFC 7804): `scram`, with the PRECIS profiles.
 scram = ["whitetext-core/auth", "precis"]
 # HTTP Origin-Bound Authentication (RFC 7486): `hoba`.

@@ -6,6 +6,15 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-security`: Web Bot Auth
+  (draft-ietf-webbotauth-httpsig-protocol-01) in the new `web_bot_auth`
+  module (feature `web-bot-auth`, also of `whitetext`, off by default), by
+  which crawlers and other agents sign their requests. `BotSignature` signs
+  a request, on its own or for `Accept-Signature`, and can cover the
+  signature of another agent. `read` and `Claim::verify` check signatures
+  before and after their key is known, `AgentUrl` and `SignatureAgentField`
+  say whose they are, and `KeyDirectory` and `sign_directory` read, write
+  and prove the keys that a URL provides.
 - `whitetext-security`: public keys as JSON Web Keys in the new `jwk` module
   (feature `jwk`, also of `whitetext`, off by default). `Jwk` reads and
   writes Ed25519, ECDSA P-256 and P-384 and RSA keys (RFC 7517, RFC 7518,
