@@ -48,6 +48,7 @@ run -p whitetext --no-default-features --features h1,caldav-scheduling --locked
 run -p whitetext --no-default-features --features h1,pre-denied --locked
 run -p whitetext --no-default-features --features h1,no-vary-search --locked
 run -p whitetext --no-default-features --features h1,resumable-upload --locked
+run -p whitetext --no-default-features --features h1,ratelimit --locked
 run -p whitetext --no-default-features --features h1,cookie --locked
 run -p whitetext --no-default-features --features h1,hsts --locked
 run -p whitetext --no-default-features --features h1,credential-protection --locked
