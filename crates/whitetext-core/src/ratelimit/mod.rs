@@ -38,6 +38,11 @@
 //!
 //! [`Problem`] has the problem types with which a server explains a refused
 //! request (§8).
+//!
+//! Two state machines use the fields, on the caller's clock: [`Limiter`]
+//! counts the quota of a policy in a server, and [`QuotaTracker`] keeps the
+//! limits that servers told a client, and says when the next request is
+//! within them.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -49,12 +54,16 @@ use crate::sf::{BareItem, Item, List, ListEntry, MAX_INTEGER};
 use crate::{HeaderMap, HeaderName, HeaderValue};
 
 mod fields;
+mod limiter;
 mod partition;
 mod problem;
+mod tracker;
 
 pub use fields::{QuotaPolicy, QuotaUnit, ServiceLimit};
+pub use limiter::{DEFAULT_MAX_PARTITIONS, InvalidPolicy, Limiter, Usage};
 pub use partition::{CLIENT_ID, Dimension, METHOD, Partition, SEPARATOR, USER_ID, method_value};
 pub use problem::{Problem, VIOLATED_POLICIES};
+pub use tracker::{Admission, DEFAULT_MAX_SCOPES, DEFAULT_MAX_WINDOW, Permit, QuotaTracker};
 
 /// The largest quota, window and cost that the fields can carry, that of an
 /// Integer (RFC 9651 §3.3.1).

@@ -11,6 +11,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `QuotaPolicy`, `ServiceLimit` and `Partition` read and write the
   `RateLimit-Policy`, `RateLimit` and `RateLimit-Partition` fields, with the
   partition keys of §4.2, and `Problem` has the problem types of §8.
+  `Limiter` counts the quota of a server's policy by partition, and
+  `QuotaTracker` tells a client when its next request is within the limits
+  that servers reported.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.
