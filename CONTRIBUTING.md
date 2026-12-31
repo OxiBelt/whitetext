@@ -173,6 +173,7 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,cald
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,pre-denied --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features idempotency-key --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,idempotency-key --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,idempotency-key,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,no-vary-search --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,resumable-upload --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features resumable-upload --locked -- -D warnings

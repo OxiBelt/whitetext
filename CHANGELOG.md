@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `h1` and the `idempotency-key` feature, which now turns
+  `security` on, `server::Idempotent` and `server::IdempotencyKeys`: a
+  service processes a request with an `Idempotency-Key` once, and retries
+  get the response that was kept
+  (draft-ietf-httpapi-idempotency-key-header-09).
 - `whitetext-core`: `idempotency::Ledger` keeps the idempotency keys that a
   resource has seen, with the fingerprints and the responses of their
   requests, and tells first requests, retries, concurrent requests and

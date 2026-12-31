@@ -78,14 +78,18 @@
 //! With the `ece` feature, [`Decrypt`] decrypts the content of requests, and
 //! [`Encrypt`] encrypts that of responses (RFC 8188).
 //!
-//! Request and response bodies are never buffered whole: a service reads
-//! the request content as it arrives and can send its response, and
-//! stream it, before the request ends, which is how a message marked
-//! `Incremental: ?1` (RFC 10036) is served. Over HTTP/1.1 the request is
-//! read on while the response is written, as long as the client reads the
-//! response; a client that writes its whole request before reading
-//! anything stalls an exchange larger than the transport's buffers. A
-//! server that refuses to work that way answers instead with the refusal of
+//! With the `idempotency-key` feature, [`Idempotent`] processes requests with
+//! an `Idempotency-Key` once, and answers retries with the response that it
+//! kept ([`IdempotencyKeys`]).
+//!
+//! Request and response bodies are never buffered whole by the server itself:
+//! a service reads the request content as it arrives and can send its
+//! response, and stream it, before the request ends, which is how a message
+//! marked `Incremental: ?1` (RFC 10036) is served. Over HTTP/1.1 the request
+//! is read on while the response is written, as long as the client reads the
+//! response; a client that writes its whole request before reading anything
+//! stalls an exchange larger than the transport's buffers. A server that
+//! refuses to work that way answers instead with the refusal of
 //! `whitetext::incremental::refusal`, with the `incremental` feature.
 //!
 //! A request that expects `100-continue` gets the 100 response only when
@@ -123,6 +127,7 @@
     feature = "concealed",
     feature = "digest-auth",
     feature = "hoba",
+    feature = "idempotency-key",
     feature = "mutual",
     feature = "scram",
     feature = "signatures"
@@ -175,6 +180,8 @@ mod hoba;
 mod hoba_endpoints;
 #[cfg(feature = "hsts")]
 mod hsts;
+#[cfg(feature = "idempotency-key")]
+mod idempotency;
 mod informational;
 #[cfg(feature = "live-ranges")]
 mod live;
@@ -225,6 +232,7 @@ use crate::body::Body;
     feature = "concealed",
     feature = "digest-auth",
     feature = "hoba",
+    feature = "idempotency-key",
     feature = "mutual",
     feature = "scram",
     feature = "signatures"
@@ -271,6 +279,11 @@ pub use hoba::{HobaChallenges, RequireHoba};
 pub use hoba_endpoints::{HobaEndpoints, HobaRegistration};
 #[cfg(feature = "hsts")]
 pub use hsts::StrictTransport;
+#[cfg(feature = "idempotency-key")]
+pub use idempotency::{
+    DEFAULT_MAX_KEPT_RESPONSE, DEFAULT_MAX_KEYED_REQUEST, DEFAULT_MAX_PROCESSING, IdempotencyKeys,
+    Idempotent, KeyUse,
+};
 pub use informational::Informational;
 #[cfg(feature = "live-ranges")]
 pub use live::LiveContent;
