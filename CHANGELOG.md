@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `h1` and the `connect-udp-bind` feature,
+  `server::UdpProxy` serves bound UDP tunnels
+  (draft-ietf-masque-connect-udp-listen-16) once `UdpProxy::bind` gives it
+  `server::BindAddresses`, addresses of this host or behind a static
+  address translation, with a range of ports if need be. Each tunnel gets a
+  port of its own on each address. `UdpProxy::allow` has a say in every
+  peer, in both directions, and the client's contexts decide who gets in.
 - `whitetext`: with `h1` and the `connect-udp-bind` feature, bound UDP
   tunnels (draft-ietf-masque-connect-udp-listen-16) in the client.
   `Client::bind_udp` opens one through a proxy's URI template;

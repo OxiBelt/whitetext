@@ -10,26 +10,32 @@ use std::time::Duration;
 
 use tokio::net::UdpSocket;
 use tokio::time::{Instant, sleep_until};
+#[cfg(feature = "connect-udp-bind")]
+use whitetext_core::connect_udp::bind::{self, BindScope};
 use whitetext_core::connect_udp::{self, Target, TargetHost, Template, UPGRADE_TOKEN};
 use whitetext_core::proxy_status::ErrorType;
+#[cfg(feature = "connect-udp-bind")]
+use whitetext_core::{HeaderName, StatusCode};
 use whitetext_core::{Request, Response};
 
 use super::Service;
+#[cfg(feature = "connect-udp-bind")]
+use super::connect_udp_bind::{BindAddresses, Bound, capsule_config};
 use super::refusal::{failure, refuse};
 use crate::body::Body;
 use crate::capsule::{Accept, Config, Upgrade};
 use crate::connect_udp::UdpTunnel;
 
 /// The largest UDP payload a proxy reads from its target.
-const MAX_PAYLOAD: usize = connect_udp::MAX_UDP_PAYLOAD;
+pub(super) const MAX_PAYLOAD: usize = connect_udp::MAX_UDP_PAYLOAD;
 /// How long resolving a target's name may take.
 const DNS_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a relay that is ending waits for a payload it is writing to
 /// the client, before it aborts the stream instead.
-const FLUSH_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const FLUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Which destination addresses a [`UdpProxy`] may send to.
-type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
+pub(super) type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 
 /// Wraps a [`Service`] so that `connect-udp` requests (RFC 9298) are
 /// served as a UDP proxy and the others reach the service.
@@ -68,6 +74,9 @@ type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 /// restrict the destinations with [`allow`](Self::allow) and the clients
 /// with authentication in front of it.
 ///
+/// With the `connect-udp-bind` feature, `bind` makes it serve bound
+/// tunnels, to any number of peers, too.
+///
 /// ```no_run
 /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
 /// use whitetext::connect_udp::Template;
@@ -88,21 +97,29 @@ type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 /// ```
 #[derive(Clone)]
 pub struct UdpProxy<S> {
+    proxy: Proxy,
+    inner: S,
+}
+
+/// The settings of a [`UdpProxy`].
+#[derive(Clone)]
+struct Proxy {
     template: Arc<Template>,
     name: String,
     allow: Allow,
     idle_timeout: Option<Duration>,
     config: Config,
-    inner: S,
+    #[cfg(feature = "connect-udp-bind")]
+    bind: BindAddresses,
 }
 
 impl<S: fmt::Debug> fmt::Debug for UdpProxy<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("UdpProxy")
-            .field("template", &self.template)
-            .field("name", &self.name)
-            .field("idle_timeout", &self.idle_timeout)
-            .field("config", &self.config)
+            .field("template", &self.proxy.template)
+            .field("name", &self.proxy.name)
+            .field("idle_timeout", &self.proxy.idle_timeout)
+            .field("config", &self.proxy.config)
             .field("inner", &self.inner)
             .finish_non_exhaustive()
     }
@@ -120,19 +137,21 @@ impl<S> UdpProxy<S> {
             .trim_start_matches('[')
             .trim_end_matches(']')
             .to_owned();
-        Self {
+        let proxy = Proxy {
             template: Arc::new(template),
             name,
             allow: Arc::new(|address: SocketAddr| !is_local(address.ip())),
             idle_timeout: None,
             config: Config::default(),
-            inner,
-        }
+            #[cfg(feature = "connect-udp-bind")]
+            bind: BindAddresses::new(),
+        };
+        Self { proxy, inner }
     }
 
     /// The name of the proxy in `Proxy-Status` members (RFC 9209 §2).
     pub fn name(mut self, name: impl Into<String>) -> Self {
-        self.name = name.into();
+        self.proxy.name = name.into();
         self
     }
 
@@ -141,7 +160,7 @@ impl<S> UdpProxy<S> {
     /// broadcast and multicast addresses are always refused. `allow` gets
     /// IPv4 addresses as such, never mapped into IPv6.
     pub fn allow(mut self, allow: impl Fn(SocketAddr) -> bool + Send + Sync + 'static) -> Self {
-        self.allow = Arc::new(allow);
+        self.proxy.allow = Arc::new(allow);
         self
     }
 
@@ -149,13 +168,36 @@ impl<S> UdpProxy<S> {
     /// 9298 §3.1 asks for at least two minutes; shorter values are taken
     /// as two minutes.
     pub fn idle_timeout(mut self, timeout: Option<Duration>) -> Self {
-        self.idle_timeout = timeout.map(|t| t.max(Duration::from_secs(120)));
+        self.proxy.idle_timeout = timeout.map(|t| t.max(Duration::from_secs(120)));
         self
     }
 
     /// The limits of the tunnels' capsules.
     pub fn config(mut self, config: Config) -> Self {
-        self.config = config;
+        self.proxy.config = config;
+        self
+    }
+
+    /// Serves bound tunnels (draft-ietf-masque-connect-udp-listen-16) on
+    /// `addresses`, which are off by default: a request with
+    /// `Connect-UDP-Bind: ?1` then gets a port of its own on each address,
+    /// from which its client exchanges packets with any number of peers,
+    /// or with all.
+    ///
+    /// [`allow`](Self::allow) has a say in every peer, whichever side sends
+    /// first. Without it, clients can reach whatever the server reaches but
+    /// loopback and link-local addresses, from an address that others may
+    /// trust, and be reached there: serve authenticated clients only. The
+    /// other settings apply to bound tunnels too.
+    ///
+    /// A request for a target of an IP version without an address here gets
+    /// a plain tunnel. When no port is free, the request fails with
+    /// `connection_limit_reached`, and with `proxy_internal_error` when an
+    /// address cannot be listened on. A request marked as sent in TLS early
+    /// data gets 425 (Too Early).
+    #[cfg(feature = "connect-udp-bind")]
+    pub fn bind(mut self, addresses: BindAddresses) -> Self {
+        self.proxy.bind = addresses;
         self
     }
 
@@ -172,57 +214,111 @@ impl<S: Service> Service for UdpProxy<S> {
         } else {
             Ok(self.inner.call(request))
         };
-        let template = Arc::clone(&self.template);
-        let name = self.name.clone();
-        let allow = Arc::clone(&self.allow);
-        let idle = self.idle_timeout;
-        let config = self.config;
+        let proxy = self.proxy.clone();
         async move {
             match route {
                 Ok(answer) => answer.await,
-                Err(request) => proxy(request, &template, &name, &allow, idle, config).await,
+                Err(request) => proxy.answer(request).await,
             }
         }
     }
 }
 
-/// Answers a `connect-udp` request and starts its relay.
-async fn proxy(
-    request: Request<Body>,
-    template: &Template,
-    name: &str,
-    allow: &Allow,
-    idle: Option<Duration>,
-    config: Config,
-) -> Response<Body> {
-    let version = request.head.version;
-    let target = match connect_udp::check_request(&request.head, template) {
-        Ok(target) => target,
-        Err(error) => return refuse(error.status(), version),
-    };
-    let addresses = match tokio::time::timeout(DNS_TIMEOUT, resolve(&target)).await {
-        Ok(Ok(addresses)) if !addresses.is_empty() => addresses,
-        Ok(_) => return failure(name, ErrorType::DnsError, version),
-        Err(_) => return failure(name, ErrorType::DnsTimeout, version),
-    };
-    let Some(address) = addresses
-        .into_iter()
-        .map(|a| SocketAddr::new(a.ip().to_canonical(), a.port()))
-        .find(|a| is_unicast(a) && allow(*a))
-    else {
-        return failure(name, ErrorType::DestinationIpProhibited, version);
-    };
-    let socket = match open(address).await {
-        Ok(socket) => socket,
-        Err(_) => return failure(name, ErrorType::DestinationIpUnroutable, version),
-    };
-    let accept = match Accept::read(request, UPGRADE_TOKEN) {
-        Ok(accept) => accept.config(config),
-        Err(refusal) => return refusal,
-    };
-    let (response, upgrade) = accept.accept();
-    tokio::spawn(relay(upgrade, socket, idle));
-    response
+impl Proxy {
+    /// Answers a `connect-udp` request and starts its relay.
+    async fn answer(&self, request: Request<Body>) -> Response<Body> {
+        #[cfg(feature = "connect-udp-bind")]
+        if self.bind.is_enabled() && bind::is_signaled(&request.head.headers) {
+            return self.answer_bind(request).await;
+        }
+        let version = request.head.version;
+        let target = match connect_udp::check_request(&request.head, &self.template) {
+            Ok(target) => target,
+            Err(error) => return refuse(error.status(), version),
+        };
+        match self.find(&target).await {
+            Ok(addresses) => self.open_plain(request, addresses[0]).await,
+            Err(error) => failure(&self.name, error, version),
+        }
+    }
+
+    /// The addresses of `target` that tunnels may go to, at least one.
+    async fn find(&self, target: &Target) -> Result<Vec<SocketAddr>, ErrorType> {
+        let mut addresses = match tokio::time::timeout(DNS_TIMEOUT, resolve(target)).await {
+            Ok(Ok(addresses)) if !addresses.is_empty() => addresses,
+            Ok(_) => return Err(ErrorType::DnsError),
+            Err(_) => return Err(ErrorType::DnsTimeout),
+        };
+        for address in &mut addresses {
+            *address = SocketAddr::new(address.ip().to_canonical(), address.port());
+        }
+        addresses.retain(|a| is_unicast(a) && (self.allow)(*a));
+        if addresses.is_empty() {
+            return Err(ErrorType::DestinationIpProhibited);
+        }
+        Ok(addresses)
+    }
+
+    /// Opens a tunnel to `address`.
+    async fn open_plain(&self, request: Request<Body>, address: SocketAddr) -> Response<Body> {
+        let version = request.head.version;
+        let socket = match open(address).await {
+            Ok(socket) => socket,
+            Err(_) => return failure(&self.name, ErrorType::DestinationIpUnroutable, version),
+        };
+        let accept = match Accept::read(request, UPGRADE_TOKEN) {
+            Ok(accept) => accept.config(self.config),
+            Err(refusal) => return refusal,
+        };
+        let (response, upgrade) = accept.accept();
+        tokio::spawn(relay(upgrade, socket, self.idle_timeout));
+        response
+    }
+
+    /// Answers a request for a bound tunnel, and starts its relay.
+    #[cfg(feature = "connect-udp-bind")]
+    async fn answer_bind(&self, request: Request<Body>) -> Response<Body> {
+        let version = request.head.version;
+        // Each replay would open a tunnel (RFC 8470 §5.2).
+        if request.head.headers.contains(HeaderName::EARLY_DATA) {
+            return refuse(StatusCode::TOO_EARLY, version);
+        }
+        let scope = match bind::check_request(&request.head, &self.template) {
+            Ok(scope) => scope,
+            Err(error) => return refuse(error.status(), version),
+        };
+        let mut target = None;
+        if let BindScope::Target(wanted) = &scope {
+            let addresses = match self.find(wanted).await {
+                Ok(addresses) => addresses,
+                Err(error) => return failure(&self.name, error, version),
+            };
+            target = addresses.iter().copied().find(|a| self.bind.has_family(a));
+            if target.is_none() {
+                return self.open_plain(request, addresses[0]).await;
+            }
+        }
+        let sockets = match self.bind.open().await {
+            Ok(sockets) => sockets,
+            Err(error) => return failure(&self.name, error, version),
+        };
+        let accept = match Accept::read(request, UPGRADE_TOKEN) {
+            Ok(accept) => accept.config(capsule_config(self.config)),
+            Err(refusal) => return refusal,
+        };
+        let (mut response, upgrade) = accept.accept();
+        sockets.announce(&mut response.head);
+        let bound = Bound {
+            scope,
+            target,
+            sockets,
+            allow: Arc::clone(&self.allow),
+            limit: self.bind.limit(),
+            idle: self.idle_timeout,
+        };
+        tokio::spawn(bound.serve(upgrade));
+        response
+    }
 }
 
 async fn resolve(target: &Target) -> io::Result<Vec<SocketAddr>> {
@@ -246,7 +342,7 @@ fn is_local(ip: IpAddr) -> bool {
 }
 
 /// Whether `address` can be a UDP tunnel's single peer.
-fn is_unicast(address: &SocketAddr) -> bool {
+pub(super) fn is_unicast(address: &SocketAddr) -> bool {
     let ip = address.ip();
     !ip.is_unspecified()
         && !ip.is_multicast()
@@ -274,14 +370,7 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
         return;
     };
     let (mut sender, mut receiver) = UdpTunnel::new(tunnel).split();
-    let start = Instant::now();
-    // The time of the last payload either way, in milliseconds from
-    // `start`.
-    let last = AtomicU64::new(0);
-    let touch = || {
-        let elapsed = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        last.store(elapsed, Ordering::Relaxed);
-    };
+    let activity = Idle::new();
     // Whether a payload is being written to the client, and whether the
     // relay is ending: a write cut short would leave part of a capsule on
     // the stream, which must then be aborted rather than finished.
@@ -292,7 +381,7 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
             loop {
                 match receiver.recv().await {
                     Some(Ok(payload)) => {
-                        touch();
+                        activity.touch();
                         if let Err(error) = socket.send(&payload).await
                             && is_fatal(&error)
                         {
@@ -311,14 +400,14 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
             loop {
                 match socket.recv(&mut buf).await {
                     Ok(n) => {
-                        touch();
+                        activity.touch();
                         sending.store(true, Ordering::Relaxed);
                         let sent = sender.send(&buf[..n]).await;
                         sending.store(false, Ordering::Relaxed);
                         if sent.is_err() {
                             return End::Abort;
                         }
-                        touch();
+                        activity.touch();
                         if stop.load(Ordering::Relaxed) {
                             return End::Finish;
                         }
@@ -329,20 +418,8 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
             }
         };
         let expiry = async {
-            let Some(idle) = idle else {
-                return std::future::pending().await;
-            };
-            loop {
-                let since = Duration::from_millis(last.load(Ordering::Relaxed));
-                // A deadline past what `Instant` holds never comes.
-                let Some(at) = start.checked_add(since).and_then(|t| t.checked_add(idle)) else {
-                    return std::future::pending().await;
-                };
-                if Instant::now() >= at {
-                    return End::Finish;
-                }
-                sleep_until(at).await;
-            }
+            activity.expired(idle).await;
+            End::Finish
         };
         tokio::pin!(outgoing, incoming, expiry);
         let end = tokio::select! {
@@ -368,9 +445,53 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
     }
 }
 
+/// When a payload last went through a tunnel.
+pub(super) struct Idle {
+    start: Instant,
+    /// In milliseconds from `start`.
+    last: AtomicU64,
+}
+
+impl Idle {
+    pub(super) fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            last: AtomicU64::new(0),
+        }
+    }
+
+    /// Notes a payload.
+    pub(super) fn touch(&self) {
+        let elapsed = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.last.store(elapsed, Ordering::Relaxed);
+    }
+
+    /// Waits until there was no payload for `limit`, for ever without one.
+    pub(super) async fn expired(&self, limit: Option<Duration>) {
+        let Some(limit) = limit else {
+            return std::future::pending().await;
+        };
+        loop {
+            let since = Duration::from_millis(self.last.load(Ordering::Relaxed));
+            // A deadline past what `Instant` holds never comes.
+            let Some(at) = self
+                .start
+                .checked_add(since)
+                .and_then(|t| t.checked_add(limit))
+            else {
+                return std::future::pending().await;
+            };
+            if Instant::now() >= at {
+                return;
+            }
+            sleep_until(at).await;
+        }
+    }
+}
+
 /// How a relay ends.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum End {
+pub(super) enum End {
     /// Close the response stream.
     Finish,
     /// Drop it without closing, which aborts it.

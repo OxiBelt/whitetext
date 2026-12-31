@@ -144,7 +144,7 @@
 //! `h1` `client::Client::connect_udp` and `server::UdpProxy`;
 //! `connect-udp-bind` adds `whitetext::connect_udp::bind`, bound UDP
 //! proxying (draft-ietf-masque-connect-udp-listen-16), and with `h1`
-//! `client::Client::bind_udp`; `connect-ip`
+//! `client::Client::bind_udp` and `server::UdpProxy::bind`; `connect-ip`
 //! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484), and with
 //! `h1` `client::Client::connect_ip` and `server::IpProxy`, whose tunnels
 //! carry the packets of the application or of its TUN interface, over TLS
@@ -315,7 +315,10 @@ pub mod multipart;
 pub mod patch;
 #[cfg(feature = "proxy-status")]
 pub mod proxy_status;
-#[cfg(all(feature = "forwarded", feature = "h1"))]
+#[cfg(all(
+    any(feature = "forwarded", feature = "connect-udp-bind"),
+    feature = "h1"
+))]
 mod random;
 #[cfg(feature = "h1")]
 pub mod server;

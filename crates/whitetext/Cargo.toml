@@ -232,7 +232,7 @@ capsule = ["sf", "whitetext-core/capsule"]
 connect-udp = ["capsule", "proxy-status", "whitetext-core/connect-udp"]
 # Bound UDP proxying (draft-ietf-masque-connect-udp-listen-16):
 # `whitetext::connect_udp::bind`, and with `h1` UDP tunnels to any number of
-# hosts: `Client::bind_udp`; enables `connect-udp`.
+# hosts: `Client::bind_udp` and `server::UdpProxy::bind`; enables `connect-udp`.
 connect-udp-bind = ["connect-udp", "whitetext-core/connect-udp-bind"]
 # Proxying IP in HTTP (RFC 9484): `whitetext::connect_ip`, and with `h1` IP
 # tunnels: `Client::connect_ip`, and the `server::IpProxy` service on a
