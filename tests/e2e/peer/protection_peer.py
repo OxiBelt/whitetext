@@ -1,6 +1,7 @@
 """A client and a server of message signatures (RFC 9421), encrypted content
-(RFC 8188) and HOBA (RFC 7486) over HTTP/1.1 with TLS, made of the packages
-http-message-signatures, http-ece and cryptography and independent of
+(RFC 8188), HOBA (RFC 7486) and Web Bot Auth
+(draft-ietf-webbotauth-httpsig-protocol-01) over HTTP/1.1 with TLS, made of the
+packages http-message-signatures, http-ece and cryptography and independent of
 whitetext, for the scenarios of tests/e2e/protection.py.
 
     protection_peer.py client <base> <case>
@@ -8,15 +9,17 @@ whitetext, for the scenarios of tests/e2e/protection.py.
 
 The cases, paths, keys and answers are those of `whitetext-e2e
 protection-client` and `protection-server`
-(crates/whitetext-e2e/src/protection.rs), but the client registers a HOBA key
+(crates/whitetext-e2e/src/protection.rs and bots.rs), but the client registers a HOBA key
 of its own. The other keys are those of the run's PKI (gen-pki.sh).
 """
 
 from __future__ import annotations
 
 import base64
+import datetime
 import hashlib
 import http.client
+import json
 import re
 import secrets
 import ssl
@@ -28,9 +31,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import http_ece
+import http_sf
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 from http_message_signatures import (
     HTTPMessageSigner,
     HTTPMessageVerifier,
@@ -47,6 +51,13 @@ CLIENT_KEY = "e2e-client"
 SERVER_KEY = "e2e-server"
 CONTENT_KEY = ("e2e-content", "whitetext-e2e material")
 CONTENT = b"a note"
+BOTS_PATH = "/bots"
+DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
+DIRECTORY_TYPE = "application/http-message-signatures-directory+json"
+# The servers whose directories have the key of the agent: that of whitetext
+# fetches this one's, and this one fetches that of whitetext.
+PYTHON_HOST = "protection-peer"
+OWN_HOST = "protection-http1-tls"
 DEVICE = "python"
 RECORD_SIZE = 24
 TIMEOUT = 10
@@ -193,6 +204,152 @@ def hashed_kid(key: rsa.RSAPublicKey) -> str:
     return encode(hashlib.sha256(key.public_bytes(serialization.Encoding.DER, form)).digest())
 
 
+# ---------------------------------------------------------- Web Bot Auth
+
+
+def public_jwk(key: Any) -> dict[str, str]:
+    """The required members of an Ed25519 key, in the order of RFC 7638."""
+    raw = key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return {"crv": "Ed25519", "kty": "OKP", "x": encode(raw)}
+
+
+def thumbprint(jwk: dict[str, str]) -> str:
+    required = {name: jwk[name] for name in ("crv", "kty", "x")}
+    return encode(hashlib.sha256(json.dumps(required, separators=(",", ":")).encode()).digest())
+
+
+class OneKey(HTTPSignatureKeyResolver):
+    """A key pair, or its public half, by its thumbprint."""
+
+    def __init__(self, public: Any, private: Any = None) -> None:
+        self.public, self.private = public, private
+        self.keyid = thumbprint(public_jwk(public))
+
+    def resolve_public_key(self, key_id: str) -> Any:
+        return self.public if key_id == self.keyid else None
+
+    def resolve_private_key(self, key_id: str) -> Any:
+        return self.private
+
+
+def in_a_minute() -> datetime.datetime:
+    return datetime.datetime.now() + datetime.timedelta(minutes=1)
+
+
+def agent_key(new: bool = False) -> OneKey:
+    """The key of the agent, or one that no URL provides."""
+    if new:
+        private = ed25519.Ed25519PrivateKey.generate()
+    else:
+        private = Keys().resolve_private_key(CLIENT_KEY)
+    return OneKey(private.public_key(), private)
+
+
+def component(name: str, parameters: dict[str, Any]) -> str:
+    """The identifier of a component, whose parameters are Strings."""
+    return f'"{name}"' + "".join(f';{key}="{value}"' for key, value in parameters.items())
+
+
+def sign_as_agent(url: str, agent: str, key: OneKey, asked: str | None = None) -> dict[str, str]:
+    """The fields with which the agent at the URL `agent` signs a GET of
+    `url`, as the `Accept-Signature` field `asked` wants."""
+    label, nonce = "agent", secrets.token_hex(16)
+    components = ["@method", "@authority", "@path"]
+    if asked is not None:
+        fields = http_sf.parse(asked.encode(), tltype="dictionary")
+        ((label, (wanted, parameters)),) = fields.items()
+        if parameters["tag"] != "web-bot-auth":
+            raise ValueError(asked)
+        nonce = parameters.get("nonce", nonce)
+        components += [component(*id) for id in wanted if id[0] not in components]
+    own = component("signature-agent", {"key": label})
+    if own not in components:
+        components.append(own)
+    headers = {"signature-agent": f'{label}="{agent}"'}
+    HTTPMessageSigner(signature_algorithm=CLIENT, key_resolver=key).sign(
+        SimpleNamespace(method="GET", url=url, headers=headers), key_id=key.keyid,
+        expires=in_a_minute(), nonce=nonce, label=label, tag="web-bot-auth", include_alg=False,
+        covered_component_ids=components)
+    return headers
+
+
+def provided_keys(url: str, response: Any, content: bytes) -> list[OneKey]:
+    """The keys of the directory at `url`, each of which has signed it."""
+    if response.status_code != 200 or response.headers["content-type"] != DIRECTORY_TYPE:
+        raise ValueError(f"{url}: no directory")
+    keys = []
+    for jwk in json.loads(content)["keys"]:
+        key = OneKey(ed25519.Ed25519PublicKey.from_public_bytes(decode(jwk["x"])))
+        if jwk["kid"] != key.keyid:
+            raise ValueError(f"{url}: {jwk['kid']} is not {key.keyid}")
+        keys.append(key)
+    for key in keys:
+        verifier = HTTPMessageVerifier(signature_algorithm=CLIENT, key_resolver=key)
+        results = verifier.verify(
+            response, expect_tag="http-message-signatures-directory", body=content,
+            require_components=('"@authority";req', "content-digest"))
+        if [result.parameters["keyid"] for result in results] != [key.keyid]:
+            raise ValueError(f"{url}: no proof")
+    return keys
+
+
+class BotServer:
+    """Knows agents by the URLs that provide their keys."""
+
+    def __init__(self, origin: str) -> None:
+        self.origin = origin
+        self.lock = threading.Lock()
+        self.nonces: set[str] = set()
+
+    def directory(self) -> tuple[bytes, dict[str, str]]:
+        """The key of the agent, with the proof that it is of this server."""
+        key = agent_key()
+        jwk = public_jwk(key.public) | {"kid": key.keyid, "use": "sig"}
+        content = json.dumps({"keys": [jwk]}).encode()
+        headers = {"content-type": DIRECTORY_TYPE, "cache-control": "max-age=60"}
+        request = SimpleNamespace(method="GET", url=self.origin + DIRECTORY_PATH, headers={})
+        HTTPMessageSigner(signature_algorithm=CLIENT, key_resolver=key).sign(
+            SimpleNamespace(status_code=200, headers=headers, request=request),
+            key_id=key.keyid, expires=in_a_minute(), label="proof", include_alg=False,
+            tag="http-message-signatures-directory",
+            covered_component_ids=('"@authority";req',), body=content)
+        return content, headers
+
+    def ask(self) -> str:
+        return ('asked=("@authority" "@path" "signature-agent";key="asked");created;expires'
+                f';nonce="{secrets.token_hex(16)}";tag="web-bot-auth"')
+
+    def check(self, request: Any) -> tuple[int, str]:
+        """The status for `request`, and the URL of its agent."""
+        fields = {name.lower(): value for name, value in request.headers.items()}
+        try:
+            signatures = http_sf.parse(fields["signature-input"].encode(), tltype="dictionary")
+            ((label, (_, parameters)),) = signatures.items()
+            agents = http_sf.parse(fields["signature-agent"].encode(), tltype="dictionary")
+            url = agents[label][0]
+            if not url.startswith("https://") or parameters["tag"] != "web-bot-auth":
+                raise ValueError(url)
+            base, _, path = url.removeprefix("https://").partition("/")
+            response, content = Client(f"https://{base}").post(f"/{path}", b"", {}, "GET")
+            for key in provided_keys(url, response, content):
+                if key.keyid == parameters["keyid"]:
+                    break
+            else:
+                raise ValueError(f"{url} does not provide the key")
+            verifier = HTTPMessageVerifier(signature_algorithm=CLIENT, key_resolver=key)
+            verifier.verify(
+                request, expect_tag="web-bot-auth",
+                require_components=("@authority", component("signature-agent", {"key": label})))
+        except (HTTPMessageSignaturesException, KeyError, ValueError) as error:
+            print(f"refused: {error!r}", file=sys.stderr, flush=True)
+            return 403, ""
+        with self.lock:
+            if parameters["nonce"] in self.nonces:
+                return 429, ""
+            self.nonces.add(parameters["nonce"])
+        return 200, url
+
+
 # ----------------------------------------------------------------- client
 
 
@@ -220,6 +377,8 @@ class Client:
     def run(self, case: str) -> tuple[int, bytes]:
         if case == "hoba":
             return self.hoba()
+        if case.startswith("bot"):
+            return self.bot(case)
         headers = {"content-type": "text/plain"}
         if case in ("signed", "changed", "unknown-key"):
             request = SimpleNamespace(
@@ -242,6 +401,28 @@ class Client:
         if response.headers.get("content-encoding") != "aes128gcm":
             raise ValueError("the content is not encrypted")
         return response.status_code, decrypt(content)
+
+    def bot(self, case: str) -> tuple[int, bytes]:
+        if case == "bot-directory":
+            response, content = self.post(DIRECTORY_PATH, b"", {}, "GET")
+            keys = provided_keys(self.base + DIRECTORY_PATH, response, content)
+            return response.status_code, f"{len(keys)} with a proof\n".encode()
+        name, _, port = self.address.partition(":")
+        host = OWN_HOST if name == PYTHON_HOST else PYTHON_HOST
+        agent = f"https://{host}:{port}{DIRECTORY_PATH}"
+        key = agent_key(new=case == "bot-other-key")
+        asked = None
+        if case == "bot-asked":
+            response, _ = self.post(BOTS_PATH, b"", {}, "GET")
+            if response.status_code != 403:
+                raise ValueError(f"{response.status_code} without a signature")
+            asked = response.headers["accept-signature"]
+        signed = self.base + ("/other" if case == "bot-changed" else BOTS_PATH)
+        headers = sign_as_agent(signed, agent, key, asked)
+        response, content = self.post(BOTS_PATH, b"", headers, "GET")
+        if case == "bot-repeated" and response.status_code == 200:
+            response, content = self.post(BOTS_PATH, b"", headers, "GET")
+        return response.status_code, content
 
     def hoba(self) -> tuple[int, bytes]:
         key = rsa.generate_private_key(65537, 2048)
@@ -290,6 +471,7 @@ class Client:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     hoba: HobaServer
+    bots: BotServer
 
     def setup(self) -> None:
         # In the thread of the connection.
@@ -331,6 +513,14 @@ class Handler(BaseHTTPRequestHandler):
                 status, content = 400, b"not for this server\n"
         self.answer(status, encrypt(content), {"content-encoding": "aes128gcm"})
 
+    def of_bot(self) -> None:
+        status, url = self.bots.check(SimpleNamespace(
+            method=self.command, url=self.bots.origin + self.path, headers=dict(self.headers)))
+        if status == 200:
+            self.answer(status, f"from {url}\n".encode(), {})
+        else:
+            self.answer(status, b"", {"accept-signature": self.bots.ask()})
+
     def authenticated(self) -> None:
         device = self.hoba.authenticate(self.headers.get("authorization", ""))
         if device is None:
@@ -345,6 +535,10 @@ class Handler(BaseHTTPRequestHandler):
             self.signed(body)
         elif self.path == ENCRYPTED_PATH:
             self.encrypted(body)
+        elif self.path == BOTS_PATH:
+            self.of_bot()
+        elif self.path == DIRECTORY_PATH:
+            self.answer(200, *self.bots.directory())
         elif self.path in (HOBA_PATH, WELL_KNOWN + "logout"):
             self.authenticated()
         elif self.path == WELL_KNOWN + "getchal" and self.command == "POST":
@@ -360,6 +554,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def server(port: int, host: str) -> None:
     Handler.hoba = HobaServer(f"https://{host}:{port}")
+    Handler.bots = BotServer(f"https://{host}:{port}")
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     context.load_cert_chain("/pki/server.crt", "/pki/server.key")
     listener = ThreadingHTTPServer(("", port), Handler)
