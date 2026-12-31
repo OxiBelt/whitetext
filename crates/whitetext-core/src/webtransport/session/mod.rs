@@ -252,6 +252,8 @@ struct Theirs {
 /// exchange(&mut client, &mut server);
 ///
 /// let id = client.open(Direction::Bidirectional)?;
+/// // The server learns of the stream, and lets the client send on it.
+/// exchange(&mut client, &mut server);
 /// assert_eq!(client.write(id, b"ping")?, 4);
 /// client.finish(id)?;
 /// exchange(&mut client, &mut server);
@@ -265,9 +267,8 @@ struct Theirs {
 /// ```
 ///
 /// Memory is bounded by the [`Config`], or by limits in settings that are
-/// greater, for what the peer sends, and by
-/// about 64 KiB of output, beyond which writes are refused, for what it does
-/// not read.
+/// greater, for what the peer sends, and by about 64 KiB of output, beyond
+/// which writes are refused, for what it does not read.
 #[derive(Debug)]
 pub struct Session {
     role: Role,
