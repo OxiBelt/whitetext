@@ -17,7 +17,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use tokio::net::UdpSocket;
-use whitetext::connect_udp::ecn_dscp::{Contexts, Dscp, Ecn, Marking};
+use whitetext::connect_udp::ecn_dscp::{Contexts, Dscp, Marking};
 use whitetext::connect_udp::{MarkedUdpTunnel, Target, Template};
 use whitetext::server::{EcnDscp, UdpDirection};
 
@@ -62,6 +62,7 @@ pub(crate) async fn echo(socket: UdpSocket) -> io::Result<()> {
         ControlMessageOwned, MsgFlags, SockaddrIn, recvmsg, setsockopt, sockopt,
     };
     use tokio::io::Interest;
+    use whitetext::connect_udp::ecn_dscp::Ecn;
 
     setsockopt(&socket, sockopt::IpRecvTos, &true)?;
     let mut buf = vec![0; 65536];
