@@ -151,6 +151,10 @@ pub enum ErrorKind {
     /// section is invalid, it is over a limit, or it is cut short.
     #[cfg(feature = "multipart")]
     Multipart(whitetext_core::multipart::Error),
+    /// A `byterange_patch::PatchSender` was given a part or data that the
+    /// patch cannot have.
+    #[cfg(feature = "byterange-patch")]
+    ByterangePatch(whitetext_core::byterange_patch::WriteError),
     /// A form (RFC 7578) does not parse, is over a limit or cut short, or is
     /// not `multipart/form-data`.
     #[cfg(feature = "form-data")]
@@ -387,6 +391,8 @@ impl fmt::Display for Error {
             ErrorKind::ContentCoding(error) => error.fmt(f),
             #[cfg(feature = "multipart")]
             ErrorKind::Multipart(error) => error.fmt(f),
+            #[cfg(feature = "byterange-patch")]
+            ErrorKind::ByterangePatch(error) => error.fmt(f),
             #[cfg(feature = "form-data")]
             ErrorKind::Form(error) => error.fmt(f),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
@@ -437,6 +443,8 @@ impl std::error::Error for Error {
             ErrorKind::ContentCoding(error) => Some(error),
             #[cfg(feature = "multipart")]
             ErrorKind::Multipart(error) => Some(error),
+            #[cfg(feature = "byterange-patch")]
+            ErrorKind::ByterangePatch(error) => Some(error),
             #[cfg(feature = "form-data")]
             ErrorKind::Form(error) => Some(error),
             #[cfg(all(feature = "resumable-upload", feature = "h1"))]
