@@ -192,6 +192,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_proxy::masque_templates,
     ),
     (
+        "udp_ecn_dscp",
+        crate::udp_ecn_dscp,
+        crate::seeds_proxy::udp_ecn_dscp,
+    ),
+    (
         "connect_ip_packets",
         crate::connect_ip_packets,
         crate::seeds_proxy::connect_ip_packets,

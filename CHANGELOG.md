@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the target `udp_ecn_dscp`, the field, the capsules and both ends
+  of UDP tunnels with ECN and DSCP
+  (draft-ietf-masque-connect-udp-ecn-dscp-02).
 - `whitetext`: with `h1` and the `connect-udp-ecn-dscp` feature,
   `server::UdpProxy::ecn_dscp` keeps the ECN and DSCP bits of the packets
   in both directions (draft-ietf-masque-connect-udp-ecn-dscp-02) for
