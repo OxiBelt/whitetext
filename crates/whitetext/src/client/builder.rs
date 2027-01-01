@@ -22,6 +22,8 @@ use super::Dictionaries;
 use super::Hsts;
 #[cfg(feature = "cache")]
 use super::MemoryCache;
+#[cfg(feature = "ratelimit")]
+use super::RateLimits;
 #[cfg(feature = "redirect")]
 use super::RedirectPolicy;
 #[cfg(feature = "alt-svc")]
@@ -109,6 +111,9 @@ pub(super) struct Config {
     /// Sends hints to the origins that opted in to them.
     #[cfg(all(feature = "client-hints", feature = "tls"))]
     pub(super) client_hints: Option<ClientHints>,
+    /// Keeps requests to the quotas that servers report.
+    #[cfg(feature = "ratelimit")]
+    pub(super) rate_limits: Option<RateLimits>,
     /// Asks for encoded responses and decodes them.
     #[cfg(feature = "compression")]
     pub(super) decompress: Option<DecodeOptions>,
@@ -169,6 +174,8 @@ impl Default for Config {
             hsts: None,
             #[cfg(all(feature = "client-hints", feature = "tls"))]
             client_hints: None,
+            #[cfg(feature = "ratelimit")]
+            rate_limits: None,
             #[cfg(feature = "compression")]
             decompress: None,
             #[cfg(feature = "ece")]

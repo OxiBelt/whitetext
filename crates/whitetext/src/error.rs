@@ -62,6 +62,11 @@ pub enum ErrorKind {
     /// WebSocket connection closed without the closing handshake (status
     /// 1006, RFC 6455 §7.1.5).
     ConnectionClosed,
+    /// The request was not sent, since it would exceed what the server said
+    /// is left of a quota: how long it would have to wait for more, which is
+    /// longer than `client::RateLimits::max_wait`.
+    #[cfg(all(feature = "ratelimit", feature = "h1"))]
+    RateLimited(std::time::Duration),
     /// An interim response could not be sent: its status is not 1xx or is
     /// 100 (Continue) or 101 (Switching Protocols), which the server sends
     /// itself, or the final response was already sent.
@@ -381,6 +386,10 @@ impl fmt::Display for Error {
             #[cfg(feature = "ws")]
             ErrorKind::WebSocketHandshake(error) => {
                 write!(f, "WebSocket handshake failed: {error}")
+            }
+            #[cfg(all(feature = "ratelimit", feature = "h1"))]
+            ErrorKind::RateLimited(wait) => {
+                write!(f, "no quota left for {} s", wait.as_secs_f32().ceil())
             }
             ErrorKind::Informational => f.write_str("interim response not sent"),
             #[cfg(all(feature = "auth", feature = "h1"))]

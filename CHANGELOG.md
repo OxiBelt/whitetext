@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `client::RateLimits` and `client::Builder::rate_limits`
+  (`ratelimit`): requests wait until they are within the quotas that servers
+  reported in `RateLimit` or `Retry-After`, or fail with the new
+  `ErrorKind::RateLimited` if that takes too long. Off unless it is set.
 - `whitetext`: `server::RateLimit` (`ratelimit`) enforces quotas,
   `server::QuotaRule`, by user, method or a hidden key, answers requests
   over one with 429 and the problem type `quota-exceeded`, and tells clients

@@ -586,9 +586,8 @@ async fn handle(
         Reason::Stale
     };
     let conditional = hit.policy.revalidation_request(&head);
-    let sent = clock::now();
     let result = transmit(client, cache, &hit, &conditional, body, on_informational).await;
-    let (response, status) = match result {
+    let (response, status, sent) = match result {
         Ok(answer) => answer,
         Err(error) => {
             let now = clock::now();
@@ -670,7 +669,8 @@ async fn handle(
 /// Sends `conditional`, which revalidates `hit`. With the feature
 /// `delta-codings` it may ask for a delta; a response with one is returned
 /// as the 200 that it stands for, with the status that it had. If it cannot
-/// be used, the request is sent again without asking.
+/// be used, the request is sent again without asking. The last value is when
+/// the request was sent.
 async fn transmit(
     client: &Client,
     cache: &MemoryCache,
@@ -678,25 +678,25 @@ async fn transmit(
     conditional: &RequestHead,
     body: Body,
     on_informational: Option<&OnInformational>,
-) -> Result<(Response<Body>, Option<StatusCode>), Error> {
+) -> Result<(Response<Body>, Option<StatusCode>, HttpDate), Error> {
     #[cfg(feature = "delta-codings")]
     if body.is_empty()
         && let Some(asking) = cache.ask_delta(hit, conditional, clock::now())
     {
         let request = Request::new(asking, Body::empty());
-        let response = client.transmit(request, on_informational).await?;
+        let (response, sent) = client.transmit(request, on_informational).await?;
         if response.status() != StatusCode::IM_USED {
-            return Ok((response, None));
+            return Ok((response, None, sent));
         }
         if let Some(response) = cache.undo_delta(hit, response).await? {
-            return Ok((response, Some(StatusCode::IM_USED)));
+            return Ok((response, Some(StatusCode::IM_USED), sent));
         }
     }
     #[cfg(not(feature = "delta-codings"))]
     let _ = (cache, hit);
     let request = Request::new(conditional.clone(), body);
-    let response = client.transmit(request, on_informational).await?;
-    Ok((response, None))
+    let (response, sent) = client.transmit(request, on_informational).await?;
+    Ok((response, None, sent))
 }
 
 /// The fields that describe request content (RFC 9110 §8), which the key
@@ -754,7 +754,7 @@ async fn forward(
     on_informational: Option<&OnInformational>,
 ) -> Result<Response<Body>, Error> {
     let request_head = (!head.method.is_safe()).then(|| head.clone());
-    let response = client
+    let (response, _) = client
         .transmit(Request::new(head, body), on_informational)
         .await?;
     if let Some(request_head) = request_head {
@@ -781,8 +781,7 @@ async fn fetch(
     on_informational: Option<&OnInformational>,
     reason: Reason,
 ) -> Result<(Response<Body>, Source, Handling), Error> {
-    let sent = clock::now();
-    let response = client
+    let (response, sent) = client
         .transmit(Request::new(head.clone(), body), on_informational)
         .await?;
     let received = clock::now();

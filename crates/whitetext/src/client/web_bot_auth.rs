@@ -2,8 +2,9 @@
 //! (draft-ietf-webbotauth-httpsig-protocol-01).
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use whitetext_core::date::HttpDate;
 use whitetext_core::{HeaderName, Method, Request, RequestHead, Response, Scheme, StatusCode};
 use whitetext_security::signatures::SignatureParams;
 
@@ -50,6 +51,16 @@ impl Origins {
         };
         let lasting = asked.lasting();
         std::mem::replace(asked, lasting)
+    }
+
+    /// Takes back what no request was signed with, unless `origin` asked for
+    /// something else since then.
+    fn put_back(&mut self, origin: &str, unused: Asked) {
+        if let Some(asked) = self.asked.get_mut(origin)
+            && *asked == unused.lasting()
+        {
+            *asked = unused;
+        }
     }
 }
 
@@ -117,6 +128,10 @@ impl Bot {
         let is_signed = head.scheme == Some(Scheme::HTTPS) && head.method != Method::CONNECT;
         is_signed.then_some(Agent { bot: self, signer })
     }
+
+    fn origins(&self) -> MutexGuard<'_, Origins> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// The agent that a request is from.
@@ -127,9 +142,12 @@ pub(super) struct Agent<'a> {
 
 /// The signature of one request.
 pub(super) struct Attempt<'a> {
+    bot: &'a Bot,
     signer: &'a BotSigner,
-    only_when_asked: bool,
-    asked: Asked,
+    origin: Option<String>,
+    /// What the server asked for in its last response, until the request is
+    /// signed. `None` to look up what the origin asked for before.
+    asked: Option<Asked>,
     sent: Option<SignatureParams>,
     /// The head as it was signed, with the fields that the client adds.
     unsigned: Option<RequestHead>,
@@ -143,50 +161,63 @@ impl Attempt<'_> {
         body: &Body,
     ) -> Result<(), MessageSignatureError> {
         self.unsigned = Some(head.clone());
-        self.sent = self.signer.answer_head(head, body, &self.asked)?;
-        if self.sent.is_none() && !self.only_when_asked {
+        // Only now: the request may have waited before.
+        let asked = self.asked.take().unwrap_or_else(|| {
+            let origin = self.origin.as_ref();
+            origin.map_or_else(Asked::default, |origin| self.bot.origins().take(origin))
+        });
+        self.sent = self.signer.answer_head(head, body, &asked)?;
+        if self.sent.is_none() && !self.bot.only_when_asked {
             self.sent = Some(self.signer.sign_head(head, body)?);
         }
         Ok(())
     }
 }
 
+impl Drop for Attempt<'_> {
+    /// A nonce is still good if the request was given up before it was
+    /// signed.
+    fn drop(&mut self) {
+        if let (Some(asked), Some(origin)) = (self.asked.take(), &self.origin) {
+            self.bot.origins().put_back(origin, asked);
+        }
+    }
+}
+
 impl Agent<'_> {
+    fn attempt(&self, origin: Option<String>, asked: Option<Asked>) -> Attempt<'_> {
+        Attempt {
+            bot: self.bot,
+            signer: self.signer,
+            origin,
+            asked,
+            sent: None,
+            unsigned: None,
+        }
+    }
+
     /// Sends `request` with a signature, and once more if the server wants
-    /// another one.
+    /// another one; the response, and when its request was sent.
     pub(super) async fn exchange(
         self,
         client: &Client,
         request: Request<Body>,
         on_informational: Option<&OnInformational>,
-    ) -> Result<Response<Body>, Error> {
-        let origins = || {
-            self.bot
-                .asked
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-        };
+    ) -> Result<(Response<Body>, HttpDate), Error> {
         let origin = origin_of(&request.head);
-        let asked = origin.as_ref().map(|origin| origins().take(origin));
-        let mut attempt = Attempt {
-            signer: self.signer,
-            only_when_asked: self.bot.only_when_asked,
-            asked: asked.unwrap_or_default(),
-            sent: None,
-            unsigned: None,
-        };
+        let mut attempt = self.attempt(origin.clone(), None);
         // Any other method needs the caller (RFC 9110 §9.2.2).
         let replay = request
             .body
             .try_clone()
             .filter(|_| request.head.method.is_idempotent())
             .map(|body| Request::new(request.head.clone(), body));
-        let response = client
+        let (response, sent_at) = client
             .transmit_once(request, on_informational, Some(&mut attempt))
             .await?;
         let asked = Asked::from_headers(&response.head.headers, self.signer);
         if asked.is_empty() {
-            return Ok(response);
+            return Ok((response, sent_at));
         }
         let sent = attempt.sent.take();
         let mut head = attempt.unsigned.take();
@@ -208,27 +239,29 @@ impl Agent<'_> {
         });
         let Some(request) = replay else {
             if let Some(origin) = origin {
-                origins().insert(origin, asked);
+                self.bot.origins().insert(origin, asked);
             }
-            return Ok(response);
+            return Ok((response, sent_at));
         };
         drop(response);
         if let Some(origin) = &origin {
-            origins().insert(origin.clone(), asked.lasting());
+            let lasting = asked.lasting();
+            self.bot.origins().insert(origin.clone(), lasting);
         }
-        let mut attempt = Attempt { asked, ..attempt };
-        let response = client
+        let mut attempt = self.attempt(origin.clone(), Some(asked));
+        let (response, sent_at) = client
             .transmit_once(request, on_informational, Some(&mut attempt))
             .await?;
         let asked = Asked::from_headers(&response.head.headers, self.signer);
         if let Some(origin) = origin.filter(|_| !asked.is_empty()) {
-            origins().insert(origin, asked);
+            self.bot.origins().insert(origin, asked);
         }
-        Ok(response)
+        Ok((response, sent_at))
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -242,5 +275,41 @@ mod tests {
         assert_eq!(origins.asked.len(), MAX_ORIGINS);
         assert_eq!(origins.order.len(), MAX_ORIGINS);
         assert!(!origins.asked.contains_key("0"));
+    }
+
+    #[cfg(feature = "rustcrypto")]
+    #[test]
+    fn unused_nonces_are_put_back() {
+        use crate::{HeaderMap, HeaderValue};
+        use whitetext_security::crypto::rustcrypto::provider;
+        use whitetext_security::crypto::{PrivateKeyFormat, SignatureAlgorithm};
+        use whitetext_security::signatures::ACCEPT_SIGNATURE;
+        use whitetext_security::web_bot_auth::AgentUrl;
+
+        let ed25519 = provider().signature(SignatureAlgorithm::Ed25519).unwrap();
+        let key = ed25519.signing_key(PrivateKeyFormat::Raw, &[1; 32]);
+        let agent = AgentUrl::parse("https://bot.example/keys").unwrap();
+        let signer = BotSigner::new(provider(), key.unwrap(), agent);
+        let asked = |nonce: &str| {
+            let value = format!(r#"a=("@authority");nonce="{nonce}";tag="web-bot-auth""#);
+            let mut headers = HeaderMap::new();
+            headers.insert(ACCEPT_SIGNATURE, HeaderValue::try_from(value).unwrap());
+            let asked = Asked::from_headers(&headers, &signer);
+            assert!(!asked.is_empty());
+            asked
+        };
+        let mut origins = Origins::default();
+        // An origin that was forgotten stays so.
+        origins.put_back("a", asked("1"));
+        assert!(origins.asked.is_empty());
+        origins.insert("a".into(), asked("1"));
+        let unused = origins.take("a");
+        origins.put_back("a", unused.clone());
+        assert!(origins.take("a") == asked("1"));
+        // A newer nonce stays.
+        origins.insert("a".into(), asked("2"));
+        origins.put_back("a", unused);
+        assert!(origins.take("a") == asked("2"));
+        assert!(origins.take("a") == asked("2").lasting());
     }
 }
