@@ -86,8 +86,8 @@ type Log = Arc<Mutex<Vec<String>>>;
 /// - `/nonce` refuses signatures without the last nonce that it gave, and
 ///   `/fresh` those without any that do not cover `user-agent` too, and
 ///   gives a nonce each time;
-/// - `/limited` is as `/insist`, with a 429 (Too Many Requests) that says to
-///   wait for a second;
+/// - `/later` refuses signatures without its nonce with a 429 (Too Many
+///   Requests) that says to wait for a second;
 /// - `/key` asks for the signature of another key, `/login` does not take
 ///   the credentials;
 /// - `/to?` redirects.
@@ -103,6 +103,8 @@ fn answer(head: &RequestHead, nonces: &mut Vec<String>) -> Response<Body> {
     let covers = signature
         .as_ref()
         .is_some_and(|(_, _, components)| components.iter().any(|name| name == "user-agent"));
+    let nonce = signature.and_then(|(_, nonce, _)| nonce);
+    let is_later = nonce.as_deref() == Some("later");
     let mut status = StatusCode::OK;
     match path.path() {
         "/ask" => ask(None),
@@ -110,8 +112,8 @@ fn answer(head: &RequestHead, nonces: &mut Vec<String>) -> Response<Body> {
             ask(None);
             status = StatusCode::FORBIDDEN;
         }
-        "/limited" if !covers => {
-            ask(None);
+        "/later" if !is_later => {
+            ask(Some("later"));
             let second = HeaderValue::from_static("1");
             response.headers.insert(HeaderName::RETRY_AFTER, second);
             status = StatusCode::TOO_MANY_REQUESTS;
@@ -121,7 +123,6 @@ fn answer(head: &RequestHead, nonces: &mut Vec<String>) -> Response<Body> {
             status = StatusCode::FORBIDDEN;
         }
         "/nonce" => {
-            let nonce = signature.and_then(|(_, nonce, _)| nonce);
             if nonce.is_none() || nonce != nonces.pop() {
                 let nonce = format!("nonce-{}", nonces.len());
                 ask(Some(&nonce));
@@ -244,15 +245,19 @@ async fn keeps_to_the_quotas_of_the_server() {
     let (base, log) = start(true).await;
     let client = builder().rate_limits(RateLimits::new()).build();
     let started = std::time::Instant::now();
-    assert_eq!(get(&client, &base, "/limited").await, StatusCode::OK);
+    assert_eq!(get(&client, &base, "/later").await, StatusCode::OK);
     assert!(started.elapsed() >= Duration::from_millis(900));
-    assert_eq!(seen(&log), ["/limited bot", "/limited ask"]);
+    assert_eq!(seen(&log), ["/later bot", "/later ask"]);
 
     let limits = RateLimits::new().max_wait(Duration::ZERO);
     let client = builder().rate_limits(limits).build();
-    let error = client.get(&format!("{base}/limited")).await.unwrap_err();
+    let error = client.get(&format!("{base}/later")).await.unwrap_err();
     assert!(matches!(error.kind(), ErrorKind::RateLimited(_)), "{error}");
-    assert_eq!(seen(&log), ["/limited bot"]);
+    assert_eq!(seen(&log), ["/later bot"]);
+    // The nonce was not used, and is good for the next request.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(get(&client, &base, "/later").await, StatusCode::OK);
+    assert_eq!(seen(&log), ["/later ask"]);
 }
 
 /// What a server asks for besides the nonce holds for later requests, also
