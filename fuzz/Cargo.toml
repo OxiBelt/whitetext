@@ -38,6 +38,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "connect-ip",
   "connect-tcp",
   "connect-udp",
+  "connect-udp-ecn-dscp",
   "content-disposition",
   "cookie",
   "credential-protection",
@@ -568,6 +569,13 @@ bench = false
 [[bin]]
 name = "masque_templates"
 path = "fuzz_targets/masque_templates.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "udp_ecn_dscp"
+path = "fuzz_targets/udp_ecn_dscp.rs"
 test = false
 doc = false
 bench = false

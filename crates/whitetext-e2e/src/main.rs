@@ -46,7 +46,8 @@
 //! - `proxy-server <protocol> <port>`,
 //!   `udp-client <protocol> <template> <target> [compressed]` and
 //!   `tcp-client <protocol> <template> <target>`: the proxy and tunnel
-//!   scenarios ([`proxy`]);
+//!   scenarios ([`proxy`]), and `udp-ecn-client`, with the same arguments,
+//!   ECN and DSCP in UDP tunnels ([`markings`]);
 //! - `ip-server <protocol> <port> <stack>` and
 //!   `ip-client <protocol> <template> <stack> [compressed]`: IP proxying
 //!   ([`tunnels`]);
@@ -126,6 +127,7 @@ mod forms;
 mod groupware;
 mod hints;
 mod identity;
+mod markings;
 mod patches;
 mod protection;
 mod proxy;
@@ -348,6 +350,10 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        ["udp-ecn-client", protocol, template, target] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(markings::client(protocol, template, target)),
+            Err(code) => code,
+        },
         ["tcp-client", protocol, template, target] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(proxy::tcp_client(protocol, template, target)),
             Err(code) => code,

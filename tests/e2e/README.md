@@ -642,6 +642,16 @@ routes.
   `CONNECT`. `connect-udp-compressed` sends 20 datagrams with compression
   (draft-ietf-masque-http-datagram-compression-02) at both ends, checks
   every echo, and that each end defined contexts that the other took.
+- **ECN and DSCP in UDP tunnels**
+  (draft-ietf-masque-connect-udp-ecn-dscp-02): `whitetext-e2e
+  udp-ecn-client` opens a tunnel with the extension to a second echo on the
+  peer's loopback (`127.0.0.1:9002`), which reads the TOS byte of each
+  packet from the kernel, answers with it, and marks its answer CE where
+  the packet was ECT(1). The client sends EF with ECT(1), assigned in its
+  request, AF41 with ECT(0), assigned by capsule, CE and no marking, and
+  prints each as sent, as the echo saw it and as it came back. The proxy
+  passes EF and maps AF41 to AF42 and back. No other implementation of the
+  draft was found to run against.
 - **TCP proxying** (CONNECT-TCP, draft-ietf-httpbis-connect-tcp-18):
   `whitetext-e2e tcp-client` opens a tunnel with the default template to
   the TCP echo on the peer's loopback (`127.0.0.1:9001`), sends `BODY` in a
@@ -660,8 +670,9 @@ routes.
   sends CONNECT-TCP requests to `/no-continue` and the template's path,
   where the peer's `TcpProxy` has `send_continue(false)`. curl's `GET
   /forwarded` gets the element as whitetext parsed and wrote it, and the
-  whitetext UDP and TCP clients tunnel through them. Neither proxy forwards
-  an HTTP/2 extended `CONNECT`, so HTTP/2 tunnels reach the peer directly.
+  whitetext UDP (with and without ECN and DSCP) and TCP clients tunnel
+  through them. Neither proxy forwards an HTTP/2 extended `CONNECT`, so
+  HTTP/2 tunnels reach the peer directly.
 
 ## IP proxying scenarios
 

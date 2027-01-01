@@ -47,7 +47,7 @@ async fn not_found(_: Request<Body>) -> Response<Body> {
     Response::new(ResponseHead::new(StatusCode::NOT_FOUND), Body::empty())
 }
 
-/// A proxy with compression, and its template.
+/// A proxy with compression (and ECN, where it can), and its template.
 async fn proxy() -> Template {
     let builder = Server::builder();
     #[cfg(feature = "extended-connect")]
@@ -59,6 +59,8 @@ async fn proxy() -> Template {
     let proxy = UdpProxy::new(template.clone(), not_found)
         .allow(|addr| addr.ip().is_loopback())
         .datagram_compression(COMPRESSION);
+    #[cfg(feature = "connect-udp-ecn-dscp")]
+    let proxy = proxy.ecn_dscp(whitetext::server::EcnDscp::ecn_only());
     tokio::spawn(listener.serve(proxy));
     template
 }
@@ -197,5 +199,34 @@ async fn payloads_over_the_limit_of_a_client_are_dropped() {
         }
         let received = within(tunnel.recv()).await.unwrap().unwrap();
         assert_eq!(received, [1; 100]);
+    }
+}
+
+/// A tunnel uses one of the two extensions.
+#[cfg(all(target_os = "linux", feature = "connect-udp-ecn-dscp"))]
+#[tokio::test]
+async fn tunnels_with_markings_are_not_compressed() {
+    use whitetext::HeaderName;
+    use whitetext::connect_udp::ecn_dscp::{Contexts, Dscp, Ecn, Marking};
+
+    let (template, peer) = (proxy().await, echo_peer().await);
+    let mut headers = HeaderMap::new();
+    COMPRESSION.offer(Layout::Opaque, &mut headers);
+    let markings = Contexts::client(&[]).field_value();
+    headers.append(HeaderName::ECN_DSCP_CONTEXT_ID, markings);
+    for client in clients(|builder| builder.datagram_compression(COMPRESSION)) {
+        let (_, response) = raw_tunnel(&client, &template, &peer, headers.clone()).await;
+        assert!(response.get(HeaderName::ECN_DSCP_CONTEXT_ID).is_some());
+        assert!(response.get(HeaderName::HTTP_DATAGRAM_CONTEXTS).is_none());
+
+        let opened = client.connect_udp_marked(&template, &peer, Contexts::client(&[]));
+        let mut tunnel = within(opened).await.unwrap();
+        assert!(tunnel.is_enabled());
+        for sent in (0..30).map(payload) {
+            let marking = Marking::new(Dscp::DEFAULT, Ecn::Ect1);
+            tunnel.send(&sent, marking).await.unwrap();
+            let (received, _) = within(tunnel.recv()).await.unwrap().unwrap();
+            assert_eq!(received, sent);
+        }
     }
 }

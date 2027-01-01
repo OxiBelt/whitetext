@@ -1,6 +1,7 @@
 """Scenarios of proxies and tunnels: Forwarded (RFC 7239), Proxy-Status
 (RFC 9209), CDN-Loop (RFC 8586), well-known URIs (RFC 8615), UDP
-proxying (RFC 9297, RFC 9298), TCP proxying (CONNECT-TCP,
+proxying (RFC 9297, RFC 9298) with ECN and DSCP
+(draft-ietf-masque-connect-udp-ecn-dscp-02), TCP proxying (CONNECT-TCP,
 draft-ietf-httpbis-connect-tcp-18) and binary HTTP messages (RFC 9292).
 
 `e2e.py` adds them to every suite, as `Scenario.extension`, for the
@@ -22,6 +23,10 @@ reachable as `whitetext-proxy-<protocol>` on port `WHITETEXT_PORT`:
 - `connect-udp-compressed`: the same with 20 datagrams, which both ends
   compress (draft-ietf-masque-http-datagram-compression-02); the client
   checks every echo, and that both ends defined contexts;
+- `udp-ecn-dscp`: `whitetext-e2e udp-ecn-client` opens a UDP tunnel that
+  keeps the ECN and DSCP bits to the peer's marked echo, which reads them
+  from its packets and answers ECT(1) with CE; the bits that were sent,
+  that the echo saw and that came back must be `MARKINGS`;
 - `connect-tcp`: `whitetext-e2e tcp-client` opens a TCP tunnel through
   the peer to its own TCP echo, sends `BODY` and `FINAL_DATA` (a FIN),
   reads `echo:` and `BODY` until the echo's `FINAL_DATA`, then asks for a
@@ -53,7 +58,7 @@ import subprocess
 
 PROXY_EXTENSIONS = (
     "well-known", "cdn-loop", "proxy-status", "bhttp", "connect-udp", "connect-udp-compressed",
-    "connect-tcp", "forwarded",
+    "udp-ecn-dscp", "connect-tcp", "forwarded",
 )
 
 # The protocols of the scenarios.
@@ -70,6 +75,11 @@ WELL_KNOWN_PATH = "/.well-known/whitetext-e2e"
 WELL_KNOWN_BODY = "whitetext-e2e well-known\n"
 UDP_TARGET = "127.0.0.1:9000"
 TEMPLATE_PATH = "/.well-known/masque/udp/{target_host}/{target_port}/"
+# The marked UDP echo, and the TOS bytes of the `udp-ecn-dscp` scenarios:
+# what the client sent, what the echo saw and what the client got back. EF
+# passes, ECT(1) comes back as CE, and the proxy maps AF41 to AF42 and back.
+MARKED_UDP_TARGET = "127.0.0.1:9002"
+MARKINGS = ("b9 b9 bb", "8a 92 8a", "03 03 03", "00 00 00")
 TCP_TARGET = "127.0.0.1:9001"
 TCP_TEMPLATE_PATH = "/.well-known/masque/tcp/{target_host}/{target_port}/"
 # The status and `Proxy-Status` error of the peer's refusal of a
@@ -95,7 +105,8 @@ def scenarios(suite: str, protocols: list[str]) -> list[tuple[str, str, str, str
         for client, extension in (
             ("curl", "well-known"), ("whitetext", "well-known"), ("curl", "cdn-loop"),
             ("curl", "proxy-status"), ("curl", "bhttp"), ("whitetext", "connect-udp"),
-            ("whitetext", "connect-udp-compressed"), ("whitetext", "connect-tcp"),
+            ("whitetext", "connect-udp-compressed"), ("whitetext", "udp-ecn-dscp"),
+            ("whitetext", "connect-tcp"),
         ):
             result.append((
                 f"{client} -> whitetext ({protocol}, {extension})",
@@ -106,7 +117,8 @@ def scenarios(suite: str, protocols: list[str]) -> list[tuple[str, str, str, str
             continue
         for client, extension in (
             ("curl", "forwarded"), ("whitetext", "connect-udp"),
-            ("whitetext", "connect-udp-compressed"), ("whitetext", "connect-tcp"),
+            ("whitetext", "connect-udp-compressed"), ("whitetext", "udp-ecn-dscp"),
+            ("whitetext", "connect-tcp"),
         ):
             result.append((
                 f"{client} -> {suite} -> whitetext ({protocol}, {extension})",
@@ -297,6 +309,16 @@ def check_udp(version: str, status: int, output: str, errors: str, body: str) ->
     if status != 0:
         return f"udp-client exited with {status}: {errors.strip()}"
     expected = f"echo:{body}\n{version}"
+    if output != expected:
+        return f"read {output!r}, expected {expected!r}"
+    return None
+
+
+def check_markings(version: str, status: int, output: str, errors: str) -> str | None:
+    """The TOS bytes of the marked UDP tunnel, and the HTTP version."""
+    if status != 0:
+        return f"udp-ecn-client exited with {status}: {errors.strip()}"
+    expected = "\n".join((*MARKINGS, version))
     if output != expected:
         return f"read {output!r}, expected {expected!r}"
     return None

@@ -82,12 +82,14 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "alt-svc",
     "origin-frame",
     "secondary-certificates",
-    # The proxy and tunnel scenarios (src/proxy.rs, src/tunnels.rs).
+    # The proxy and tunnel scenarios (src/proxy.rs, src/markings.rs,
+    # src/tunnels.rs).
     "bhttp",
     "cdn-loop",
     "connect-ip",
     "connect-tcp",
     "connect-udp",
+    "connect-udp-ecn-dscp",
     # The compressed tunnels.
     "datagram-compression",
     "forwarded",
@@ -125,6 +127,10 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "unencoded-digest",
 ] }
 tokio = { workspace = true, features = ["rt", "macros", "net", "time"] }
+
+# The UDP peer that reads the TOS byte of its packets (src/markings.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["net", "uio"] }
 
 [lints]
 workspace = true
