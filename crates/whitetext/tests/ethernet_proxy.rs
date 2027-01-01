@@ -228,17 +228,21 @@ async fn cleartext_needs_permission() {
     }
 }
 
+/// An idle timeout that is long next to the time between frames, so that a
+/// busy machine that stops a test for a while does not end a tunnel early.
+const IDLE: Duration = Duration::from_secs(2);
+
 #[tokio::test]
 async fn idle_tunnels_end() {
     let (proxy, mut ports) = proxy(template(1));
-    let port = start(proxy.idle_timeout(Some(Duration::from_millis(500)))).await;
+    let port = start(proxy.idle_timeout(Some(IDLE))).await;
     for client in clients() {
         let mut tunnel = open(&client, port).await.unwrap();
         let mut segment = within(ports.recv()).await.unwrap();
         let start = tokio::time::Instant::now();
-        // Frames either way keep it open.
-        for n in 0..4 {
-            tokio::time::sleep(Duration::from_millis(250)).await;
+        // Frames either way keep it open for longer than that.
+        for n in 0..5 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
             let frame = frame(host(1), host(2), &[n]);
             if n % 2 == 0 {
                 segment.into.send(frame).await.unwrap();
@@ -249,14 +253,14 @@ async fn idle_tunnels_end() {
             }
         }
         assert!(within(tunnel.recv()).await.is_none());
-        assert!(start.elapsed() >= Duration::from_millis(1400));
+        assert!(start.elapsed() >= Duration::from_millis(4400));
     }
 }
 
 #[tokio::test]
 async fn dropped_frames_keep_no_tunnel_open() {
     let (proxy, mut ports) = proxy(template(1));
-    let port = start(proxy.idle_timeout(Some(Duration::from_millis(500)))).await;
+    let port = start(proxy.idle_timeout(Some(IDLE))).await;
     for client in clients() {
         let tunnel = open(&client, port).await.unwrap();
         let mut segment = within(ports.recv()).await.unwrap();
