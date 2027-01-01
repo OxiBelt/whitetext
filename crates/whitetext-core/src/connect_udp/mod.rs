@@ -43,6 +43,8 @@
 
 #[cfg(feature = "connect-udp-bind")]
 pub mod bind;
+#[cfg(feature = "connect-udp-ecn-dscp")]
+pub mod ecn_dscp;
 mod template;
 #[cfg(test)]
 mod tests;
