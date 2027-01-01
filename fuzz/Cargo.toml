@@ -102,11 +102,13 @@ whitetext-security = { path = "../crates/whitetext-security", features = [
   "digest-problem-types",
   "ece",
   "hoba",
+  "jwk",
   "mutual",
   "precis",
   "scram",
   "signatures",
   "unencoded-digest",
+  "web-bot-auth",
 ] }
 whitetext-ws = { path = "../crates/whitetext-ws", features = ["permessage-deflate"] }
 libfuzzer-sys = "0.4"
@@ -486,6 +488,27 @@ bench = false
 [[bin]]
 name = "sec_signatures"
 path = "fuzz_targets/sec_signatures.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sec_jwk"
+path = "fuzz_targets/sec_jwk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sec_web_bot_auth"
+path = "fuzz_targets/sec_web_bot_auth.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sec_bot_directory"
+path = "fuzz_targets/sec_bot_directory.rs"
 test = false
 doc = false
 bench = false
