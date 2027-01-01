@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: the IP tunnels resolve a name with the
+  nameservers and search domain that the proxy sends its client
+  (draft-ietf-masque-connect-ip-dns-07).
 - Fuzzing: the target `connect_ip_dns`, the DNS and NAT64 configuration of
   IP tunnels (draft-ietf-masque-connect-ip-dns-07).
 - `whitetext`: with `connect-ip-dns`, `connect_ip::IpNetwork` tells the

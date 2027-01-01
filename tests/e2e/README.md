@@ -725,11 +725,11 @@ routes.
 ## IP proxying scenarios
 
 [`tunnels.py`](tunnels.py) defines the scenarios of `connect-ip`
-(RFC 9484), on every suite. whitetext opens no network interface, so each
-end of a tunnel has a container with a TUN interface
-([ip_stack.py](peer/ip_stack.py), in the tunnels image,
-[tunnels.Dockerfile](peer/tunnels.Dockerfile)) that passes its packets to
-and from whitetext in UDP datagrams:
+(RFC 9484), with DNS configuration (`connect-ip-dns`), on every suite.
+whitetext opens no network interface, so each end of a tunnel has a
+container with a TUN interface ([ip_stack.py](peer/ip_stack.py), in the
+tunnels image, [tunnels.Dockerfile](peer/tunnels.Dockerfile)) that passes
+its packets to and from whitetext in UDP datagrams:
 
 ```text
 source (TUN) - ip-client = HTTP over TLS = ip-server - target (TUN)
@@ -741,11 +741,16 @@ source (TUN) - ip-client = HTTP over TLS = ip-server - target (TUN)
 | whitetext | nginx or httpd, which end TLS and pass `Upgrade: connect-ip` on | whitetext, in cleartext (`IpProxy::allow_cleartext`) | `http1-tls` |
 
 The client asks for a target that the proxy does not route and expects 502
-with `error=destination_ip_prohibited`. Then the source takes the addresses
-that the proxy assigned and uses the kernel's sockets, for IPv4 and IPv6: a
-UDP echo, a TCP echo of about 256 KiB, a packet over the proxy's MTU, an
-answer whose hop limit runs out at the tunnel, and one from the target to
-an address that is not leased. The last three must get the right ICMP
+with `error=destination_ip_prohibited`. The proxy also has nameservers, an
+internal and search domain and a NAT64 prefix for its clients
+(draft-ietf-masque-connect-ip-dns-07), which the client prints. Then the
+source takes the addresses that the proxy assigned and uses the kernel's
+sockets, for IPv4 and IPv6: a lookup of a short name by the C library's
+resolver, set up with the proxy's nameservers and search domain and answered
+by the target through the tunnel, a UDP echo, a TCP echo of about 256 KiB, a
+packet over the proxy's MTU, an answer whose hop limit runs out at the
+tunnel, and one from the target to an address that is not leased. The last
+three must get the right ICMP
 error. The kernels at both ends check every packet, checksum and ICMP
 message that whitetext made or changed.
 

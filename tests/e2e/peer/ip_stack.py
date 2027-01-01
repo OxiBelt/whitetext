@@ -6,9 +6,10 @@ on `PORT`, as `crates/whitetext-e2e/src/tunnels.rs` describes.
   port `ECHO`, with `echo:` in front. A UDP datagram `EXPIRE` is answered
   with a hop limit of one, and `UNUSED` has it send to an address that the
   proxy did not lease; both are then answered with the ICMP error that this
-  gets.
+  gets. It is also the nameserver for `INTERNAL_HOST`.
 - `source`: a client's host. It takes the addresses that the tunnel was
-  assigned, uses the target through it, and sends the results to the peer:
+  assigned, and the nameservers and search domains for the C library's
+  resolver, uses the target through it, and sends the results to the peer:
   a line for each check, `<IP version> <check>: <result>`.
 - `ipv6`: prints whether the kernel has IPv6, `yes` or `no`.
 
@@ -28,6 +29,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Callable
 
 PORT = 7000
 ECHO = 7
@@ -38,6 +40,13 @@ INTERFACE = b"wt0"
 # does not lease in a run.
 HOSTS = {4: "192.0.2.254", 6: "2001:db8::1:0:0:fe"}
 UNLEASED = {4: "192.0.2.100", 6: "2001:db8::100"}
+# The name that the target resolves to its addresses, and the first label,
+# to which the source's resolver adds the search domain.
+INTERNAL_HOST = "host.internal.corp.example"
+INTERNAL_LABEL = "host"
+DNS = 53
+DNS_TYPES = {1: 4, 28: 6}
+RESOLV_CONF = Path("/etc/resolv.conf")
 # The prefix length and the netmask of the interface's network.
 PREFIX_V6 = 64
 NETMASK_V4 = "255.255.255.0"
@@ -99,6 +108,8 @@ class Interface:
         self.peer: tuple[str, int] | None = None
         # The addresses that the peer gave the interface.
         self.addresses: list[str] = []
+        self.nameservers: list[str] = []
+        self.search: list[str] = []
         self.assigned = threading.Event()
 
     def request(self, code: int, value: bytes) -> bytes:
@@ -148,7 +159,9 @@ class Interface:
                 print(f"the kernel refused a packet: {error}", file=sys.stderr, flush=True)
         elif data[:1] == b"s":
             if not self.assigned.is_set():
-                self.addresses = data[1:].decode().split()
+                self.addresses, self.nameservers, self.search = (
+                    part.split() for part in data[1:].decode().split("|")
+                )
                 self.bring_up(self.addresses)
                 self.assigned.set()
             self.socket.sendto(b"w", peer)
@@ -193,6 +206,36 @@ def echo_udp(version: int) -> None:
                     failing.sendto(data, (UNLEASED[version], ECHO))
                 error = icmp_error(failing, version)
             sock.sendto(error.encode(), peer)
+
+
+def answer_dns(query: bytes) -> bytes:
+    """The answer to a query with one question (RFC 1035 §4): the address of
+    `INTERNAL_HOST` for A and AAAA, and no such name for other names."""
+    labels = []
+    at = 12
+    while length := query[at]:
+        labels.append(query[at + 1:at + 1 + length].decode().lower())
+        at += 1 + length
+    question = query[12:at + 5]
+    version = DNS_TYPES.get(struct.unpack("!H", query[at + 1:at + 3])[0])
+    known = ".".join(labels) == INTERNAL_HOST
+    record = b""
+    if known and version is not None:
+        address = socket.inet_pton(FAMILY[version], HOSTS[version])
+        # The name of the question, its type and class, and a TTL of 0.
+        record = b"\xc0\x0c" + question[-4:] + struct.pack("!IH", 0, len(address)) + address
+    # An answer with recursion, and the code NOERROR or NXDOMAIN.
+    flags = 0x8180 | (0 if known else 3)
+    return query[:2] + struct.pack("!5H", flags, 1, bool(record), 0, 0) + question + record
+
+
+def serve_dns(version: int) -> None:
+    with udp(version) as sock:
+        sock.settimeout(None)
+        sock.bind((HOSTS[version], DNS))
+        while True:
+            query, peer = sock.recvfrom(65535)
+            sock.sendto(answer_dns(query), peer)
 
 
 def echo_tcp(version: int) -> None:
@@ -254,6 +297,16 @@ def check_tcp(version: int) -> str:
     return "echo" if received == b"echo:" + TCP_PAYLOAD else f"{len(received)} other bytes"
 
 
+def check_names(version: int, nameservers: list[str], search: list[str]) -> str:
+    """Has the C library resolve a short name at the nameservers of one IP
+    version."""
+    lines = [f"nameserver {n}" for n in nameservers if (":" in n) == (version == 6)]
+    lines += [f"search {' '.join(search)}", f"options timeout:{TIMEOUT} attempts:1"]
+    RESOLV_CONF.write_text("\n".join(lines) + "\n")
+    found = socket.getaddrinfo(INTERNAL_LABEL, None, FAMILY[version], socket.SOCK_DGRAM)
+    return " ".join(sorted({entry[4][0] for entry in found}))
+
+
 CHECKS = {
     "udp": check_echo,
     "unused": check_unused,
@@ -263,13 +316,16 @@ CHECKS = {
 }
 
 
-def results(addresses: list[str]) -> str:
+def results(addresses: list[str], nameservers: list[str], search: list[str]) -> str:
+    checks: dict[str, Callable[[int], str]] = {
+        "names": lambda version: check_names(version, nameservers, search), **CHECKS,
+    }
     lines = []
     for address in addresses:
         version = 6 if ":" in address else 4
         if version == 6 and not has_ipv6():
             continue
-        for name, check in CHECKS.items():
+        for name, check in checks.items():
             try:
                 result = check(version)
             except OSError as error:
@@ -283,12 +339,14 @@ def run(role: str) -> None:
     if role == "target":
         interface.bring_up(list(HOSTS.values()))
         for version in (4, 6) if has_ipv6() else (4,):
-            for server in (echo_udp, echo_tcp):
+            for server in (echo_udp, echo_tcp, serve_dns):
                 threading.Thread(target=server, args=(version,), daemon=True).start()
         interface.join()
     threading.Thread(target=interface.join, daemon=True).start()
     interface.assigned.wait()
-    result = results(interface.addresses).encode()
+    result = results(
+        interface.addresses, interface.nameservers, interface.search
+    ).encode()
     print(result.decode(), file=sys.stderr, flush=True)
     # Until the harness stops the container, should one get lost.
     while True:

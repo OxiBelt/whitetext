@@ -89,6 +89,7 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "bhttp",
     "cdn-loop",
     "connect-ip",
+    "connect-ip-dns",
     "connect-tcp",
     "connect-udp",
     "connect-udp-ecn-dscp",
