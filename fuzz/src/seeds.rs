@@ -197,6 +197,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_proxy::masque_templates,
     ),
     (
+        "udp_ecn_dscp",
+        crate::udp_ecn_dscp,
+        crate::seeds_proxy::udp_ecn_dscp,
+    ),
+    (
         "connect_ip_packets",
         crate::connect_ip_packets,
         crate::seeds_proxy::connect_ip_packets,
@@ -215,6 +220,16 @@ pub const TARGETS: &[Target] = &[
         "connect_ip_dns",
         crate::connect_ip_dns,
         crate::seeds_proxy::connect_ip_dns,
+    ),
+    (
+        "webtransport_capsules",
+        crate::webtransport_capsules,
+        crate::seeds_proxy::webtransport_capsules,
+    ),
+    (
+        "webtransport_session",
+        crate::webtransport_session,
+        crate::seeds_proxy::webtransport_session,
     ),
     (
         "bhttp_message",
