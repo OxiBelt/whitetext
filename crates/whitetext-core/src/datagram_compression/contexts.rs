@@ -510,13 +510,23 @@ impl Contexts {
         if let Some(fields) = context.chain.derived {
             packet = Cow::Owned(fields.remove(self.layout, &packet)?);
         }
+        self.compress_image(context_id, &packet)
+    }
+
+    /// The datagram of a packet without its derived fields.
+    pub(super) fn compress_image(
+        &self,
+        context_id: u64,
+        packet: &[u8],
+    ) -> Result<Vec<u8>, Unprocessable> {
+        let context = self.own.contexts.get(&context_id).ok_or(Unprocessable)?;
         let mut datagram = Vec::with_capacity(8 + packet.len());
         varint::encode(context_id, &mut datagram);
         match context.chain.template {
-            None => datagram.extend_from_slice(&packet),
+            None => datagram.extend_from_slice(packet),
             Some(id) => {
                 let template = self.own.template(id).ok_or(Unprocessable)?;
-                template.remove_into(&packet, &mut datagram)?;
+                template.remove_into(packet, &mut datagram)?;
             }
         }
         Ok(datagram)

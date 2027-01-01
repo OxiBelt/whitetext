@@ -29,7 +29,7 @@ fn checksum(parts: &[&[u8]]) -> u16 {
 
 /// UDP or TCP with `data` over IPv4 or IPv6, `extra` being IPv4 options
 /// or IPv6 extension headers, with valid lengths and checksums.
-fn packet(v4: bool, udp: bool, extra: &[u8], data: &[u8]) -> Vec<u8> {
+pub(super) fn packet(v4: bool, udp: bool, extra: &[u8], data: &[u8]) -> Vec<u8> {
     let protocol = if udp { 17 } else { 6 };
     let mut segment = if udp {
         hex("c1991151 0000 0000")

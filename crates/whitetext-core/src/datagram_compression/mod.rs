@@ -48,7 +48,8 @@
 //! on a packet: `remove` or `begin` at the sender, `restore` or `complete`
 //! at the receiver. A sender takes out only what the receiver puts back
 //! unchanged. [`Contexts`] keeps the contexts of both ends of a tunnel and
-//! takes datagrams through their chains.
+//! takes datagrams through their chains, and a [`Compressor`] on top of them
+//! decides by itself which contexts the packets need.
 //!
 //! This is an Internet-Draft: its capsule types are provisional and may
 //! change before it becomes an RFC.
@@ -57,10 +58,16 @@ mod bounds;
 mod capabilities;
 mod capsules;
 mod checksum;
+mod compressor;
+#[cfg(test)]
+mod compressor_tests;
 mod contexts;
 #[cfg(test)]
 mod contexts_tests;
 mod fields;
+mod headers;
+mod learner;
+mod negotiation;
 mod packet;
 #[cfg(test)]
 mod packet_tests;
@@ -75,8 +82,10 @@ pub use capsules::{
     DERIVED_ACK, DERIVED_ASSIGN, DERIVED_CLOSE, Definition, StaticSegment, TEMPLATE_ACK,
     TEMPLATE_ASSIGN, TEMPLATE_CLOSE, Template, is_context_capsule,
 };
+pub use compressor::{Compressor, Packed, PacketTooLong};
 pub use contexts::{AssignError, Contexts, Received, Undeliverable};
 pub use fields::{DerivedField, DerivedFields};
+pub use negotiation::DatagramCompression;
 pub use packet::Layout;
 
 /// A capsule that defines, acknowledges or closes a processing context is
@@ -88,6 +97,10 @@ pub struct ContextError(&'static str);
 impl ContextError {
     /// A capsule that was too long to be read.
     pub const TOO_LONG: Self = Self("capsule too long");
+
+    /// So many contexts in a row that their acknowledgements cannot be sent
+    /// in time.
+    pub const FLOOD: Self = Self("too many contexts to acknowledge");
 
     /// What is wrong.
     pub fn reason(&self) -> &'static str {

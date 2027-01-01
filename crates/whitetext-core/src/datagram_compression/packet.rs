@@ -66,6 +66,18 @@ impl DerivedFields {
     /// header gives too, if a field counts up to that end: a receiver may
     /// count them (§6.5), or not.
     pub fn remove(self, layout: Layout, packet: &[u8]) -> Result<Vec<u8>, Unprocessable> {
+        self.remove_with_places(layout, packet)
+            .map(|(image, _)| image)
+    }
+
+    /// Like [`remove`](Self::remove), with where the fields were and how
+    /// long they are.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn remove_with_places(
+        self,
+        layout: Layout,
+        packet: &[u8],
+    ) -> Result<(Vec<u8>, Vec<(usize, usize)>), Unprocessable> {
         let mut walk = Walk::new(packet, Fields::Present);
         let places = walk.run(layout, self)?;
         let mut derived = walk.out;
@@ -81,7 +93,7 @@ impl DerivedFields {
             from = at + len;
         }
         derived.extend_from_slice(&packet[from..]);
-        Ok(derived)
+        Ok((derived, places.in_order().collect()))
     }
 
     /// Computes the fields and inserts them into `packet`, which lacks them

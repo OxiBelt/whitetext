@@ -18,7 +18,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
   packets, Ethernet frames or any payload) and put them back. `Contexts`
   keeps the processing contexts of both ends of a tunnel within the
   capabilities of each, makes and reads their capsules, and compresses and
-  decompresses datagrams.
+  decompresses datagrams. `Compressor` decides on contexts by itself:
+  `pack` makes the datagram of a packet and the capsules to send first,
+  and `Capabilities::recommended` is what to offer.
+  `DatagramCompression` sets the field and makes the compressor of each
+  end from the other's.
 - `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
   verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
   service which agents a request is from, or refuses requests of none
