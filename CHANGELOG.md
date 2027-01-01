@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: feature `secondary-certificates`, off by default, for
+  secondary certificates of servers
+  (draft-ietf-httpbis-secondary-server-certs-03). Without I/O,
+  `tls::SecondaryCertificates` makes the exported authenticators (RFC 9261)
+  of a server's certificates on its TLS connections, and
+  `tls::SecondaryVerifier` checks in a client that they are genuine and
+  which hosts their certificates are good for.
 - `whitetext-h2`: secondary certificates of servers
   (draft-ietf-httpbis-secondary-server-certs-03), feature
   `secondary-certificates`: the `SERVER_CERTIFICATE` frame, on which both

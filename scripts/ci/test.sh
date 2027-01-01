@@ -28,6 +28,7 @@ run -p whitetext-h2 --no-default-features --locked
 run -p whitetext --no-default-features --locked
 run -p whitetext --no-default-features --features h1 --locked
 run -p whitetext --no-default-features --features h2 --locked
+run -p whitetext --no-default-features --features secondary-certificates --locked
 run -p whitetext --no-default-features --features h1,ws --locked
 run -p whitetext --features ws --locked
 run -p whitetext --no-default-features --features h1,query --locked

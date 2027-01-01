@@ -296,7 +296,7 @@ as RFC 9113 alone says.
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
-| Secondary certificates of servers (draft-ietf-httpbis-secondary-server-certs-03) | `secondary-certificates` | `whitetext-h2` | `whitetext` | Sans-I/O done; HTTP/3 waits for QUIC |
+| Secondary certificates of servers (draft-ietf-httpbis-secondary-server-certs-03) | `secondary-certificates` | `whitetext-h2` | `whitetext` | Sans-I/O done, with browntls too; HTTP/3 waits for QUIC |
 
 #### Extended CONNECT (RFC 8441)
 
@@ -559,6 +559,26 @@ the `secondary-certificates` feature of `whitetext-h2`:
   with `ErrorCode::SERVER_CERTIFICATE_INVALID` if that fails;
 - without the setting, the frame and the setting of the peer are ignored
   like unknown ones, whatever they hold.
+
+In the `whitetext` crate, `whitetext::tls` makes and checks the
+authenticators on the TLS connections of browntls, without I/O:
+
+- `SecondaryCertificates` holds the certificates of a server, which can be
+  replaced while it runs, and makes their authenticators for a connection;
+- `SecondaryVerifier` checks them in a client in two steps. `validate`
+  tells whether an authenticator is genuine, which the connection must end
+  over otherwise (§5.3), and `verify` whether the certificate names a host
+  and the verifier of the client takes it for that host, without which it
+  is only not used (§6.2).
+
+browntls verifies the certificate of an authenticator for the server name of
+the connection only. So `SecondaryVerifier::install` puts a verifier in the
+TLS configuration that passes everything on to the one given, but leaves the
+certificates to `verify` while `validate` runs. The configuration does not
+give its verifier away, so `install` replaces it: the application passes the
+one for all certificates. browntls refuses authenticators whose certificates
+carry an OCSP response or other extensions; the client then does not use the
+certificate and goes on.
 
 The draft has no code points yet. The crate uses experimental ones (RFC
 9113 §11): 0xf5 for the frame, 0xf5ce for the setting and the error code.
