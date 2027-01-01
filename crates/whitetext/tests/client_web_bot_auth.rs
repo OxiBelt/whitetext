@@ -86,6 +86,8 @@ type Log = Arc<Mutex<Vec<String>>>;
 /// - `/nonce` refuses signatures without the last nonce that it gave, and
 ///   `/fresh` those without any that do not cover `user-agent` too, and
 ///   gives a nonce each time;
+/// - `/limited` is as `/insist`, with a 429 (Too Many Requests) that says to
+///   wait for a second;
 /// - `/key` asks for the signature of another key, `/login` does not take
 ///   the credentials;
 /// - `/to?` redirects.
@@ -107,6 +109,12 @@ fn answer(head: &RequestHead, nonces: &mut Vec<String>) -> Response<Body> {
         "/insist" if !covers => {
             ask(None);
             status = StatusCode::FORBIDDEN;
+        }
+        "/limited" if !covers => {
+            ask(None);
+            let second = HeaderValue::from_static("1");
+            response.headers.insert(HeaderName::RETRY_AFTER, second);
+            status = StatusCode::TOO_MANY_REQUESTS;
         }
         "/never" => {
             ask(None);
@@ -224,6 +232,27 @@ async fn nonces_are_used_once() {
     let first = ["/nonce bot", "/nonce ask"];
     let second = ["/nonce ask", "/nonce ask"];
     assert_eq!(seen(&log), [first, second].concat());
+}
+
+/// The request that answers a 429 waits as the server said, and is signed
+/// after that; one that may not wait as long fails.
+#[cfg(feature = "ratelimit")]
+#[tokio::test]
+async fn keeps_to_the_quotas_of_the_server() {
+    use whitetext::client::RateLimits;
+
+    let (base, log) = start(true).await;
+    let client = builder().rate_limits(RateLimits::new()).build();
+    let started = std::time::Instant::now();
+    assert_eq!(get(&client, &base, "/limited").await, StatusCode::OK);
+    assert!(started.elapsed() >= Duration::from_millis(900));
+    assert_eq!(seen(&log), ["/limited bot", "/limited ask"]);
+
+    let limits = RateLimits::new().max_wait(Duration::ZERO);
+    let client = builder().rate_limits(limits).build();
+    let error = client.get(&format!("{base}/limited")).await.unwrap_err();
+    assert!(matches!(error.kind(), ErrorKind::RateLimited(_)), "{error}");
+    assert_eq!(seen(&log), ["/limited bot"]);
 }
 
 /// What a server asks for besides the nonce holds for later requests, also
