@@ -138,7 +138,7 @@ impl InFlight {
             #[cfg(feature = "h2")]
             ApplicationProtocol::Http2 if !http1 => {
                 let mut config = inner.config.https_http2.clone()?;
-                inner.set_initial_origin(key, remote, &mut config);
+                inner.prepare_sharing(key, remote, &mut config);
                 let mut conn = Connection::client(config);
                 let id = conn.send_request(head, true).ok()?;
                 let bytes = conn.pending_transmit().to_vec();
