@@ -16,8 +16,11 @@ extensions are cargo features, off by default: `extended-connect`
 the first limits of sessions),
 `priority` (RFC 9218, `PRIORITY_UPDATE` and stream priorities),
 `alt-svc` (RFC 7838, the `ALTSVC` frame), `origin-frame` (RFC 8336,
-the `ORIGIN` frame and the Origin Set, for `h2` connections) and `tls`
-(RFC 9113 §9.2, the TLS versions and cipher suites `h2` allows).
+the `ORIGIN` frame and the Origin Set, for `h2` connections),
+`secondary-certificates` (draft-ietf-httpbis-secondary-server-certs-03,
+the `SERVER_CERTIFICATE` frame, for `h2` connections, with experimental
+code points) and `tls` (RFC 9113 §9.2, the TLS versions and cipher suites
+`h2` allows).
 See the
 [project README](https://github.com/OxiBelt/whitetext#readme).
 
