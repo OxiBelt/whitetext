@@ -1,11 +1,7 @@
 //! The IP proxying scenarios (`tests/e2e/tunnels.py`, RFC 9484).
 //!
-//! whitetext opens no network interface, so each end's packets come from
-//! and go to a container with one (`tests/e2e/peer/ip_stack.py`): a TUN
-//! interface of the kernel, joined to this peer by UDP datagrams. A
-//! datagram is an IP packet, or a message that starts with a letter that no
-//! IP version does: `s` and the addresses for the interface, `w` once it
-//! has them, `r` and the results of the checks, which end the tunnel.
+//! Each end has a TUN interface of the kernel in a container of its own
+//! ([`Stack`]).
 //!
 //! - `ip-server <protocol> <port> <stack>`: `server::IpProxy` with the
 //!   default template on an `IpNetwork` whose device is `stack`. It leases
@@ -18,19 +14,17 @@
 //!   come. It prints the refusal's status and `Proxy-Status` error, the
 //!   HTTP version and the results.
 
-use std::io;
 use std::net::IpAddr;
-use std::sync::Mutex;
 use std::time::Duration;
 
-use tokio::net::UdpSocket;
 use whitetext::connect_ip::{
-    AddressPool, IpEvent, IpNetwork, IpPrefix, IpTunnel, PacketDevice, Scope, ScopeTarget, Template,
+    AddressPool, IpEvent, IpNetwork, IpPrefix, IpTunnel, Scope, ScopeTarget, Template,
 };
 use whitetext::proxy_status::ProxyStatus;
 use whitetext::server::IpProxy;
 use whitetext::{Body, ErrorKind, Request, Response, ResponseHead, StatusCode};
 
+use crate::stack::Stack;
 use crate::{proxy, transport};
 
 /// The largest packet of the proxy's network.
@@ -43,8 +37,6 @@ const ROUTES: [&str; 2] = ["192.0.2.192/26", "2001:db8:0:0:1::/80"];
 const PROHIBITED: &str = "198.51.100.0/24";
 /// How long the client may take.
 const TIMEOUT: Duration = Duration::from_secs(60);
-/// How often a message is repeated until its answer.
-const REPEAT: Duration = Duration::from_millis(200);
 
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
@@ -54,69 +46,6 @@ fn prefix(prefix: &str) -> Result<IpPrefix, String> {
     let (addr, len) = prefix.split_once('/').ok_or("no prefix length")?;
     let addr: IpAddr = addr.parse().map_err(text)?;
     IpPrefix::new(addr, len.parse().map_err(text)?).map_err(text)
-}
-
-/// A TUN interface in another container.
-struct Stack {
-    socket: UdpSocket,
-    /// The results of its checks, once it sent them.
-    results: Mutex<Option<String>>,
-}
-
-impl Stack {
-    /// The interface of the container at `address`, once its name
-    /// resolves.
-    async fn connect(address: &str) -> Result<Self, String> {
-        let socket = UdpSocket::bind("0.0.0.0:0").await.map_err(text)?;
-        socket.connect(address).await.map_err(text)?;
-        Ok(Self {
-            socket,
-            results: Mutex::new(None),
-        })
-    }
-
-    /// Gives the interface `addresses`.
-    async fn set_up(&self, addresses: &[IpAddr]) -> Result<(), String> {
-        let mut message = "s".to_owned();
-        for address in addresses {
-            message.push_str(&format!(" {address}"));
-        }
-        let mut buf = [0; 2048];
-        loop {
-            // It may not listen yet.
-            let _ = self.socket.send(message.as_bytes()).await;
-            let answer = tokio::time::timeout(REPEAT, self.socket.recv(&mut buf)).await;
-            match answer {
-                Ok(Ok(n)) if n > 0 && buf[0] == b'w' => return Ok(()),
-                Ok(Err(_)) => tokio::time::sleep(REPEAT).await,
-                _ => {}
-            }
-        }
-    }
-}
-
-impl PacketDevice for Stack {
-    async fn recv(&self, buf: &mut [u8]) -> io::Result<usize> {
-        loop {
-            match self.socket.recv(buf).await {
-                Ok(n) if n > 0 && matches!(buf[0] >> 4, 4 | 6) => return Ok(n),
-                Ok(n) if n > 0 && buf[0] == b'r' => {
-                    let results = String::from_utf8_lossy(&buf[1..n]).into_owned();
-                    if let Ok(mut slot) = self.results.lock() {
-                        *slot = Some(results);
-                    }
-                    return Ok(0);
-                }
-                Ok(_) => {}
-                // The container is not there yet, or no longer.
-                Err(_) => tokio::time::sleep(REPEAT).await,
-            }
-        }
-    }
-
-    async fn send(&self, packet: &[u8]) -> io::Result<()> {
-        self.socket.send(packet).await.map(drop)
-    }
 }
 
 async fn not_found(_: Request<Body>) -> Response<Body> {
@@ -137,7 +66,9 @@ pub(crate) async fn server(protocol: &str, port: u16, stack: &str) -> Result<(),
         .map(prefix)
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
-    let (network, driver) = network.routes(routes).build(Stack::connect(stack).await?);
+    let (network, driver) = network
+        .routes(routes)
+        .build(Stack::connect(stack).await.map_err(text)?);
     // Requests are matched by path and query only.
     let template = Template::parse(&format!(
         "https://whitetext-ip:{port}/.well-known/masque/ip/{{target}}/{{ipproto}}/"
@@ -188,27 +119,26 @@ async fn exchange(protocol: &str, template: &str, stack: &str) -> Result<String,
         .await
         .map_err(|error| format!("tunnel refused: {error}"))?;
     let addresses = addresses(&mut tunnel).await?;
-    let device = Stack::connect(stack).await?;
-    device.set_up(&addresses).await?;
+    let device = Stack::connect(stack).await.map_err(text)?;
+    device.set_up(&addresses.join(" ")).await;
     let relayed = tunnel.relay(&device, |_| {}).await;
     relayed.map_err(|error| format!("the tunnel failed: {error}"))?;
-    let results = device.results.lock().ok().and_then(|mut slot| slot.take());
     Ok(format!(
         "{} {error}\n{}\n{}",
         refusal.status.as_u16(),
         transport::version(protocol),
-        results.ok_or("the proxy ended the tunnel")?
+        device.results().ok_or("the proxy ended the tunnel")?
     ))
 }
 
 /// The addresses that the proxy assigns, once its routes came too.
-async fn addresses(tunnel: &mut IpTunnel) -> Result<Vec<IpAddr>, String> {
+async fn addresses(tunnel: &mut IpTunnel) -> Result<Vec<String>, String> {
     loop {
         let event = tunnel.recv().await.ok_or("the proxy ended the tunnel")?;
         if let IpEvent::Routes(_) = event.map_err(text)? {
             let link = tunnel.link();
             let assigned = link.local_addresses().iter();
-            return Ok(assigned.map(|a| a.prefix.addr()).collect());
+            return Ok(assigned.map(|a| a.prefix.addr().to_string()).collect());
         }
     }
 }

@@ -83,9 +83,10 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "origin-frame",
     "secondary-certificates",
     # The proxy and tunnel scenarios (src/proxy.rs, src/markings.rs,
-    # src/tunnels.rs).
+    # src/tunnels.rs, src/ethernet.rs).
     "bhttp",
     "cdn-loop",
+    "connect-ethernet",
     "connect-ip",
     "connect-tcp",
     "connect-udp",

@@ -4,7 +4,7 @@ interfaces of the kernel.
 
 whitetext opens no interface itself, so each end has a container with a
 TUN interface (`peer/ip_stack.py`), and passes packets on to it in UDP
-datagrams (`crates/whitetext-e2e/src/tunnels.rs`):
+datagrams (`crates/whitetext-e2e/src/stack.rs`):
 
     source (TUN) - ip-client = HTTP over TLS = ip-server - target (TUN)
 
@@ -136,18 +136,36 @@ def start_servers(
             image, f"ip-{name}", "ip-server", protocols[name].capability, str(PORT),
             f"{target}:{STACK_PORT}",
         )
+    wait_for_servers(current, "ip", protocols, names, sleep)
+
+
+def wait_for_servers(
+    current: Any, kind: str, protocols: dict[str, Any], names: list[str],
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Wait until the `<kind>-<name>` proxies answer; raises RuntimeError
+    when one does not."""
     deadline = time.monotonic() + READY_TIMEOUT
     for name in names:
-        url = f"{protocols[name].scheme}://ip-{name}:{PORT}/"
+        url = f"{protocols[name].scheme}://{kind}-{name}:{PORT}/"
         while True:
             status, _, errors = current.curl_with(name, "--output", "/dev/null", url)
             if status == 0:
                 break
             if time.monotonic() > deadline:
                 raise RuntimeError(
-                    f"ip-{name} did not answer within {READY_TIMEOUT} s: {errors.strip()}"
+                    f"{kind}-{name} did not answer within {READY_TIMEOUT} s: {errors.strip()}"
                 )
             sleep(1)
+
+
+def kernel_has_ipv6(current: Any) -> bool:
+    """Whether the kernel of the Docker host has IPv6; raises RuntimeError
+    without an answer."""
+    status, answer, errors = current.client(IMAGE, "python", SCRIPT, "ipv6")
+    if status != 0 or answer.strip() not in ("yes", "no"):
+        raise RuntimeError(f"no answer about IPv6: {answer!r} {errors.strip()}")
+    return answer.strip() == "yes"
 
 
 def run(
@@ -172,15 +190,11 @@ def run(
             log(f"PENDING {scenario.name}: whitetext does not implement "
                 f"{', '.join(sorted(missing))} yet")
         return 0
-    status, answer, errors = current.client(IMAGE, "python", SCRIPT, "ipv6")
-    if status != 0 or answer.strip() not in ("yes", "no"):
-        log(f"FAIL connect-ip: no answer about IPv6: {answer!r} {errors.strip()}")
-        return 1
-    ipv6 = answer.strip() == "yes"
-    if not ipv6:
-        log("connect-ip: IPv4 only, the kernel has no IPv6")
-    options = STACK_OPTIONS + (IPV6_OPTIONS if ipv6 else ())
     try:
+        ipv6 = kernel_has_ipv6(current)
+        if not ipv6:
+            log("connect-ip: IPv4 only, the kernel has no IPv6")
+        options = STACK_OPTIONS + (IPV6_OPTIONS if ipv6 else ())
         start_servers(current, image, protocols, names, options)
     except RuntimeError as error:
         log(f"FAIL connect-ip: {error}")
