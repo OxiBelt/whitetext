@@ -11,6 +11,8 @@ mod extended_connect;
 mod origin;
 #[cfg(feature = "priority")]
 mod priority;
+#[cfg(feature = "secondary-certificates")]
+mod server_certificate;
 mod upgrade;
 mod violations;
 
