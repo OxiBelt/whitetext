@@ -262,6 +262,17 @@ header_names! {
     HTTP_DATAGRAM_CONTEXTS = "http-datagram-contexts";
 }
 
+// WebTransport: draft-ietf-webtrans-http2-16 and
+// draft-ietf-webtrans-http3-17.
+header_names! {
+    /// `webtransport-init` (draft-ietf-webtrans-http2-16 §4.3.2).
+    WEBTRANSPORT_INIT = "webtransport-init";
+    /// `wt-available-protocols` (draft-ietf-webtrans-http3-17 §3.3).
+    WT_AVAILABLE_PROTOCOLS = "wt-available-protocols";
+    /// `wt-protocol` (draft-ietf-webtrans-http3-17 §3.3).
+    WT_PROTOCOL = "wt-protocol";
+}
+
 // WebDAV extensions: versioning (RFC 3253), ordered collections (RFC
 // 3648), redirect references (RFC 4437), SEARCH (RFC 5323), and the
 // `Prefer` field (RFC 7240) that RFC 8144 applies to WebDAV, and `Slug`
