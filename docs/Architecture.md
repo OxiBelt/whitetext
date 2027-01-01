@@ -1943,6 +1943,29 @@ The feature `web-bot-auth` is off by default.
   signature.
 - **Redirects** to another origin take `Signature-Agent` off a request, as
   they do `Signature` and `Signature-Input`.
+- **`DirectoryCache`** (sans-I/O) keeps the key directories of agents and says
+  when to fetch one: if it is not there or stale, or if it lacks a key and is
+  a minute old. Freshness is that of HTTP caching (RFC 9111, with
+  revalidation), between a minute and a day. A fetched directory replaces the
+  one before. A failure leaves the keys as they are, however stale (§6.10 of
+  the draft), and puts the next attempt off for up to 5 minutes, or as long as
+  `Retry-After` says. Entries are kept by the URL with its query, so that a
+  request with a made-up query cannot make the fetch of the right one wait;
+  keys that a newer directory of the same agent lacks are dropped from all, as
+  §4.4 has it. An agent whose server gives other keys for other queries can
+  thus have its right ones fetched again by whoever names those. A directory
+  that others pass on is as good as whoever does: its signatures show that the
+  keys were meant for the host, not that the host made them.
+- **`Directories`** (Tokio, with `h1` and `tls`) fetches them with a client of
+  its own, to public addresses only and without following redirects, within 5
+  seconds and 64 KiB. Requests that need the same directory wait for one
+  fetch, and there are bounds on the fetches in all, for a host at a time and
+  for a host in a minute. Beyond them a signature stays unverified. The last
+  bound also protects the hosts that made-up URLs name; other agents on such a
+  host then wait too, unless their directories are there already. Someone who
+  names many slow hosts can take up the fetches of new agents, for which
+  three quarters of all are, so that a server that refuses unverified requests
+  should limit fetches to known agents with `allow_agents`.
 
 ### Encrypted content (RFC 8188)
 

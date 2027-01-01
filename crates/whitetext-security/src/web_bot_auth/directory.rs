@@ -203,6 +203,8 @@ impl DirectoryKey {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeyDirectory {
     keys: Vec<DirectoryKey>,
+    /// The identity of the agent that the proofs are for.
+    proven_for: Option<String>,
 }
 
 impl KeyDirectory {
@@ -359,6 +361,7 @@ impl KeyDirectory {
             }
         }
         directory.keys.retain(|key| key.proof.is_some());
+        directory.proven_for = Some(agent.identity().into());
         Ok(directory)
     }
 
@@ -381,6 +384,23 @@ impl KeyDirectory {
     /// The keys, in order.
     pub fn keys(&self) -> &[DirectoryKey] {
         &self.keys
+    }
+
+    /// Drops the keys that `other` does not have. Tells whether there were
+    /// any.
+    pub(super) fn keep_common(&mut self, other: &Self) -> bool {
+        let before = self.keys.len();
+        let is_there = |key: &DirectoryKey| {
+            let mut keys = other.keys.iter();
+            keys.any(|other| other.thumbprint == key.thumbprint)
+        };
+        self.keys.retain(is_there);
+        self.keys.len() < before
+    }
+
+    /// Whether the keys have proofs that they are of `agent`.
+    pub(super) fn is_proven_for(&self, agent: &AgentUrl) -> bool {
+        self.proven_for.as_deref() == Some(agent.identity())
     }
 
     /// Whether there are no keys.

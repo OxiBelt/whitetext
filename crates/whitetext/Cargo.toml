@@ -389,7 +389,8 @@ signatures = ["security", "sf", "digest-fields", "negotiation", "whitetext-secur
 # Web Bot Auth, signatures of automated traffic
 # (draft-ietf-webbotauth-httpsig-protocol-01):
 # `whitetext::security::web_bot_auth`, and `whitetext::web_bot_auth`, which
-# signs whole requests; with `h1` and `tls`, `client::Builder::web_bot_auth`.
+# signs whole requests; with `h1` and `tls`, `client::Builder::web_bot_auth`
+# and `web_bot_auth::Directories`, which fetches the keys of agents.
 web-bot-auth = ["jwk", "signatures", "whitetext-security/web-bot-auth"]
 
 [dependencies]

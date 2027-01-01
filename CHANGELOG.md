@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Key directories of Web Bot Auth agents (feature `web-bot-auth`).
+  `security::web_bot_auth::DirectoryCache` keeps them without I/O and says
+  when to fetch one, and with `h1` and `tls` `web_bot_auth::Directories`
+  fetches them, within bounds against server-side request forgery and floods.
 - `whitetext`: `client::Builder::allow_addresses` limits the addresses that
   the client connects to, by a function that is asked right before each
   connection, also after redirects and for alternative services and

@@ -22,6 +22,10 @@
 //!   are trusted with it can pass it on
 //!   ([`KeyDirectory::from_redistributed`]).
 //!
+//! A server fetches directories by the URLs in the requests, which is
+//! dangerous unless it is bounded (§6.7). [`DirectoryCache`] keeps them and
+//! says when to fetch one.
+//!
 //! What a server makes of the result is up to it. The draft tells three cases
 //! apart (Appendix C.1): the signature verifies, it is invalid (any [`Error`]
 //! of [`read`] or [`Claim::verify`]), or its key could not be had, which
@@ -99,6 +103,7 @@ use crate::crypto::CryptoError;
 use crate::signatures::{self, ComponentId};
 
 mod agent;
+mod cache;
 mod directory;
 mod endorse;
 mod sign;
@@ -107,6 +112,7 @@ mod tests;
 mod verify;
 
 pub use agent::{AgentUrl, InvalidAgent, SignatureAgentField};
+pub use cache::{DirectoryCache, DirectoryCacheOptions, Fetch, Lookup};
 pub use directory::{
     DirectoryError, DirectoryKey, DirectoryOptions, DirectoryProof, KeyDirectory, Proof,
     is_test_key, sign_directory,

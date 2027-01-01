@@ -23,6 +23,7 @@ use crate::signatures::{
 use crate::test_keys::{self, b64};
 
 mod agent;
+mod cache;
 mod directory;
 mod vectors;
 
