@@ -285,6 +285,9 @@ no-vary-search = ["sf", "cache", "whitetext-core/no-vary-search"]
 # `server::DeclinePurpose` and a client that discards the content of 419
 # responses; enables `sf`.
 pre-denied = ["sf", "whitetext-core/pre-denied"]
+# The `Idempotency-Key` field (draft-ietf-httpapi-idempotency-key-header-09):
+# `whitetext::idempotency`; enables `sf`, `link` and `problem-details`.
+idempotency-key = ["sf", "link", "problem-details", "whitetext-core/idempotency-key"]
 # HTTP cookies (draft-ietf-httpbis-rfc6265bis-22, obsoleting RFC 6265, RFC
 # 2965 and RFC 2109): `whitetext::cookie`, the `Set-Cookie` and `Cookie`
 # fields and a user agent's cookie store, and with `h1` `client::CookieJar`

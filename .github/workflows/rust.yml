@@ -96,6 +96,8 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,carddav --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,caldav-scheduling --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,pre-denied --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features idempotency-key --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,idempotency-key --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,no-vary-search --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,resumable-upload --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features resumable-upload --locked -- -D warnings

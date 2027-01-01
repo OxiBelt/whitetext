@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: `idempotency` (feature `idempotency-key`, also in
+  `whitetext`), the `Idempotency-Key` request field
+  (draft-ietf-httpapi-idempotency-key-header-09): keys, random UUIDs among
+  them, and the 400, 409 and 422 responses that refuse a request for its
+  key, as problem details with a link to the documentation of the resource.
 - `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
   verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
   service which agents a request is from, or refuses requests of none
