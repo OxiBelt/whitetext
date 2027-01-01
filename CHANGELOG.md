@@ -35,6 +35,48 @@ published crate of the workspace (docs/Maintenance.md#releases).
   and `Capabilities::recommended` is what to offer.
   `DatagramCompression` sets the field and makes the compressor of each
   end from the other's.
+- Docker end-to-end tests: WebTransport over HTTP/2
+  (`tests/e2e/webtransport.py`) between whitetext and an implementation of
+  its own on the Python h2 library. `whitetext-e2e` gets the commands
+  `webtransport-server` and `webtransport-client`.
+- Fuzzing: the targets `webtransport_capsules`, the capsules and fields of
+  WebTransport over HTTP/2, and `webtransport_session`, two sessions that
+  talk to each other or one with a peer that sends anything. The HTTP/2
+  connection targets take the settings of WebTransport.
+- `whitetext`: WebTransport sessions in the server, with the feature
+  `webtransport`. `server::Builder::webtransport` announces them on HTTP/2
+  connections over TLS that can carry them, and a service takes a request
+  with `webtransport::Accept`, which checks the `Origin` field against
+  `webtransport::AllowedOrigins`, chooses an application protocol and yields
+  a `webtransport::WebTransport`. The feature now enables `origin`.
+- `whitetext`: the `webtransport` feature, WebTransport over HTTP/2 on Tokio
+  (draft-ietf-webtrans-http2-16), off by default. `Client::webtransport`
+  and `Client::webtransport_with` open sessions on the HTTP/2 connection to
+  an `https` host, with application protocols to choose from, and
+  `client::Builder::webtransport` sets their windows. A
+  `webtransport::WebTransport` opens and accepts streams, which implement
+  `AsyncRead` and `AsyncWrite`, carries datagrams, exports keying material
+  of its TLS connection and ends with a code and a message;
+  `WebTransport::new` runs a `webtransport::Session` over any other
+  transport. `ErrorKind::WebTransport` tells how a session ended.
+- `whitetext-h2`: the `webtransport` feature (WebTransport over HTTP/2,
+  draft-ietf-webtrans-http2-16). `Config::webtransport` sends the settings,
+  `Connection::peer_enables_webtransport` tells a client whether it may ask
+  for sessions (`SendError::WebTransportDisabled` otherwise), and
+  `Connection::webtransport_limits` gives the flow control limits with which
+  a session starts.
+- `whitetext-core`: `webtransport::Session`, one end of a WebTransport
+  session without I/O: streams of both kinds, datagrams, flow control with
+  bounded buffers in both directions, resets, and the end of the session
+  with a code and a message.
+- `whitetext-core`: the `webtransport` feature with the module
+  `webtransport`, WebTransport over HTTP/2
+  (draft-ietf-webtrans-http2-16): its capsules with an incremental decoder
+  that does not buffer stream data, stream IDs, flow control limits, the
+  `WebTransport-Init`, `WT-Available-Protocols` and `WT-Protocol` fields,
+  the rules for the request and response, and the TLS exporter context of a
+  session. New are `Protocol::WEBTRANSPORT` and the names of the three
+  fields.
 - Docker end-to-end tests: UDP tunnels with ECN and DSCP
   (`tests/e2e/proxy.py`, draft-ietf-masque-connect-udp-ecn-dscp-02), to the
   proxy directly and through nginx or httpd. `whitetext-e2e` gets the

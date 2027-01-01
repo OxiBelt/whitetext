@@ -100,6 +100,7 @@ Rust checks (the toolchain is pinned to the MSRV by `rust-toolchain.toml`):
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo clippy -p whitetext-h2 --all-targets --no-default-features --locked -- -D warnings
+cargo clippy -p whitetext-h2 --all-targets --no-default-features --features webtransport --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1 --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h2 --locked -- -D warnings
@@ -169,6 +170,8 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,conn
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-ip --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,datagram-compression --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-ip,datagram-compression --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features webtransport --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,webtransport --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,bhttp --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav-sync --locked -- -D warnings
