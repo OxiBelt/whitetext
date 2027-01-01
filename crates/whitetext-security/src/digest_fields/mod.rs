@@ -9,6 +9,10 @@
 //! (draft-ietf-httpbis-unencoded-digest-05): see [Unencoded
 //! digests](#unencoded-digests).
 //!
+//! With the `digest-problem-types` feature, the module `problem` has the
+//! problem types with which a server tells what is wrong with these fields
+//! of a request (draft-ietf-httpapi-digest-fields-problem-types-06).
+//!
 //! The integrity fields carry digests of message bytes, one per hash
 //! algorithm, as a Structured Field Dictionary (RFC 9651) of algorithm keys
 //! to Byte Sequences:
@@ -162,6 +166,10 @@ use crate::crypto::{CryptoError, HashAlgorithm};
 mod compute;
 mod field;
 mod integrity;
+#[cfg(feature = "digest-problem-types")]
+pub mod problem;
+#[cfg(all(test, feature = "digest-problem-types"))]
+mod problem_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "unencoded-digest")]
