@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: UDP tunnels with ECN and DSCP
+  (`tests/e2e/proxy.py`, draft-ietf-masque-connect-udp-ecn-dscp-02), to the
+  proxy directly and through nginx or httpd. `whitetext-e2e` gets the
+  command `udp-ecn-client`.
 - Fuzzing: the target `udp_ecn_dscp`, the field, the capsules and both ends
   of UDP tunnels with ECN and DSCP
   (draft-ietf-masque-connect-udp-ecn-dscp-02).
