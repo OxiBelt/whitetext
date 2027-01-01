@@ -23,6 +23,7 @@
 //! | Feature | RFC | Adds |
 //! |---|---|---|
 //! | `extended-connect` | RFC 8441 | `Config::enable_connect_protocol`, `:protocol` in requests |
+//! | `webtransport` | draft-ietf-webtrans-http2-16 | `Config::webtransport`, the WebTransport settings and the limits of sessions; enables `extended-connect` |
 //! | `priority` | RFC 9218 | `PRIORITY_UPDATE`, stream priorities, the `priority` scheduler |
 //! | `alt-svc` | RFC 7838 | The `ALTSVC` frame: `Event::AltSvc`, `Connection::send_altsvc` |
 //! | `origin-frame` | RFC 8336 | The `ORIGIN` frame and `origin::OriginSet`, for `h2` connections only |
@@ -42,5 +43,25 @@ pub mod origin;
 pub mod priority;
 #[cfg(feature = "tls")]
 pub mod tls;
+#[cfg(feature = "webtransport")]
+pub mod webtransport {
+    //! WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16): what the
+    //! HTTP/2 connection has to do with it.
+    //!
+    //! With [`Config::webtransport`](crate::Config::webtransport), a server
+    //! says in its settings that it supports WebTransport, and both ends
+    //! give the first flow control limits of sessions. A session is the data
+    //! of an extended `CONNECT` request: once a 2xx response was sent or
+    //! received, create a [`Session`](whitetext_core::webtransport::Session)
+    //! with the limits of
+    //! [`Connection::webtransport_limits`](crate::Connection::webtransport_limits),
+    //! and carry its bytes in `DATA` frames. [`error_code`] is the code to
+    //! reset the stream with if the peer breaks the protocol.
+    //!
+    //! Sessions need TLS 1.3, or TLS 1.2 with the extended master secret
+    //! (§7), so a server should not enable WebTransport on other
+    //! connections.
+    pub use crate::conn::{SessionLimits, error_code};
+}
 
 pub use conn::{Config, Connection, ConnectionError, Event, Role, SendError, UpgradeError};
