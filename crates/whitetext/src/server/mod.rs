@@ -213,6 +213,8 @@ mod signatures;
 mod tls;
 #[cfg(feature = "resumable-upload")]
 mod upload;
+#[cfg(feature = "web-bot-auth")]
+mod web_bot_auth;
 #[cfg(feature = "webtransport")]
 mod webtransport;
 #[cfg(feature = "well-known")]
@@ -311,6 +313,8 @@ pub use upload::{
     DEFAULT_MAX_UPLOAD_SIZE, DEFAULT_MAX_UPLOADS, DEFAULT_PROGRESS_INTERVAL,
     DEFAULT_UPLOAD_LIFETIME, ResumableUploads,
 };
+#[cfg(feature = "web-bot-auth")]
+pub use web_bot_auth::{PublishBotKeys, VerifyBots};
 #[cfg(feature = "well-known")]
 pub use well_known::WellKnownRoutes;
 
