@@ -41,7 +41,9 @@
 //! (RFC 8942).
 //!
 //! With HTTP/2 over TLS, [`Builder::coalescing`] lets origins that a server
-//! is authoritative for share its connection.
+//! is authoritative for share its connection, and
+//! `Builder::secondary_certificates` (feature `secondary-certificates`) also
+//! those that it proves to have a certificate for after the handshake.
 //!
 //! With the `alt-svc` feature, the client keeps the alternative services
 //! that servers advertise (RFC 7838), which [`Client::alternatives`]
