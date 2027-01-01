@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the target `connect_ethernet_link` compares one end of an
+  Ethernet tunnel (draft-ietf-masque-connect-ethernet-18) with a model, and
+  `masque_templates` covers the templates of Ethernet proxies.
 - `whitetext`: with `h1` and the `connect-ethernet` feature, which now
   enables `proxy-status` too, Ethernet tunnels
   (draft-ietf-masque-connect-ethernet-18) in the server.
