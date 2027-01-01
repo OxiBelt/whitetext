@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`, `whitetext`: the `connect_ethernet` module (feature
+  `connect-ethernet`), proxying Ethernet frames in HTTP
+  (draft-ietf-masque-connect-ethernet-18) without I/O: `Template`, the
+  request and response rules, frames in HTTP Datagrams, `parse_frame` with
+  `MacAddr` and `VlanTag`, and `Link`, one end of a tunnel, which drops and
+  counts frames that are too large or come from an address that its
+  `SourceFilter` does not allow. `Protocol::CONNECT_ETHERNET` is its upgrade
+  token.
 - Docker end-to-end tests: WebTransport over HTTP/2
   (`tests/e2e/webtransport.py`) between whitetext and an implementation of
   its own on the Python h2 library. `whitetext-e2e` gets the commands

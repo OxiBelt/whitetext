@@ -26,10 +26,11 @@ Structured Field Values (RFC 9651), `ext-value`, extended parameter values (RFC
 well-known URIs (RFC 8615); `capsule`, the Capsule Protocol and HTTP Datagrams
 (RFC 9297); `connect-udp`, proxying UDP in HTTP (RFC 9298);
 `connect-udp-ecn-dscp`, ECN and DSCP in UDP tunnels
-(draft-ietf-masque-connect-udp-ecn-dscp-02); `connect-ip`,
-proxying IP in HTTP (RFC 9484); `connect-tcp`, template-driven TCP proxying
-(draft-ietf-httpbis-connect-tcp-18); `webtransport`, WebTransport over HTTP/2
-(draft-ietf-webtrans-http2-16); `bhttp`, binary HTTP messages (RFC 9292);
+(draft-ietf-masque-connect-udp-ecn-dscp-02); `connect-ip`, proxying IP in HTTP
+(RFC 9484); `connect-ethernet`, proxying Ethernet frames in HTTP
+(draft-ietf-masque-connect-ethernet-18); `connect-tcp`, template-driven TCP
+proxying (draft-ietf-httpbis-connect-tcp-18); `webtransport`, WebTransport over
+HTTP/2 (draft-ietf-webtrans-http2-16); `bhttp`, binary HTTP messages (RFC 9292);
 `resumable-upload`, resumable uploads (draft-ietf-httpbis-resumable-upload-16);
 `no-vary-search`, the `No-Vary-Search` field
 (draft-ietf-httpbis-no-vary-search-11); `pre-denied`, the 419 (Purpose Declined)

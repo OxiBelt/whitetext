@@ -241,6 +241,9 @@ connect-udp-ecn-dscp = ["connect-udp", "whitetext-core/connect-udp-ecn-dscp", "d
 # `connect_ip::IpNetwork`, which reports failures in `Proxy-Status`; enables
 # `capsule`, `proxy-status`, and `tls`, which IP proxying requires (§4).
 connect-ip = ["capsule", "proxy-status", "tls", "whitetext-core/connect-ip"]
+# Proxying Ethernet frames in HTTP (draft-ietf-masque-connect-ethernet-18):
+# `whitetext::connect_ethernet`; enables `capsule`.
+connect-ethernet = ["capsule", "whitetext-core/connect-ethernet"]
 # WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16):
 # `whitetext::webtransport`, sessions without I/O, and with `h1` (which the
 # client and server need) sessions on Tokio: `webtransport::WebTransport`,

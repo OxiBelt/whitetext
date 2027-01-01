@@ -150,9 +150,12 @@
 //! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484), and with
 //! `h1` `client::Client::connect_ip` and `server::IpProxy`, whose tunnels
 //! carry the packets of the application or of its TUN interface, over TLS
-//! only (it enables `tls`); `webtransport` adds `whitetext::webtransport`,
-//! WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16) without I/O, and
-//! with `h1` its sessions on Tokio (`webtransport::WebTransport`), which
+//! only (it enables `tls`); `connect-ethernet` adds
+//! `whitetext::connect_ethernet`, proxying Ethernet frames in HTTP
+//! (draft-ietf-masque-connect-ethernet-18); `webtransport` adds
+//! `whitetext::webtransport`, WebTransport over HTTP/2
+//! (draft-ietf-webtrans-http2-16) without I/O, and with `h1` its sessions on
+//! Tokio (`webtransport::WebTransport`), which
 //! `client::Client::webtransport` opens and `webtransport::Accept` accepts,
 //! over TLS only (it enables `tls`); `connect-tcp` adds
 //! `whitetext::connect_tcp`, template-driven TCP proxying
@@ -297,6 +300,8 @@ pub mod client;
 pub mod clock;
 #[cfg(feature = "compression")]
 pub mod compression;
+#[cfg(feature = "connect-ethernet")]
+pub mod connect_ethernet;
 #[cfg(feature = "connect-ip")]
 pub mod connect_ip;
 #[cfg(feature = "connect-tcp")]

@@ -44,6 +44,10 @@ impl Protocol {
     /// `connect-ip`: proxying IP in HTTP (RFC 9484 §4.4).
     pub const CONNECT_IP: Self = Self(ProtocolRepr::Static("connect-ip"));
 
+    /// `connect-ethernet`: proxying Ethernet frames in HTTP
+    /// (draft-ietf-masque-connect-ethernet-18 §4.4).
+    pub const CONNECT_ETHERNET: Self = Self(ProtocolRepr::Static("connect-ethernet"));
+
     /// `connect-tcp`: template-driven TCP proxying
     /// (draft-ietf-httpbis-connect-tcp-18 §3.3).
     pub const CONNECT_TCP: Self = Self(ProtocolRepr::Static("connect-tcp"));

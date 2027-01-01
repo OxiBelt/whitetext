@@ -187,6 +187,10 @@ connect-udp-ecn-dscp = ["connect-udp"]
 # of IP proxies, request scopes, the address and route capsules, and IP
 # packets in HTTP Datagrams.
 connect-ip = ["capsule", "uri-template"]
+# Proxying Ethernet frames in HTTP (draft-ietf-masque-connect-ethernet-18):
+# `whitetext_core::connect_ethernet`, URI templates of Ethernet proxies, frame
+# headers, MAC address filters, and frames in HTTP Datagrams.
+connect-ethernet = ["capsule", "uri-template"]
 # Template-driven TCP proxying (draft-ietf-httpbis-connect-tcp-18):
 # `whitetext_core::connect_tcp`, URI templates of TCP proxies, targets and
 # TCP payloads in the `DATA` and `FINAL_DATA` capsules.
