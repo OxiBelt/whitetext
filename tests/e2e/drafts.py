@@ -2,15 +2,17 @@
 uploads (draft-ietf-httpbis-resumable-upload-16), `Unencoded-Digest`
 (draft-ietf-httpbis-unencoded-digest-05), `No-Vary-Search`
 (draft-ietf-httpbis-no-vary-search-11), 419 (Purpose Declined,
-draft-ietf-httpbis-pre-denied-01) and `Idempotency-Key`
+draft-ietf-httpbis-pre-denied-01), the problem types of digest fields
+(draft-ietf-httpapi-digest-fields-problem-types-06) and `Idempotency-Key`
 (draft-ietf-httpapi-idempotency-key-header-09), over TCP and TLS:
 
 - `whitetext -> whitetext`: `whitetext-e2e drafts-client ... all` against
   `whitetext-e2e drafts-server` (`crates/whitetext-e2e/src/drafts.rs`),
   reachable as `whitetext-drafts-<protocol>` on `PORT`: optimistic and careful
   uploads of 256 KiB, a prefetch declined with 419, `Unencoded-Digest` in
-  both directions, a cache serving an equivalent URI, and an order that is
-  placed once although the client gives up its first tries;
+  both directions, digests that the server refuses, a cache serving an
+  equivalent URI, and an order that is placed once although the client gives
+  up its first tries;
 - `curl -> whitetext`: curl requests to the same server, one scenario per
   entry of `CURL_CHECKS`; the upload creation must show the 104 (Upload
   Resumption Supported) response with the upload resource;
@@ -18,7 +20,8 @@ draft-ietf-httpbis-pre-denied-01) and `Idempotency-Key`
   (HTTP/1.1): the same uploads and orders through the suite's reverse proxy on
   `SUITE_PROXY_PORT` (`peer/nginx.conf`, `peer/httpd.conf`): httpd passes
   the 104 response on, nginx hides the interop version so that none is
-  sent (`PROXY_INTERIM`); the uploads must complete either way.
+  sent (`PROXY_INTERIM`); the uploads must complete either way. curl also
+  gets the answer to a wrong digest through the proxy.
 
 `e2e.py run` calls `run()` after the authentication scenarios.
 """
@@ -27,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import subprocess
 import time
 from typing import Any, Callable
@@ -64,6 +68,35 @@ def sha256(data: str) -> str:
     """A Structured Field Byte Sequence of the SHA-256 of `data`."""
     return ":" + base64.b64encode(hashlib.sha256(data.encode()).digest()).decode() + ":"
 
+
+def problem(name: str, title: str, member: str, entry: dict[str, str]) -> str:
+    """The problem details of a problem type of digest fields."""
+    return json.dumps({
+        "type": f"https://iana.org/assignments/http-problem-types#digest-{name}",
+        "status": 400,
+        "title": title,
+        member: [entry],
+    }, separators=(",", ":"))
+
+
+def problem_check(name: str, field: str, body: str, want: str | None = None) -> CurlCheck:
+    """A request with BODY and `field` that must get the problem `body`, and
+    in the `Want-*` field `want` the supported algorithms."""
+    fields = [("content-type", "application/problem+json")]
+    if want is not None:
+        fields.append((want, "sha-512=10, sha-256=10, md5=0"))
+    return CurlCheck(
+        f"digest {name}", "/problems", ("--header", field, "--data-binary", BODY),
+        400, body, tuple(fields),
+    )
+
+
+MISMATCHED = problem_check(
+    "mismatched", f"Repr-Digest: sha-256={sha256('other')}",
+    problem("mismatched-values", "Mismatched digest values", "mismatched_digests", {
+        "algorithm": "sha-256", "provided_digest": sha256("other"), "header": "Repr-Digest",
+    }),
+)
 
 UPLOAD_FIELDS = (
     "--header", "Upload-Complete: ?1", "--header", "Upload-Draft-Interop-Version: 11",
@@ -146,16 +179,46 @@ CURL_CHECKS: tuple[tuple[CurlCheck, tuple[str, ...]], ...] = (
         200, BODY, (("unencoded-digest", f"sha-256={sha256(BODY)}"),),
     ), ()),
     (CurlCheck(
+        "digest intact", "/problems",
+        ("--header", f"Content-Digest: sha-256={sha256(BODY)}", "--data-binary", BODY),
+        200, "intact\n",
+    ), ()),
+    (MISMATCHED, ()),
+    (problem_check(
+        "invalid", f"Content-Digest: sha-512={sha256(BODY)}",
+        problem("invalid-values", "Invalid digest values", "invalid_digests", {
+            "algorithm": "sha-512", "header": "Content-Digest",
+            "reason": "digest value is not 64 bytes long",
+        }),
+    ), ()),
+    (problem_check(
+        "unsupported", "Unencoded-Digest: md5=:Uwq9xB4MJtDTknVOSEE1WA==:",
+        problem("unsupported-algorithms", "Unsupported hashing algorithms",
+                "unsupported_algorithms", {"algorithm": "md5", "header": "Unencoded-Digest"}),
+        "want-unencoded-digest",
+    ), ()),
+    (problem_check(
+        "preference unsupported", "Want-Repr-Digest: md5=10",
+        problem("unsupported-algorithms", "Unsupported hashing algorithms",
+                "unsupported_algorithms", {"algorithm": "md5", "header": "Want-Repr-Digest"}),
+        "want-repr-digest",
+    ), ()),
+    (CurlCheck(
         "no-vary-search", "/search?q=e2e&utm=x", (), 200, None,
         (("no-vary-search", 'params=("utm")'), ("cache-control", "max-age=60")),
     ), ()),
     *((check, ()) for check in order_checks("direct", "8e03978e-40d5-43e8-bc93-6894a57f9324")),
 )
 
-# The checks through the suites' reverse proxy.
-PROXY_CURL_CHECKS: tuple[CurlCheck, ...] = (
-    CurlCheck("upload", "/files", UPLOAD_FIELDS, 201, files_answer(BODY)),
-    *order_checks("proxied", "5d0b2ab0-9f3c-4a49-8a1c-3f4f6b1f0c7e"),
+# The checks through the suites' reverse proxy, with whether a 104 response
+# is on the way.
+PROXY_CURL_CHECKS: tuple[tuple[CurlCheck, bool], ...] = (
+    (CurlCheck("upload", "/files", UPLOAD_FIELDS, 201, files_answer(BODY)), True),
+    (MISMATCHED, False),
+    *(
+        (check, False)
+        for check in order_checks("proxied", "5d0b2ab0-9f3c-4a49-8a1c-3f4f6b1f0c7e")
+    ),
 )
 # The checks of the whitetext client that run through the proxy too.
 PROXY_CLIENT_CHECKS = ("upload", "idempotency")
@@ -195,7 +258,7 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
             )
             names.extend(
                 f"curl -> {suite} -> whitetext (http1, {check.name})"
-                for check in PROXY_CURL_CHECKS
+                for check, _ in PROXY_CURL_CHECKS
             )
     return names
 
@@ -291,9 +354,9 @@ def run(
                 "drafts-client", spec.capability, proxied, checks,
             )
             result(next(names), client_failure(client))
-        for check in PROXY_CURL_CHECKS:
-            interim = PROXY_INTERIM[suite] if check.name == "upload" else ()
-            curl_check(spec, proxied, next(names), check, interim)
+        for check, interim in PROXY_CURL_CHECKS:
+            texts = PROXY_INTERIM[suite] if interim else ()
+            curl_check(spec, proxied, next(names), check, texts)
     return failures
 
 

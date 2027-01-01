@@ -30,6 +30,7 @@ class ScenarioTest(unittest.TestCase):
         self.assertIn("whitetext -> whitetext (h2c, drafts)", names)
         self.assertIn("whitetext -> nginx -> whitetext (http1, upload)", names)
         self.assertIn("curl -> nginx -> whitetext (http1, upload)", names)
+        self.assertIn("curl -> nginx -> whitetext (http1, digest mismatched)", names)
         self.assertIn("whitetext -> nginx -> whitetext (http1, idempotency)", names)
         self.assertIn("curl -> nginx -> whitetext (http1, idempotency-key retry)", names)
         self.assertFalse(any("h2c" in n and "nginx ->" in n for n in names))
@@ -64,6 +65,17 @@ class AnswerTest(unittest.TestCase):
             drafts.sha256(""), ":47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:"
         )
 
+    def test_problem_is_that_of_the_draft(self) -> None:
+        # Figure 8 of draft-ietf-httpapi-digest-fields-problem-types-06, with
+        # the status and another digest.
+        digest = drafts.sha256("other")
+        self.assertEqual(drafts.MISMATCHED.body, (
+            '{"type":"https://iana.org/assignments/http-problem-types#'
+            'digest-mismatched-values","status":400,"title":"Mismatched digest values",'
+            '"mismatched_digests":[{"algorithm":"sha-256",'
+            f'"provided_digest":"{digest}","header":"Repr-Digest"}}]}}'
+        ))
+
     def test_orders_match_the_peer(self) -> None:
         source = ORDERS_SOURCE.read_text()
         self.assertIn('format!("{content} for {}", account(&head))', source)
@@ -79,7 +91,7 @@ class AnswerTest(unittest.TestCase):
             return {arg for c in orders for arg in c.args if "order " in arg or '"' in arg}
 
         direct = sent([check for check, _ in drafts.CURL_CHECKS])
-        proxied = sent(list(drafts.PROXY_CURL_CHECKS))
+        proxied = sent([check for check, _ in drafts.PROXY_CURL_CHECKS])
         self.assertEqual(direct & proxied, {'Idempotency-Key: "order-1"'})
 
     def test_interim_texts(self) -> None:
