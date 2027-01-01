@@ -9,9 +9,11 @@ use std::sync::Arc;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{DerSignature, SigningKey};
 use p256::pkcs8::{EncodePrivateKey, EncodePublicKey};
+use whitetext::tls::browntls::client::WebPkiServerVerifier;
 use whitetext::tls::browntls::crypto::native;
 use whitetext::tls::browntls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use whitetext::tls::browntls::server::WebPkiClientVerifier;
+use whitetext::tls::browntls::sign::CertifiedKey;
 use whitetext::tls::browntls::{ClientConfig, RootCertStore, ServerConfig};
 
 /// One DER element.
@@ -155,6 +157,30 @@ impl Pki {
         ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(vec![server.der.clone()], server.private_key())
+            .unwrap()
+    }
+
+    /// A certificate for `names` with its key, besides those that servers
+    /// have otherwise.
+    pub(crate) fn certified_key(&self, names: &[&str]) -> CertifiedKey {
+        let other = Certified::issue("other", 5, names, Some(&self.ca));
+        let provider = native::default_provider();
+        CertifiedKey::from_der(vec![other.der.clone()], other.private_key(), &provider).unwrap()
+    }
+
+    /// Like [`certified_key`](Self::certified_key), from an authority that
+    /// nobody trusts.
+    pub(crate) fn untrusted_key(&self, names: &[&str]) -> CertifiedKey {
+        let ca = Certified::issue("Other CA", 6, &[], None);
+        let pki = Self { ca, ..Self::new() };
+        pki.certified_key(names)
+    }
+
+    /// The verifier of a client that trusts the authority.
+    pub(crate) fn verifier(&self) -> Arc<WebPkiServerVerifier> {
+        let provider = Arc::new(native::default_provider());
+        WebPkiServerVerifier::builder_with_provider(self.roots(), provider)
+            .build()
             .unwrap()
     }
 

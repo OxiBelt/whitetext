@@ -832,12 +832,13 @@ fn h2_frame() -> Vec<Vec<u8>> {
     out.extend_from_slice(b"\x00\x00\x04\x00\x08\x00\x00\x00\x01\x02ab");
     out.extend_from_slice(b"\x00\x00\x05\x02\x00\x00\x00\x00\x03\x00\x00\x00\x01\x10");
     out.extend_from_slice(b"\x00\x00\x01\xfa\x00\x00\x00\x00\x00x");
-    // Extension frames: ALTSVC on stream 0 and on a stream, ORIGIN and
-    // PRIORITY_UPDATE.
+    // Extension frames: ALTSVC on stream 0 and on a stream, ORIGIN,
+    // PRIORITY_UPDATE and SERVER_CERTIFICATE.
     frame::encode_altsvc(&mut out, StreamId::ZERO, b"http://a", b"h2=\":443\"").unwrap();
     frame::encode_altsvc(&mut out, one, b"", b"clear").unwrap();
     frame::encode_origin(&mut out, &[b"https://a", b"bad", b"http://b:8080"]).unwrap();
     frame::encode_priority_update(&mut out, one, b"u=1, i").unwrap();
+    frame::encode_server_certificate(&mut out, b"authenticator").unwrap();
     let mut large = out.clone();
     large[0] = 1;
     vec![out, large]
