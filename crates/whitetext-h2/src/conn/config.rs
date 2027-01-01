@@ -78,6 +78,25 @@ pub struct Config {
     /// [`Connection::origin_set`]: super::Connection::origin_set
     #[cfg(feature = "origin-frame")]
     pub initial_origin: Option<String>,
+    /// Whether the server can send certificates besides that of the TLS
+    /// handshake (draft-ietf-httpbis-secondary-server-certs-03), on an
+    /// `h2` connection: this endpoint sends
+    /// `SETTINGS_HTTP_SERVER_CERT_AUTH` 1. A client that sets it takes
+    /// `SERVER_CERTIFICATE` frames ([`Event::ServerCertificate`]) and has to
+    /// validate each authenticator in them, a server can send them
+    /// ([`Connection::send_server_certificate`]); both only if the peer has
+    /// the setting too. Default off, which ignores the frames.
+    ///
+    /// [`Event::ServerCertificate`]: super::Event::ServerCertificate
+    /// [`Connection::send_server_certificate`]: super::Connection::send_server_certificate
+    #[cfg(feature = "secondary-certificates")]
+    pub server_certificates: bool,
+    /// How many `SERVER_CERTIFICATE` frames a client takes on the
+    /// connection, each up to `max_frame_size`, before it ends with
+    /// `ENHANCE_YOUR_CALM`: each costs the client memory and signature
+    /// checks, and no flow control applies. Default 100.
+    #[cfg(feature = "secondary-certificates")]
+    pub max_server_certificates: u32,
 }
 
 impl Default for Config {
@@ -99,6 +118,10 @@ impl Default for Config {
             enable_connect_protocol: false,
             #[cfg(feature = "origin-frame")]
             initial_origin: None,
+            #[cfg(feature = "secondary-certificates")]
+            server_certificates: false,
+            #[cfg(feature = "secondary-certificates")]
+            max_server_certificates: 100,
         }
     }
 }
@@ -145,6 +168,10 @@ impl Config {
         #[cfg(feature = "extended-connect")]
         if role == Role::Server && self.enable_connect_protocol {
             settings.push(Setting::new(SettingId::ENABLE_CONNECT_PROTOCOL, 1));
+        }
+        #[cfg(feature = "secondary-certificates")]
+        if self.server_certificates {
+            settings.push(Setting::new(SettingId::HTTP_SERVER_CERT_AUTH, 1));
         }
         settings
     }

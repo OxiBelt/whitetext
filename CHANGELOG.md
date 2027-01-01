@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-h2`: secondary certificates of servers
+  (draft-ietf-httpbis-secondary-server-certs-03), feature
+  `secondary-certificates`: the `SERVER_CERTIFICATE` frame, on which both
+  ends agree with `Config::server_certificates`. A server sends the
+  exported authenticators (RFC 9261) of its TLS connection with
+  `Connection::send_server_certificate`; a client gets
+  `Event::ServerCertificate` to validate them. The draft has no code points
+  yet, so the crate uses experimental ones that will change.
 - Docker end-to-end tests: the problem types of digest fields
   (draft-ietf-httpapi-digest-fields-problem-types-06) in the Internet-Draft
   scenarios (`tests/e2e/drafts.py`), to curl and the whitetext client, and

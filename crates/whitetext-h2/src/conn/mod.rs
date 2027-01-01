@@ -25,7 +25,12 @@
 #[cfg(feature = "alt-svc")]
 mod altsvc;
 mod config;
-#[cfg(any(feature = "priority", feature = "alt-svc", feature = "origin-frame"))]
+#[cfg(any(
+    feature = "priority",
+    feature = "alt-svc",
+    feature = "origin-frame",
+    feature = "secondary-certificates"
+))]
 mod extension;
 mod fields;
 #[cfg(feature = "origin-frame")]
@@ -34,6 +39,8 @@ mod origin;
 mod priority;
 mod recv;
 mod send;
+#[cfg(feature = "secondary-certificates")]
+mod server_certificate;
 mod stream;
 mod upgrade;
 
@@ -178,6 +185,20 @@ pub enum Event {
     /// number of times.
     #[cfg(feature = "origin-frame")]
     OriginSetChanged,
+    /// A client received a `SERVER_CERTIFICATE` frame
+    /// (draft-ietf-httpbis-secondary-server-certs-03 §5): the server claims
+    /// another certificate, besides that of the TLS handshake. The client
+    /// MUST validate the authenticator with the TLS connection, and if that
+    /// fails end the connection with
+    /// [`ErrorCode::SERVER_CERTIFICATE_INVALID`]
+    /// ([`Connection::abort`]). A certificate that is only not acceptable,
+    /// such as an expired one, is no error: the client does not use it
+    /// (§6.2).
+    #[cfg(feature = "secondary-certificates")]
+    ServerCertificate {
+        /// The exported authenticator (RFC 9261), not checked.
+        authenticator: Vec<u8>,
+    },
 }
 
 /// An error that ends the connection.
@@ -245,6 +266,15 @@ pub enum SendError {
     /// [`Connection::send_origin`].
     #[cfg(feature = "origin-frame")]
     InvalidOrigin,
+    /// The client did not say that it takes `SERVER_CERTIFICATE` frames, or
+    /// this server does not send them; see
+    /// [`Connection::takes_server_certificates`].
+    #[cfg(feature = "secondary-certificates")]
+    ServerCertificatesDisabled,
+    /// The authenticator exceeds the client's `SETTINGS_MAX_FRAME_SIZE`,
+    /// and it cannot be split.
+    #[cfg(feature = "secondary-certificates")]
+    ServerCertificateTooLarge,
 }
 
 impl fmt::Display for SendError {
@@ -265,6 +295,14 @@ impl fmt::Display for SendError {
             Self::InvalidAltSvc => f.write_str("invalid HTTP/2 ALTSVC frame"),
             #[cfg(feature = "origin-frame")]
             Self::InvalidOrigin => f.write_str("invalid HTTP/2 ORIGIN frame"),
+            #[cfg(feature = "secondary-certificates")]
+            Self::ServerCertificatesDisabled => {
+                f.write_str("the HTTP/2 peers did not agree on SERVER_CERTIFICATE frames")
+            }
+            #[cfg(feature = "secondary-certificates")]
+            Self::ServerCertificateTooLarge => {
+                f.write_str("authenticator too large for an HTTP/2 SERVER_CERTIFICATE frame")
+            }
         }
     }
 }
@@ -280,6 +318,9 @@ struct PeerSettings {
     /// `SETTINGS_ENABLE_CONNECT_PROTOCOL` (RFC 8441 §3).
     #[cfg(feature = "extended-connect")]
     enable_connect_protocol: bool,
+    /// `SETTINGS_HTTP_SERVER_CERT_AUTH`.
+    #[cfg(feature = "secondary-certificates")]
+    server_certificates: bool,
 }
 
 /// A field block being received across `CONTINUATION` frames.
@@ -376,6 +417,9 @@ pub struct Connection {
     priorities: priority::Priorities,
     #[cfg(feature = "origin-frame")]
     origin_set: Option<crate::origin::OriginSet>,
+    /// How many `SERVER_CERTIFICATE` frames a client took.
+    #[cfg(feature = "secondary-certificates")]
+    server_certificates: u32,
     cancelled_streams: u32,
     completed_streams: u32,
     error_resets: u32,
@@ -423,6 +467,8 @@ impl Connection {
                 max_frame_size: DEFAULT_MAX_FRAME_SIZE,
                 #[cfg(feature = "extended-connect")]
                 enable_connect_protocol: false,
+                #[cfg(feature = "secondary-certificates")]
+                server_certificates: false,
             },
             settings_acked: false,
             peer_settings_seen: false,
@@ -461,6 +507,8 @@ impl Connection {
                     .and_then(crate::origin::OriginSet::new),
                 Role::Server => None,
             },
+            #[cfg(feature = "secondary-certificates")]
+            server_certificates: 0,
             cancelled_streams: 0,
             completed_streams: 0,
             error_resets: 0,
