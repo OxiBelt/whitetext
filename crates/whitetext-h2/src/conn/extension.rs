@@ -19,6 +19,10 @@ impl Connection {
         if u.header.frame_type == FrameType::ORIGIN {
             return self.on_origin(u);
         }
+        #[cfg(feature = "secondary-certificates")]
+        if u.header.frame_type == FrameType::SERVER_CERTIFICATE {
+            return self.on_server_certificate(u);
+        }
         // Unknown frames are ignored (RFC 9113 §4.1).
         Ok(())
     }
