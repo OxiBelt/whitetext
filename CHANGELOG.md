@@ -12,7 +12,8 @@ published crate of the workspace (docs/Maintenance.md#releases).
   UDP tunnels to any number of hosts: the `Connect-UDP-Bind` and
   `Proxy-Public-Address` fields, requests for the target `*`
   (`BindScope`), the capsules that register and close Context IDs
-  (`BindCapsule`), and datagrams with the peer's address.
+  (`BindCapsule`), datagrams with the peer's address, and the open
+  Context IDs of a tunnel at either end (`Contexts`).
 - `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
   verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
   service which agents a request is from, or refuses requests of none

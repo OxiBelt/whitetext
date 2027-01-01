@@ -30,8 +30,10 @@
 //! registered with a `COMPRESSION_ASSIGN` capsule ([`BindCapsule`], §3): a
 //! compressed context stands for one peer, and the uncompressed one, which
 //! only the client opens, has the peer's address in each datagram (§4, §5).
+//! [`Contexts`] keeps the ones of a tunnel at either end.
 
 mod capsules;
+mod contexts;
 
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -51,6 +53,7 @@ pub use capsules::{
     BindCapsule, BindViolation, COMPRESSION_ACK, COMPRESSION_ASSIGN, COMPRESSION_CLOSE, Context,
     MAX_DATAGRAM, decode_uncompressed, encode_uncompressed,
 };
+pub use contexts::{BindError, ContextEvent, Contexts, Datagram, Received, Role};
 
 /// What a client asks for in `target_host` and `target_port` (§2).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -181,5 +184,7 @@ fn without_zone(address: SocketAddr) -> SocketAddr {
     SocketAddr::new(address.ip(), address.port())
 }
 
+#[cfg(test)]
+mod contexts_tests;
 #[cfg(test)]
 mod tests;
