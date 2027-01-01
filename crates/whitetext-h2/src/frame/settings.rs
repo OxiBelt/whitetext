@@ -26,6 +26,23 @@ impl SettingId {
     pub const ENABLE_CONNECT_PROTOCOL: Self = Self(0x8);
     /// `SETTINGS_NO_RFC7540_PRIORITIES` (0x09, RFC 9218): 0 or 1.
     pub const NO_RFC7540_PRIORITIES: Self = Self(0x9);
+    /// `SETTINGS_WT_INITIAL_MAX_DATA` (0x2b61,
+    /// draft-ietf-webtrans-http2-16 §11.2).
+    pub const WT_INITIAL_MAX_DATA: Self = Self(0x2b61);
+    /// `SETTINGS_WT_INITIAL_MAX_STREAM_DATA_UNI` (0x2b62).
+    pub const WT_INITIAL_MAX_STREAM_DATA_UNI: Self = Self(0x2b62);
+    /// `SETTINGS_WT_INITIAL_MAX_STREAM_DATA_BIDI_LOCAL` (0x2b63).
+    pub const WT_INITIAL_MAX_STREAM_DATA_BIDI_LOCAL: Self = Self(0x2b63);
+    /// `SETTINGS_WT_INITIAL_MAX_STREAMS_UNI` (0x2b64).
+    pub const WT_INITIAL_MAX_STREAMS_UNI: Self = Self(0x2b64);
+    /// `SETTINGS_WT_INITIAL_MAX_STREAMS_BIDI` (0x2b65).
+    pub const WT_INITIAL_MAX_STREAMS_BIDI: Self = Self(0x2b65);
+    /// `SETTINGS_WT_INITIAL_MAX_STREAM_DATA_BIDI_REMOTE` (0x2b66).
+    pub const WT_INITIAL_MAX_STREAM_DATA_BIDI_REMOTE: Self = Self(0x2b66);
+    /// `SETTINGS_WT_ENABLED` (0x2b67): 0 or 1 from a server, which
+    /// [`validate`](Setting::validate) leaves to the receiver, as it has no
+    /// meaning from a client.
+    pub const WT_ENABLED: Self = Self(0x2b67);
     /// `SETTINGS_HTTP_SERVER_CERT_AUTH`
     /// (draft-ietf-httpbis-secondary-server-certs-03 §4.1): 0 or 1. The
     /// draft has no number yet: 0xf5ce is one of those for experimental use
@@ -44,6 +61,13 @@ impl SettingId {
             0x6 => "MAX_HEADER_LIST_SIZE",
             0x8 => "ENABLE_CONNECT_PROTOCOL",
             0x9 => "NO_RFC7540_PRIORITIES",
+            0x2b61 => "WT_INITIAL_MAX_DATA",
+            0x2b62 => "WT_INITIAL_MAX_STREAM_DATA_UNI",
+            0x2b63 => "WT_INITIAL_MAX_STREAM_DATA_BIDI_LOCAL",
+            0x2b64 => "WT_INITIAL_MAX_STREAMS_UNI",
+            0x2b65 => "WT_INITIAL_MAX_STREAMS_BIDI",
+            0x2b66 => "WT_INITIAL_MAX_STREAM_DATA_BIDI_REMOTE",
+            0x2b67 => "WT_ENABLED",
             #[cfg(feature = "secondary-certificates")]
             0xf5ce => "HTTP_SERVER_CERT_AUTH",
             _ => return None,
