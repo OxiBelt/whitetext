@@ -184,6 +184,8 @@ mod upload;
 mod web_bot_auth;
 #[cfg(feature = "ws")]
 mod websocket;
+#[cfg(feature = "webtransport")]
+mod webtransport;
 #[cfg(feature = "well-known")]
 mod well_known;
 
@@ -800,6 +802,8 @@ impl Inner {
             idle_timeout: self.config.idle_timeout,
             #[cfg(feature = "alt-svc")]
             alt_svc: self.alt_svc.clone(),
+            #[cfg(feature = "webtransport")]
+            webtransport: self.config.webtransport.clone().unwrap_or_default(),
         }
     }
 }

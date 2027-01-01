@@ -264,6 +264,12 @@ pub enum TlsError {
     /// The TLS stream was handed over before its handshake completed, or
     /// with early data (0-RTT), which is not supported.
     HandshakeIncomplete,
+    /// The TLS connection has no keying material of its own to export, or
+    /// not what was asked for: it is one of TLS 1.2 without the extended
+    /// master secret (RFC 7627), on which there is no WebTransport
+    /// (draft-ietf-webtrans-http2-16 §7).
+    #[cfg(feature = "webtransport")]
+    NoExporter,
 }
 
 impl fmt::Display for TlsError {
@@ -274,6 +280,8 @@ impl fmt::Display for TlsError {
             #[cfg(feature = "h2")]
             Self::InadequateSecurity(error) => error.fmt(f),
             Self::HandshakeIncomplete => f.write_str("the handshake is not complete"),
+            #[cfg(feature = "webtransport")]
+            Self::NoExporter => f.write_str("no keying material to export"),
         }
     }
 }
