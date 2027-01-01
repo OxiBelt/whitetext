@@ -28,6 +28,9 @@ pub(super) struct TlsSettings {
     /// The acceptor made of it once every setting is known.
     acceptor: Option<TlsAcceptor>,
     pub(super) handshake_timeout: Option<Duration>,
+    /// The certificates that clients of HTTP/2 get after the handshake.
+    #[cfg(feature = "secondary-certificates")]
+    pub(super) secondary: Option<crate::tls::SecondaryCertificates>,
     pub(super) on_upgrade: Option<TlsUpgradeHook>,
 }
 
@@ -37,6 +40,8 @@ impl Default for TlsSettings {
             given: None,
             acceptor: None,
             handshake_timeout: Some(HANDSHAKE_TIMEOUT),
+            #[cfg(feature = "secondary-certificates")]
+            secondary: None,
             on_upgrade: None,
         }
     }
@@ -44,11 +49,12 @@ impl Default for TlsSettings {
 
 impl std::fmt::Debug for TlsSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TlsSettings")
-            .field("enabled", &self.given.is_some())
-            .field("handshake_timeout", &self.handshake_timeout)
-            .field("on_upgrade", &self.on_upgrade.is_some())
-            .finish()
+        let mut f = f.debug_struct("TlsSettings");
+        f.field("enabled", &self.given.is_some())
+            .field("handshake_timeout", &self.handshake_timeout);
+        #[cfg(feature = "secondary-certificates")]
+        f.field("secondary", &self.secondary);
+        f.field("on_upgrade", &self.on_upgrade.is_some()).finish()
     }
 }
 
@@ -93,6 +99,38 @@ impl super::Builder {
                 .filter(|o| o.len() <= whitetext_h2::origin::OriginSet::MAX_ORIGIN_LEN)
                 .collect()
         });
+        self
+    }
+}
+
+#[cfg(feature = "secondary-certificates")]
+impl super::Builder {
+    /// Proves to clients on HTTP/2 connections over TLS that the server has
+    /// `certificates` besides the one of the handshake
+    /// (draft-ietf-httpbis-secondary-server-certs-03), so that they can send
+    /// requests for the hosts of all of them on one connection. `None` (the
+    /// default) does not.
+    ///
+    /// Only clients that support it get them, right after their settings. It
+    /// takes a signature for each certificate and connection, and clients
+    /// may refuse to take many: whitetext ones take 100. A certificate chain
+    /// has to fit in one frame, so in 16 KiB with most clients, and is left
+    /// out if it does not.
+    ///
+    /// The service gets requests for all these hosts, and answers those that
+    /// it does not serve with 421 (Misdirected Request). One that compares
+    /// the host with [`TlsInfo::is_for`] would refuse those on a shared
+    /// connection. Clients still look up the hosts in the DNS, unless
+    /// `Builder::origins` (feature `origin-frame`) lists their origins and
+    /// the client trusts that.
+    ///
+    /// The draft has no code points yet, so only clients that use the same
+    /// experimental ones support it.
+    pub fn secondary_certificates(
+        mut self,
+        certificates: Option<crate::tls::SecondaryCertificates>,
+    ) -> Self {
+        self.config.tls.secondary = certificates;
         self
     }
 }
@@ -192,7 +230,13 @@ where
             let Some(http2) = &config.http2 else {
                 return refuse(stream, config, TlsError::UnsupportedProtocol).await;
             };
-            let mut conn = whitetext_h2::Connection::server(http2.clone());
+            #[cfg_attr(not(feature = "secondary-certificates"), allow(unused_mut))]
+            let mut http2 = http2.clone();
+            #[cfg(feature = "secondary-certificates")]
+            {
+                http2.server_certificates = config.tls.secondary.is_some();
+            }
+            let mut conn = whitetext_h2::Connection::server(http2);
             let adequate = info.check_http2();
             if adequate.is_err() {
                 let code = whitetext_h2::frame::ErrorCode::INADEQUATE_SECURITY;

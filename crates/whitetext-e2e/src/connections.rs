@@ -1,6 +1,7 @@
 //! The connection scenarios (`tests/e2e/connections.py`): alternative
 //! services (RFC 7838) and HTTP/2 connections that origins share (RFC 9113
-//! §9.1.1, RFC 8336).
+//! §9.1.1, RFC 8336), also by secondary certificates of the server
+//! (draft-ietf-httpbis-secondary-server-certs-03).
 //!
 //! - `connections-server <protocol> <port> <name> <mode> <alternative>
 //!   <origin>...`: answers every request with a line that tells the server
@@ -9,19 +10,26 @@
 //!   authority or `-` for none. With origins, or `-` for an empty list, it
 //!   sends them in `ORIGIN` frames. The mode `any` takes every request;
 //!   `strict` answers 421 to those for another host than the TLS server
-//!   name, and `none` to all;
+//!   name, and `none` to all. `certified` takes every request too, but has a
+//!   certificate for each of its names `connections-certified-<a | b | c>`,
+//!   by the TLS server name, and proves on every connection that it has
+//!   that of `b`;
 //! - `connections-client <protocol> <coalescing> <alternatives> <url>...`:
 //!   sends `GET` for each URL in turn with one client, and prints the
-//!   bodies. `coalescing` is `off`, `address` or `origins`, and
-//!   `alternatives` `on` or `off`: with it the client waits a second after
-//!   each response, since it connects to an alternative meanwhile.
+//!   bodies. `coalescing` is `off`, `address`, `origins`, or `certified`:
+//!   like `address`, also by secondary certificates. `alternatives` is
+//!   `on` or `off`: with it the client waits a second after each response,
+//!   since it connects to an alternative meanwhile.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use whitetext::alt_svc::{AltSvc, Alternative};
 use whitetext::client::Coalescing;
 use whitetext::origin::Origin;
-use whitetext::tls::TlsInfo;
+use whitetext::tls::browntls::ServerConfig;
+use whitetext::tls::browntls::server::ResolvesServerCertUsingSni;
+use whitetext::tls::{SecondaryCertificates, TlsInfo};
 use whitetext::{Authority, Body, HeaderName, Request, Response, ResponseHead, StatusCode};
 use whitetext::{Version, header::HeaderMap};
 
@@ -49,6 +57,21 @@ fn authority(request: &Request<Body>) -> Option<Authority> {
     })
 }
 
+/// A TLS configuration with the certificates of the mode `certified`.
+fn certified() -> Result<ServerConfig, String> {
+    let mut resolver = ResolvesServerCertUsingSni::new();
+    for letter in ["a", "b", "c"] {
+        let key = transport::certified_key(&format!("certified-{letter}"))?;
+        let name = format!("connections-certified-{letter}");
+        resolver
+            .add(&name, key)
+            .map_err(|error| format!("{name}: {error}"))?;
+    }
+    Ok(ServerConfig::builder()
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(resolver)))
+}
+
 pub(crate) async fn server(
     protocol: &str,
     port: u16,
@@ -56,6 +79,13 @@ pub(crate) async fn server(
     origins: &[&str],
 ) -> Result<(), String> {
     let mut builder = transport::server(protocol)?;
+    if mode == "certified" {
+        let key = transport::certified_key("certified-b")?;
+        let certificates = SecondaryCertificates::new([key]);
+        builder = builder
+            .tls(certified()?)
+            .secondary_certificates(Some(certificates));
+    }
     if alternative != "-" {
         let authority = Authority::from_bytes(alternative.as_bytes())
             .map_err(|error| format!("{alternative}: {error}"))?;
@@ -121,14 +151,19 @@ pub(crate) async fn client(
     alternatives: &str,
     urls: &[&str],
 ) -> Result<String, String> {
+    let mut builder = transport::client(protocol)?;
     let coalescing = match coalescing {
         "off" => Coalescing::Off,
         "address" => Coalescing::SameAddress,
         "origins" => Coalescing::OriginSet,
+        "certified" => {
+            builder = builder.secondary_certificates(Some(transport::verifier()?));
+            Coalescing::SameAddress
+        }
         _ => return Err(format!("unknown coalescing `{coalescing}`")),
     };
     let alternatives = alternatives == "on";
-    let client = transport::client(protocol)?
+    let client = builder
         .coalescing(coalescing)
         .use_alternatives(alternatives)
         .build();

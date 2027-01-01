@@ -22,9 +22,10 @@ harness module, for the larger seed sets).
 
 The library crates are built with their extension features on
 (`alt-svc`, `priority`, the WebDAV extensions and, for `whitetext-h2`,
-`extended-connect` and `origin-frame`), so the targets cover the extension
-frames, fields and bodies; the paths that exist only without a feature,
-such as ignoring every unknown frame type, are left to the unit tests.
+`extended-connect`, `origin-frame` and `secondary-certificates`), so the
+targets cover the extension frames, fields and bodies; the paths that exist
+only without a feature, such as ignoring every unknown frame type, are left
+to the unit tests.
 
 ## Targets
 
@@ -57,10 +58,10 @@ returns without panicking.
 | `h1_chunked` | h1 | limits selector, piece sizes, then a chunked body | `ChunkedDecoder` fed the body whole and in the fuzzed pieces gives the same data, end, trailers and bytes taken, or fails both times; the decoded body encoded again with `encode_chunk` and `encode_end` decodes to the same data and trailers |
 | `h1_server_conn` | h1 | limits selector, then operations | `ServerConnection` driven with peer bytes in fuzzed pieces (only while it wants to read), end of input, polling, responses, data, trailers, closing and upgrades: no body piece larger than its input buffer can hold, `poll_event` settles, every response head written parses back |
 | `h1_client_conn` | h1 | limits selector, then operations | `ClientConnection` likewise with requests: `send_request` succeeds exactly when `is_ready`, written request heads parse back, and response events come only for a request that was sent |
-| `h2_frame` | h2 | `SETTINGS_MAX_FRAME_SIZE` selector, then frames | `decode_frame` takes exactly a header and payload, no prefix of a frame decodes, stream errors name the frame's stream, and a decoded frame re-encoded with the `encode_*` functions decodes to the same frame; the `ALTSVC`, `ORIGIN` and `PRIORITY_UPDATE` extension frames read their payload exactly and encode back to the same bytes, and an `ORIGIN` frame keeps an `OriginSet` within its bounds |
+| `h2_frame` | h2 | `SETTINGS_MAX_FRAME_SIZE` selector, then frames | `decode_frame` takes exactly a header and payload, no prefix of a frame decodes, stream errors name the frame's stream, and a decoded frame re-encoded with the `encode_*` functions decodes to the same frame; the `ALTSVC`, `ORIGIN`, `PRIORITY_UPDATE` and `SERVER_CERTIFICATE` extension frames read their payload exactly and encode back to the same bytes, and an `ORIGIN` frame keeps an `OriginSet` within its bounds |
 | `hpack` | h2 | mode, then field blocks or a round-trip program | Two `Decoder`s, one with a fuzzed field list limit, agree on every error and on the fields; fuzzed field lists and table size changes go through `Encoder` and `Decoder` unchanged, sensitive fields staying never indexed |
 | `h2_server_conn` | h2 | configuration, start mode, then operations | `Connection::server` (or `server_upgraded` from a fuzzed or generated `HTTP2-Settings` field) after the client preface: only valid frames sent, requests on new client streams in increasing order, data delivered and not released within the connection window, answers to the peer within the control backlog |
-| `h2_client_conn` | h2 | configuration, then operations | `Connection::client` after the server's `SETTINGS`: likewise, with responses only on streams it opened |
+| `h2_client_conn` | h2 | configuration, then operations | `Connection::client` after the server's `SETTINGS`: likewise, with responses only on streams it opened, and secondary certificates only after both ends agreed on them and up to its limits |
 | `header_fields` | fields | bytes given to every parser | Structured Field Items, Lists and Dictionaries, RFC 8187 values, `Content-Disposition`, `Link`, `Accept-CH` and `Deprecation`: what is accepted serializes to a field value that parses again to an equal value; safe file names hold no path separators or controls |
 | `uri_templates` | fields | a template and a `Link-Template` field | URI Templates expand within the length limit; `Link-Template` fields serialize and parse again to equal templates, which expand to `Link`s that serialize to one valid link |
 | `json_formats` | fields | bytes given to every parser | JSON and problem details serialize and parse again to equal values; `ParseOptions::rfc8259` reads the same value where the I-JSON rules hold and more only where one is broken, and `DuplicateNames` keeps the right member; a link set written as JSON reads back and writes the same text; one in the `Link` syntax reads back from its own text |
