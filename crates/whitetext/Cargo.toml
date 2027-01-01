@@ -339,6 +339,11 @@ digest-fields = ["security", "whitetext-security/digest-fields"]
 # `Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05), in
 # `whitetext::security::digest_fields` and `whitetext::integrity`.
 unencoded-digest = ["digest-fields", "whitetext-security/unencoded-digest"]
+# The problem types of digest fields
+# (draft-ietf-httpapi-digest-fields-problem-types-06), in
+# `whitetext::security::digest_fields::problem`, `integrity::read_problem` and
+# with `h1` `server::CheckIntegrity`.
+digest-problem-types = ["digest-fields", "problem-details", "whitetext-security/digest-problem-types"]
 # The `aes128gcm` content coding (RFC 8188), and `whitetext::encryption`,
 # which encrypts and decrypts bodies.
 ece = ["security", "dep:zeroize", "whitetext-security/ece"]
