@@ -371,14 +371,15 @@ the Concealed keys of the run ([gen-pki.sh](gen-pki.sh)).
 
 ## Connection scenarios
 
-[`connections.py`](connections.py) defines the scenarios of which
-connection a client uses: that of an alternative service (RFC 7838), or an
-HTTP/2 connection that several origins share (RFC 9113 §9.1.1) within the
-origins that a server lists (RFC 8336). They run in the jobs of the `nginx`
-suite only, over `http1-tls` and `h2`. Each server answers with its name,
-the HTTP version, the TLS server name of the connection and the `Alt-Used`
-field, so the answers to requests that a client sends one after the other
-tell which connection each of them took.
+[`connections.py`](connections.py) defines the scenarios of which connection
+a client uses: that of an alternative service (RFC 7838), or an HTTP/2
+connection that several origins share (RFC 9113 §9.1.1) within the origins
+that a server lists (RFC 8336), also by secondary certificates of the server
+(draft-ietf-httpbis-secondary-server-certs-03). They run in the jobs of the
+`nginx` suite only, over `http1-tls` and `h2`. Each server answers with its
+name, the HTTP version, the TLS server name of the connection and the
+`Alt-Used` field, so the answers to requests that a client sends one after
+the other tell which connection each of them took.
 
 | Client | Server | Protocols | Cases |
 |---|---|---|---|
@@ -391,6 +392,9 @@ tell which connection each of them took.
 | whitetext | whitetext | `h2` | an `ORIGIN` frame without the other name |
 | whitetext | whitetext, Node.js | `h2` | an `ORIGIN` frame with another name, and with one that has no address |
 | Node.js | whitetext, Node.js | `h2` | the `ORIGIN` and `ALTSVC` frames that arrive |
+| whitetext | whitetext, Python | `h2` | three names with a certificate each, of which the server proves one on every connection; the client uses that or not |
+| whitetext | Python | `h2` | an authenticator that is not for the connection, which has to end it |
+| Python | whitetext, Python | `h2` | the certificate that the server proves |
 
 Node.js is [connections_peer.mjs](peer/connections_peer.mjs), a client and
 server on its `http2` module, which has both frames of nghttp2, in the
@@ -399,11 +403,25 @@ the official `node` image pinned by digest); it needs no package. curl
 reads the `Alt-Svc` field but not the frame, which whitetext sends over
 `h2`.
 
+Python is [certificates_peer.py](peer/certificates_peer.py) in the
+certificates image
+([certificates.Dockerfile](peer/certificates.Dockerfile)): a client and a
+server that make and check the exported authenticators (RFC 9261) of the
+`SERVER_CERTIFICATE` frames on pyOpenSSL, independently of whitetext and
+browntls. They have the experimental code points of whitetext, since the
+draft has none. The packages are pinned with their hashes in
+[certificates-requirements.txt](peer/certificates-requirements.txt),
+compiled from
+[certificates-requirements.in](peer/certificates-requirements.in) with
+pip-tools. The servers of these scenarios have certificates of their own
+(`certified-<a | b | c>` of [gen-pki.sh](gen-pki.sh)), since that of the
+others names every host.
+
 The whitetext server is `whitetext-e2e connections-server <capability>
-<port> <name> <any | strict | none> <alternative> <origin>...`, and the
-client `connections-client <capability> <off | address | origins>
-<on | off> <url>...`, whose settings are how it shares connections and
-whether it uses alternative services; it prints the answers.
+<port> <name> <any | strict | none | certified> <alternative> <origin>...`,
+and the client `connections-client <capability> <off | address | origins |
+certified> <on | off> <url>...`, whose settings are how it shares
+connections and whether it uses alternative services; it prints the answers.
 
 ## Groupware scenarios
 
