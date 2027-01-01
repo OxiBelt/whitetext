@@ -240,8 +240,9 @@ header_names! {
     IF_SCHEDULE_TAG_MATCH = "if-schedule-tag-match";
 }
 
-// Proxies and tunnels: RFC 7239, RFC 8586, RFC 9297, RFC 9440 and
-// draft-ietf-masque-connect-udp-listen.
+// Proxies and tunnels: RFC 7239, RFC 8586, RFC 9297, RFC 9440,
+// draft-ietf-masque-connect-udp-listen and
+// draft-ietf-masque-connect-udp-ecn-dscp.
 header_names! {
     /// `forwarded` (RFC 7239 §4).
     FORWARDED = "forwarded";
@@ -257,6 +258,9 @@ header_names! {
     CONNECT_UDP_BIND = "connect-udp-bind";
     /// `proxy-public-address` (draft-ietf-masque-connect-udp-listen-16 §7).
     PROXY_PUBLIC_ADDRESS = "proxy-public-address";
+    /// `ecn-dscp-context-id` (draft-ietf-masque-connect-udp-ecn-dscp-02
+    /// §4.2).
+    ECN_DSCP_CONTEXT_ID = "ecn-dscp-context-id";
 }
 
 // WebDAV extensions: versioning (RFC 3253), ordered collections (RFC

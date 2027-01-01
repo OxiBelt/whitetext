@@ -446,3 +446,43 @@ async fn requests_are_checked() {
         assert_eq!(refusal(error).0, status, "{path}");
     }
 }
+
+/// A proxy with both extensions: a tunnel has one or the other.
+#[cfg(all(target_os = "linux", feature = "connect-udp-ecn-dscp"))]
+#[tokio::test]
+async fn bound_tunnels_leave_ecn_and_dscp_out() {
+    use whitetext::connect_udp::ecn_dscp::Contexts;
+    use whitetext::server::EcnDscp;
+
+    let listener = Server::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let path = "/.well-known/masque/udp/{target_host}/{target_port}/";
+    let template = Template::parse(&format!("http://{addr}{path}")).unwrap();
+    let proxy = UdpProxy::new(template.clone(), not_found as Service)
+        .allow(|peer| peer.ip().is_loopback())
+        .bind(on_v4())
+        .ecn_dscp(EcnDscp::ecn_only());
+    tokio::spawn(listener.serve(proxy));
+    let peer = Peer::new().await.addr();
+    for (target, bound) in [
+        (BindScope::Any, true),
+        (BindScope::Target(peer.to_string().parse().unwrap()), true),
+        (BindScope::Target(peer.to_string().parse().unwrap()), false),
+    ] {
+        let uri = bind::expand(&template, &target).unwrap();
+        let mut head = RequestHead::from_uri(Method::GET, uri);
+        let offer = Contexts::client(&[]).field_value();
+        head.headers.append(HeaderName::ECN_DSCP_CONTEXT_ID, offer);
+        if bound {
+            head.headers
+                .append(HeaderName::CONNECT_UDP_BIND, header_value());
+        }
+        let client = Client::new();
+        let opened = client.open_tunnel(head, UPGRADE_TOKEN, Config::default());
+        let (_tunnel, response) = within(opened).await.unwrap();
+        let headers = response.headers;
+        assert_eq!(bind::is_signaled(&headers), bound, "{target:?}");
+        let marked = headers.contains(HeaderName::ECN_DSCP_CONTEXT_ID);
+        assert_eq!(marked, !bound, "{target:?}");
+    }
+}
