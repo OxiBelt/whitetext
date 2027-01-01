@@ -26,6 +26,13 @@ impl SettingId {
     pub const ENABLE_CONNECT_PROTOCOL: Self = Self(0x8);
     /// `SETTINGS_NO_RFC7540_PRIORITIES` (0x09, RFC 9218): 0 or 1.
     pub const NO_RFC7540_PRIORITIES: Self = Self(0x9);
+    /// `SETTINGS_HTTP_SERVER_CERT_AUTH`
+    /// (draft-ietf-httpbis-secondary-server-certs-03 §4.1): 0 or 1. The
+    /// draft has no number yet: 0xf5ce is one of those for experimental use
+    /// (RFC 9113 §11.3) and will change, so [`Setting::validate`] does not
+    /// check its value.
+    #[cfg(feature = "secondary-certificates")]
+    pub const HTTP_SERVER_CERT_AUTH: Self = Self(0xf5ce);
 
     const fn name(self) -> Option<&'static str> {
         Some(match self.0 {
@@ -37,6 +44,8 @@ impl SettingId {
             0x6 => "MAX_HEADER_LIST_SIZE",
             0x8 => "ENABLE_CONNECT_PROTOCOL",
             0x9 => "NO_RFC7540_PRIORITIES",
+            #[cfg(feature = "secondary-certificates")]
+            0xf5ce => "HTTP_SERVER_CERT_AUTH",
             _ => return None,
         })
     }

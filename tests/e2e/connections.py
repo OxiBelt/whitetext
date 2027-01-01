@@ -1,6 +1,7 @@
 """Connection scenarios of the Docker end-to-end matrix: alternative
 services (RFC 7838), and HTTP/2 connections that origins share (RFC 9113
-§9.1.1) within the origins that a server lists (RFC 8336).
+§9.1.1) within the origins that a server lists (RFC 8336), also by secondary
+certificates of the server (draft-ietf-httpbis-secondary-server-certs-03).
 
 Every server answers with a line that tells which server it is, the HTTP
 version, the TLS server name of the connection and the `Alt-Used` field. A
@@ -30,6 +31,15 @@ another host than the server name, as nginx does if it asks for client
 certificates. Node.js, which has the frame of nghttp2, is the independent
 server and client of it.
 
+**Secondary certificates**, over h2: servers with a certificate for each of
+three names prove on every connection that they have the one of the second
+name (`-b`). A client that supports it then uses the connection for the second
+name but not for the third, and one that does not has a connection for each.
+whitetext meets `peer/certificates_peer.py`, an independent client and server
+that makes and checks the exported authenticators (RFC 9261) with pyOpenSSL,
+in both directions. An authenticator that is not for the connection makes the
+client end it.
+
 The peers are the same on every suite, so the scenarios run in the jobs of
 one suite (`SUITE`), over the protocols with TLS.
 
@@ -47,6 +57,10 @@ SUITE = "nginx"
 DOCKERFILE = "connections.Dockerfile"
 IMAGE = "whitetext-e2e-peer:connections"
 SCRIPT = "/opt/whitetext-e2e/connections_peer.mjs"
+# The image of the Python client and server.
+CERTIFICATES_DOCKERFILE = "certificates.Dockerfile"
+CERTIFICATES_IMAGE = "whitetext-e2e-peer:certificates"
+CERTIFICATES_SCRIPT = "/opt/whitetext-e2e/certificates_peer.py"
 PROTOCOLS = ("http1-tls", "h2")
 VERSIONS = {"http1-tls": "HTTP/1.1", "h2": "HTTP/2.0"}
 # The port of the whitetext and Node.js servers, and those of nginx.
@@ -65,11 +79,11 @@ ANY = "*"
 @dataclass(frozen=True)
 class Server:
     host: str
-    # "whitetext", "node" or "nginx".
+    # "whitetext", "node", "nginx" or "python".
     program: str
     port: int = PORT
-    # The arguments after the port; see crates/whitetext-e2e/src/connections.rs
-    # and peer/connections_peer.mjs.
+    # The arguments after the port; see crates/whitetext-e2e/src/connections.rs,
+    # peer/connections_peer.mjs and peer/certificates_peer.py.
     arguments: tuple[str, ...] = ()
     protocol: str = "h2"
     # The other names of its container.
@@ -80,7 +94,7 @@ class Server:
 class Scenario:
     name: str
     protocol: str
-    # "curl", "whitetext" or "node".
+    # "curl", "whitetext", "node" or "python".
     client: str
     urls: tuple[str, ...]
     # The lines of the output.
@@ -88,6 +102,8 @@ class Scenario:
     # The settings of the whitetext client.
     coalescing: str = "off"
     alternatives: bool = False
+    # What the client's error says, if it has to fail.
+    error: str = ""
 
 
 def name(kind: str) -> str:
@@ -132,6 +148,22 @@ def servers(protocol: str) -> list[Server]:
         named("listed", "whitetext", "listed", "any", "-", *listed("listed"), others="bc"),
         named("node", "node", "node", f"{name('service-h2')}:{PORT}", *listed("node"),
               others="bc"),
+    ]
+
+
+def certified_servers() -> list[Server]:
+    """The servers with a certificate for each name, which `gen-pki.sh` makes:
+    they do not use the one of the other servers."""
+    def certified(kind: str, program: str, *arguments: str) -> Server:
+        return Server(
+            f"{name(kind)}-a", program, arguments=(kind, *arguments),
+            aliases=(f"{name(kind)}-b", f"{name(kind)}-c"),
+        )
+
+    return [
+        certified("certified", "whitetext", "certified", "-"),
+        certified("python", "python", "genuine"),
+        certified("forged", "python", "forged"),
     ]
 
 
@@ -258,6 +290,34 @@ def node_scenarios() -> list[Scenario]:
     return result
 
 
+def certificate_scenarios() -> list[Scenario]:
+    result = []
+    for server, kind in (("whitetext", "certified"), ("python", "python")):
+        for label, coalescing, connections in (
+            ("secondary certificate", "certified", "aaca"),
+            ("secondary certificate not used", "address", "abca"),
+        ):
+            result.append(Scenario(
+                f"whitetext -> {server} (h2, {label})", "h2", "whitetext",
+                tuple(url(f"{name(kind)}-{host}") for host in "abca"),
+                tuple(f"{kind} HTTP/2.0 sni={name(kind)}-{own} alt-used="
+                      for own in connections),
+                coalescing=coalescing,
+            ))
+        names = " ".join(f"{name(k)}-b" for k in ("certified", "python", "forged"))
+        result.append(Scenario(
+            f"python -> {server} (h2, secondary certificate)", "h2", "python",
+            (url(f"{name(kind)}-a"),),
+            (f"{kind} HTTP/2.0 sni={name(kind)}-a alt-used=", f"certificate {names}"),
+        ))
+    result.append(Scenario(
+        "whitetext -> python (h2, forged secondary certificate)", "h2", "whitetext",
+        (url(f"{name('forged')}-a"),), (), coalescing="certified",
+        error="invalid authenticator",
+    ))
+    return result
+
+
 def scenarios(protocols: list[str]) -> list[Scenario]:
     """The scenarios of the suite's `protocols`, in the order `run()` runs
     them."""
@@ -266,12 +326,16 @@ def scenarios(protocols: list[str]) -> list[Scenario]:
         if protocol in protocols:
             result += alternative_scenarios(protocol)
     if "h2" in protocols:
-        result += sharing_scenarios() + node_scenarios()
+        result += sharing_scenarios() + node_scenarios() + certificate_scenarios()
     return result
 
 
 def check(scenario: Scenario, status: int, output: str, errors: str) -> str | None:
     """Check a client's result; the failure, or None."""
+    if scenario.error:
+        if status != 0 and scenario.error in errors:
+            return None
+        return f"exited with {status}: {errors.strip()}, expected {scenario.error!r}"
     if status != 0:
         return f"{scenario.client} exited with {status}: {errors.strip()}"
     lines = output.splitlines()
@@ -289,6 +353,8 @@ def server_command(server: Server, table: dict[str, Any]) -> list[str]:
         return []
     if server.program == "node":
         return ["node", SCRIPT, "server", str(server.port), *server.arguments]
+    if server.program == "python":
+        return ["python", CERTIFICATES_SCRIPT, "server", str(server.port), *server.arguments]
     capability = table[server.protocol].capability
     return ["connections-server", capability, str(server.port), *server.arguments]
 
@@ -337,6 +403,9 @@ def client_command(scenario: Scenario, spec: Any) -> list[str]:
         return ["sh", "-c", CURL_SCRIPT, "sh", *spec.curl_flags, *scenario.urls]
     if scenario.client == "node":
         return ["node", SCRIPT, "client", *scenario.urls]
+    if scenario.client == "python":
+        host, port = scenario.urls[0].removeprefix("https://").rstrip("/").split(":")
+        return ["python", CERTIFICATES_SCRIPT, "client", host, port]
     return [
         "connections-client", spec.capability, scenario.coalescing,
         "on" if scenario.alternatives else "off", *scenario.urls,
@@ -365,6 +434,7 @@ def run(
         return 0
     images = {
         "whitetext": image, "nginx": nginx_image, "node": IMAGE, "curl": curl_image,
+        "python": CERTIFICATES_IMAGE,
     }
     own = scenarios(list(ports))
     needed = {protocols[protocol].capability for protocol in PROTOCOLS}
@@ -375,6 +445,8 @@ def run(
         return 0
     try:
         started = [s for p in PROTOCOLS if p in ports for s in servers(p)]
+        if "h2" in ports:
+            started += certified_servers()
         start_servers(current, images, [*started, NGINX], protocols)
     except RuntimeError as error:
         log(f"FAIL connections: {error}")
