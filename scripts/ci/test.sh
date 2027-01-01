@@ -6,11 +6,21 @@
 # The toolchain is whatever `cargo` selects (rust-toolchain.toml or
 # RUSTUP_TOOLCHAIN, see scripts/ci/install-rust.sh), and the target is the
 # host's unless CARGO_BUILD_TARGET names another.
+#
+# Every feature set links the more than 100 test binaries of `whitetext`
+# again (about 800 MB on x86-64), and no later run uses them. All sets
+# together can fill the disk of a runner, which the linker reports as SIGBUS,
+# so the build output of `whitetext` is removed after each run. The
+# dependencies stay built.
 set -euo pipefail
 
 run() {
   echo "+ cargo test $*" >&2
   cargo test "$@"
+  # Only frees space: a failure here (such as a file still open on Windows)
+  # is no test failure.
+  cargo clean -p whitetext --locked ||
+    echo "warning: the build output of whitetext was not removed" >&2
 }
 
 run --workspace --all-features --locked
@@ -79,6 +89,7 @@ run -p whitetext --no-default-features --features h1,ece,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,signatures,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,digest-fields,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,digest-problem-types,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,gzip,zstd --locked
 run -p whitetext --no-default-features --features h1,gzip,compression-dictionary --locked
 run -p whitetext-compression --no-default-features --locked
@@ -94,6 +105,8 @@ run -p whitetext-security --no-default-features --features concealed --locked
 run -p whitetext-security --no-default-features --features digest-auth --locked
 run -p whitetext-security --no-default-features --features digest-fields --locked
 run -p whitetext-security --no-default-features --features unencoded-digest,rustcrypto --locked
+run -p whitetext-security --no-default-features --features digest-problem-types --locked
+run -p whitetext-security --no-default-features --features digest-problem-types,rustcrypto --locked
 run -p whitetext-security --no-default-features --features ece --locked
 run -p whitetext-security --no-default-features --features precis --locked
 run -p whitetext-security --no-default-features --features signatures --locked

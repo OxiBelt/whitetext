@@ -29,6 +29,7 @@ class ScenarioTest(unittest.TestCase):
         self.assertIn("whitetext -> whitetext (h2c, drafts)", names)
         self.assertIn("whitetext -> nginx -> whitetext (http1, upload)", names)
         self.assertIn("curl -> nginx -> whitetext (http1, upload)", names)
+        self.assertIn("curl -> nginx -> whitetext (http1, digest mismatched)", names)
         self.assertFalse(any("h2c" in n and "nginx ->" in n for n in names))
         self.assertEqual(drafts.scenario_names("nginx", ["ws", "wss-h2"]), [])
 
@@ -60,6 +61,17 @@ class AnswerTest(unittest.TestCase):
         self.assertEqual(
             drafts.sha256(""), ":47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:"
         )
+
+    def test_problem_is_that_of_the_draft(self) -> None:
+        # Figure 8 of draft-ietf-httpapi-digest-fields-problem-types-06, with
+        # the status and another digest.
+        digest = drafts.sha256("other")
+        self.assertEqual(drafts.MISMATCHED.body, (
+            '{"type":"https://iana.org/assignments/http-problem-types#'
+            'digest-mismatched-values","status":400,"title":"Mismatched digest values",'
+            '"mismatched_digests":[{"algorithm":"sha-256",'
+            f'"provided_digest":"{digest}","header":"Repr-Digest"}}]}}'
+        ))
 
     def test_interim_texts(self) -> None:
         output = "HTTP/1.1 104 Upload Resumption Supported\r\nLocation: /uploads/ab\r\n"
