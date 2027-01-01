@@ -23,6 +23,27 @@ published crate of the workspace (docs/Maintenance.md#releases).
   and `Capabilities::recommended` is what to offer.
   `DatagramCompression` sets the field and makes the compressor of each
   end from the other's.
+- Docker end-to-end tests: the problem types of digest fields
+  (draft-ietf-httpapi-digest-fields-problem-types-06) in the Internet-Draft
+  scenarios (`tests/e2e/drafts.py`), to curl and the whitetext client, and
+  through nginx and httpd.
+- Fuzzing: the target `sec_digest_problems` compares the problems found in
+  digest fields (draft-ietf-httpapi-digest-fields-problem-types-06) with a
+  model and reads problem details.
+- `whitetext`: with the `digest-problem-types` feature,
+  `integrity::read_problem` reads what a server found wrong with the digest
+  fields of a request (draft-ietf-httpapi-digest-fields-problem-types-06),
+  and `Integrity::accepted_by` takes the algorithm for another try from its
+  `Want-*` fields. With `h1`, `server::CheckIntegrity` checks the integrity
+  fields of requests and refuses those that fail with 400 (Bad Request) and
+  these problem types.
+- `whitetext-security`: the `digest-problem-types` feature adds
+  `digest_fields::problem` (draft-ietf-httpapi-digest-fields-problem-types-06),
+  the problem types with which a server tells that digest fields of a request
+  use unsupported algorithms, have invalid digests or do not match the
+  content. `DigestProblem` finds these problems in a header or trailer
+  section and is written to and read from `ProblemDetails`. `whitetext` has
+  the feature too.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.

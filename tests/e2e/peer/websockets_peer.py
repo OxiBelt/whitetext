@@ -169,6 +169,10 @@ def server(port: int, tls: bool) -> int:
     if tls:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(CERTIFICATE, KEY)
+        # No TLS session tickets: a websockets client reads them in one
+        # thread while it sends its handshake in another, and now and then
+        # the connection then hangs until a timeout.
+        context.num_tickets = 0
     factory = RecordingServerFactory(
         server_max_window_bits=12, client_max_window_bits=12,
         compress_settings={"memLevel": 5},
