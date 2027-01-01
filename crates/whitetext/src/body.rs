@@ -1,8 +1,8 @@
 //! Message bodies of the high-level API.
 
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::{Notify, mpsc};
 use whitetext_core::{HeaderMap, ResponseHead};
@@ -85,6 +85,12 @@ struct Shared {
     finished: AtomicBool,
     /// Signalled at the first read.
     demand: Notify,
+    /// Why the sender gave up, if it did without room in the channel.
+    failure: Mutex<Option<Error>>,
+    /// On a body that a connection made, and which carries a WebTransport
+    /// session: its link to the connection.
+    #[cfg(all(feature = "h1", feature = "webtransport"))]
+    webtransport: Mutex<Option<Box<crate::webtransport::Link>>>,
 }
 
 impl Body {
@@ -287,6 +293,27 @@ impl Body {
         self.concealed.as_ref()
     }
 
+    /// Notes the link of the WebTransport session that this body, a streamed
+    /// one, carries to its connection.
+    #[cfg(all(feature = "h1", feature = "webtransport"))]
+    pub(crate) fn set_webtransport(&mut self, link: crate::webtransport::Link) {
+        if let Inner::Channel { shared, .. } = &self.inner {
+            let slot = shared.webtransport.lock();
+            *slot.unwrap_or_else(PoisonError::into_inner) = Some(Box::new(link));
+        }
+    }
+
+    /// The link of the WebTransport session that this body carries, once.
+    #[cfg(all(feature = "h1", feature = "webtransport"))]
+    pub(crate) fn take_webtransport(&mut self) -> Option<crate::webtransport::Link> {
+        let Inner::Channel { shared, .. } = &self.inner else {
+            return None;
+        };
+        let slot = shared.webtransport.lock();
+        let link = slot.unwrap_or_else(PoisonError::into_inner).take()?;
+        Some(*link)
+    }
+
     /// A copy of a body held in memory, for retrying a request. The data
     /// is shared, not copied.
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
@@ -400,7 +427,10 @@ impl Body {
                     None => {
                         // Report the truncation once.
                         shared.finished.store(true, Ordering::Release);
-                        Some(Err(Error::new(ErrorKind::BodyIncomplete)))
+                        let failure = shared.failure.lock();
+                        let failure = failure.unwrap_or_else(PoisonError::into_inner).take();
+                        let incomplete = || Error::new(ErrorKind::BodyIncomplete);
+                        Some(Err(failure.unwrap_or_else(incomplete)))
                     }
                 }
             }
@@ -531,13 +561,13 @@ impl BodySender {
         self.shared.finished.store(true, Ordering::Release);
     }
 
-    /// Ends the body with an error without waiting: if its buffer is
-    /// full, the reader sees [`ErrorKind::BodyIncomplete`] instead.
+    /// Ends the body with an error without waiting: the reader sees it
+    /// after what is in the buffer.
     #[cfg_attr(not(feature = "h1"), allow(dead_code))]
     pub(crate) fn fail(self, error: Error) {
-        if self.tx.try_send(Err(error)).is_ok() {
-            self.shared.finished.store(true, Ordering::Release);
-        }
+        // Before the channel closes with `self`.
+        let failure = self.shared.failure.lock();
+        *failure.unwrap_or_else(PoisonError::into_inner) = Some(error);
     }
 
     /// Marks the body complete.
@@ -605,6 +635,17 @@ mod tests {
         task.await.unwrap();
         assert_eq!(data, b"ab");
         assert_eq!(body.trailers().unwrap().get("x").unwrap(), "1");
+    }
+
+    #[tokio::test]
+    async fn a_failure_comes_after_a_full_buffer() {
+        let (mut tx, mut body) = Body::channel(1);
+        tx.send_data("all").await.unwrap();
+        tx.fail(Error::new(ErrorKind::Timeout));
+        assert!(matches!(body.frame().await, Some(Ok(Frame::Data(_)))));
+        let error = body.frame().await.unwrap().unwrap_err();
+        assert!(matches!(error.kind(), ErrorKind::Timeout));
+        assert!(body.frame().await.is_none());
     }
 
     #[tokio::test]
