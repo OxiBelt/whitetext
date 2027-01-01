@@ -195,6 +195,11 @@ connect-tcp = ["capsule", "uri-template"]
 # `whitetext_core::datagram_compression`, templates, derived header fields
 # and checksum offload for the datagrams of tunnels.
 datagram-compression = ["capsule"]
+# WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16):
+# `whitetext_core::webtransport`, sessions with their streams and datagrams,
+# and what they consist of: capsules, header fields, stream IDs and the TLS
+# exporter context.
+webtransport = ["capsule"]
 # Binary Representation of HTTP Messages (RFC 9292): `whitetext_core::bhttp`.
 bhttp = []
 # Resumable uploads (draft-ietf-httpbis-resumable-upload-16):

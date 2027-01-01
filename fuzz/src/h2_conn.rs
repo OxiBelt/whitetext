@@ -29,6 +29,7 @@ mod seeds;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use whitetext_core::webtransport::Limits;
 use whitetext_core::{
     Authority, HeaderMap, HeaderName, HeaderValue, Method, PathAndQuery, RequestHead, ResponseHead,
     Scheme, StatusCode,
@@ -148,6 +149,16 @@ fn config(input: &mut Input<'_>) -> Config {
     }
     config.server_certificates = choice & 2 != 0;
     config.max_server_certificates = u32::from(choice >> 2) % 4;
+    // Sessions of WebTransport, which a server also announces with extended
+    // `CONNECT`.
+    if choice & 16 != 0 {
+        let limits = Limits {
+            max_data: u64::from(choice >> 5) << (choice >> 4),
+            max_streams_bidi: u64::from(choice >> 5),
+            ..Limits::default()
+        };
+        config.webtransport = Some(limits);
+    }
     config
 }
 

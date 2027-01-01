@@ -56,6 +56,7 @@ jobs:
       - name: Clippy (feature sets)
         run: |
           cargo clippy -p whitetext-h2 --all-targets --no-default-features --locked -- -D warnings
+          cargo clippy -p whitetext-h2 --all-targets --no-default-features --features webtransport --locked -- -D warnings
           cargo clippy -p whitetext-ws --all-targets --no-default-features --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1 --locked -- -D warnings
@@ -87,6 +88,8 @@ jobs:
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-tcp --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-ip --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,datagram-compression --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features webtransport --locked -- -D warnings
+          cargo clippy -p whitetext --all-targets --no-default-features --features h1,webtransport --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,bhttp --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav --locked -- -D warnings
           cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav-sync --locked -- -D warnings
