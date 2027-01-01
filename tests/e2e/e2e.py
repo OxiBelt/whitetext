@@ -40,7 +40,7 @@ the plain ones, for the HTTP protocols whitetext has; `extensions.py`
 defines their requests and checks. The proxy and tunnel scenarios
 (Forwarded, Proxy-Status, CDN-Loop, well-known URIs, UDP and TCP proxying,
 binary HTTP) are `proxy.py`'s. The scenarios of Internet-Drafts (resumable
-uploads, 419, `Unencoded-Digest`, `No-Vary-Search`) are `drafts.py`'s and
+uploads, 419, `Unencoded-Digest`, `No-Vary-Search`, digest problems) are `drafts.py`'s and
 run after the authentication ones, then those of transport security (HSTS,
 credentials in cleartext, Client Hints), `strict.py`'s, those of quotas
 (`RateLimit`), `quotas.py`'s, and then those of TLS early data

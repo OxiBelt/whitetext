@@ -117,6 +117,7 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     # The quota scenarios (src/quotas.rs).
     "ratelimit",
     # The Internet-Draft scenarios (src/drafts.rs).
+    "digest-problem-types",
     "no-vary-search",
     "pre-denied",
     "resumable-upload",
