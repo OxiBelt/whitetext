@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: `server::RateLimit` (`ratelimit`) enforces quotas,
+  `server::QuotaRule`, by user, method or a hidden key, answers requests
+  over one with 429 and the problem type `quota-exceeded`, and tells clients
+  what is left in the `RateLimit` fields. `Method::is_extension` tells
+  methods that a client may have made up.
 - `whitetext-core`: the `ratelimit` module and feature
   (draft-ietf-httpapi-ratelimit-headers-12), on by default in `whitetext`:
   `QuotaPolicy`, `ServiceLimit` and `Partition` read and write the

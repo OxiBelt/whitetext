@@ -232,6 +232,12 @@ impl Method {
         }
     }
 
+    /// Whether the method is an extension method: one that has no constant
+    /// here, such as a name that a client made up.
+    pub fn is_extension(&self) -> bool {
+        matches!(self.0, Repr::Extension(_))
+    }
+
     /// Whether the method is safe (RFC 9110 §9.2.1), as the IANA HTTP
     /// Method Registry records it: of the WebDAV methods only `PROPFIND`,
     /// `REPORT` and `SEARCH` are. Extension methods are not known to be

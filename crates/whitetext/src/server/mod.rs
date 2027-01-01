@@ -48,6 +48,10 @@
 //! With the `well-known` feature, [`WellKnownRoutes`] serves well-known
 //! URIs (RFC 8615) with documents or handlers of their own.
 //!
+//! With the `ratelimit` feature, [`RateLimit`] enforces quotas and tells
+//! clients about them in the `RateLimit` fields
+//! (draft-ietf-httpapi-ratelimit-headers-12).
+//!
 //! With the `query` feature, [`query`] checks QUERY requests (RFC 10008)
 //! and builds the responses that refuse them.
 //!
@@ -202,6 +206,8 @@ mod pre_denied;
 pub mod query;
 #[cfg(feature = "range")]
 mod range;
+#[cfg(feature = "ratelimit")]
+mod ratelimit;
 #[cfg(any(feature = "connect-ip", feature = "connect-udp"))]
 mod refusal;
 #[cfg(feature = "scram")]
@@ -302,6 +308,8 @@ pub use negotiation::choose_media_type;
 pub use pre_denied::DeclinePurpose;
 #[cfg(feature = "range")]
 pub use range::{MAX_RANGES, respond_with_ranges};
+#[cfg(feature = "ratelimit")]
+pub use ratelimit::{QuotaRule, RateLimit};
 #[cfg(feature = "scram")]
 pub use scram::{DEFAULT_MAX_SESSIONS, MAX_CLIENT_FIRST_LEN, RequireScram};
 #[cfg(feature = "signatures")]
