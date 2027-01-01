@@ -1,0 +1,37 @@
+name: Port probe
+on:
+  push:
+    branches: [claude/project-thread-rw4tjv-port-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ runner.temp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure
+        run: |
+          rustc -O --edition 2024 "$GITHUB_WORKSPACE/probe/portprobe.rs"
+          show() { netsh int ipv4 show dynamicport tcp | grep -E '[0-9]'; }
+          measure() {
+            echo "=== $1"; show
+            timeout 180 ./portprobe connect-random 8 10000 || echo "rc $?"
+            for i in 1 2 3 4 5 6; do timeout 180 ./portprobe connect 4 4000 & done; wait
+          }
+          netsh int ipv4 show excludedportrange protocol=tcp
+          measure 'as the runner comes'
+          netsh int ipv4 set dynamicport tcp start=49152 num=16384; measure '49152..=65535'
+          netsh int ipv4 set dynamicport tcp start=49152 num=16383; measure '49152..=65534'
+          netsh int ipv4 set dynamicport tcp start=63488 num=2048; measure '63488..=65535'
+          netsh int ipv4 set dynamicport tcp start=63488 num=2047; measure '63488..=65534'
