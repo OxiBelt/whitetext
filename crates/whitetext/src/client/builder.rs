@@ -233,12 +233,23 @@ impl Builder {
     /// The HTTP/2 settings and limits, and turns HTTP/2 with prior
     /// knowledge on. Over `h2c` a client MUST ignore `ORIGIN` frames
     /// (RFC 8336 §2.2), so `Config::initial_origin` is cleared.
+    #[cfg_attr(
+        feature = "secondary-certificates",
+        doc = "So is `Config::server_certificates`: they are for TLS."
+    )]
     #[cfg(feature = "h2")]
-    #[cfg_attr(not(feature = "origin-frame"), allow(unused_mut))]
+    #[cfg_attr(
+        not(any(feature = "origin-frame", feature = "secondary-certificates")),
+        allow(unused_mut)
+    )]
     pub fn http2_config(mut self, mut config: whitetext_h2::Config) -> Self {
         #[cfg(feature = "origin-frame")]
         {
             config.initial_origin = None;
+        }
+        #[cfg(feature = "secondary-certificates")]
+        {
+            config.server_certificates = false;
         }
         self.config.http2 = Some(config);
         self
