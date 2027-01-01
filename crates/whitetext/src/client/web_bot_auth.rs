@@ -261,6 +261,7 @@ impl Agent<'_> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -274,5 +275,41 @@ mod tests {
         assert_eq!(origins.asked.len(), MAX_ORIGINS);
         assert_eq!(origins.order.len(), MAX_ORIGINS);
         assert!(!origins.asked.contains_key("0"));
+    }
+
+    #[cfg(feature = "rustcrypto")]
+    #[test]
+    fn unused_nonces_are_put_back() {
+        use crate::{HeaderMap, HeaderValue};
+        use whitetext_security::crypto::rustcrypto::provider;
+        use whitetext_security::crypto::{PrivateKeyFormat, SignatureAlgorithm};
+        use whitetext_security::signatures::ACCEPT_SIGNATURE;
+        use whitetext_security::web_bot_auth::AgentUrl;
+
+        let ed25519 = provider().signature(SignatureAlgorithm::Ed25519).unwrap();
+        let key = ed25519.signing_key(PrivateKeyFormat::Raw, &[1; 32]);
+        let agent = AgentUrl::parse("https://bot.example/keys").unwrap();
+        let signer = BotSigner::new(provider(), key.unwrap(), agent);
+        let asked = |nonce: &str| {
+            let value = format!(r#"a=("@authority");nonce="{nonce}";tag="web-bot-auth""#);
+            let mut headers = HeaderMap::new();
+            headers.insert(ACCEPT_SIGNATURE, HeaderValue::try_from(value).unwrap());
+            let asked = Asked::from_headers(&headers, &signer);
+            assert!(!asked.is_empty());
+            asked
+        };
+        let mut origins = Origins::default();
+        // An origin that was forgotten stays so.
+        origins.put_back("a", asked("1"));
+        assert!(origins.asked.is_empty());
+        origins.insert("a".into(), asked("1"));
+        let unused = origins.take("a");
+        origins.put_back("a", unused.clone());
+        assert!(origins.take("a") == asked("1"));
+        // A newer nonce stays.
+        origins.insert("a".into(), asked("2"));
+        origins.put_back("a", unused);
+        assert!(origins.take("a") == asked("2"));
+        assert!(origins.take("a") == asked("2").lasting());
     }
 }
