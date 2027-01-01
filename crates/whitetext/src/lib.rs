@@ -162,8 +162,8 @@
 //! compressing the HTTP Datagrams of tunnels
 //! (draft-ietf-masque-http-datagram-compression-02), and with `h1`
 //! `datagram_compression::CompressedTunnel` for capsule tunnels of any
-//! protocol, and the `datagram_compression` options of the client and of
-//! `server::IpProxy`; `bhttp` adds
+//! protocol, and the `datagram_compression` options of the client,
+//! `server::IpProxy` and `server::UdpProxy`; `bhttp` adds
 //! `whitetext::bhttp`, binary HTTP messages (RFC 9292) and their
 //! conversions from and to requests and responses, and with `h1`
 //! `client::Client::send_binary`;

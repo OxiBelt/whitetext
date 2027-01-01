@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: UDP tunnels with compressed datagrams
+  (draft-ietf-masque-http-datagram-compression-02), with the features
+  `connect-udp` and `datagram-compression` and off by default:
+  `client::Builder::datagram_compression`,
+  `server::UdpProxy::datagram_compression` and
+  `connect_udp::UdpTunnel::with_compression`.
 - `whitetext`: IP tunnels with compressed datagrams
   (draft-ietf-masque-http-datagram-compression-02), with the features
   `connect-ip` and `datagram-compression` and off by default:

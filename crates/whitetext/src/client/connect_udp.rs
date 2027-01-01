@@ -12,6 +12,8 @@ use crate::capsule::Config;
 #[cfg(feature = "connect-udp-ecn-dscp")]
 use crate::connect_udp::MarkedUdpTunnel;
 use crate::connect_udp::UdpTunnel;
+#[cfg(feature = "datagram-compression")]
+use crate::datagram_compression::Layout;
 use crate::error::{Error, ErrorKind};
 
 impl Client {
@@ -34,7 +36,17 @@ impl Client {
         let uri = template
             .expand(target)
             .map_err(|_| Error::new(ErrorKind::InvalidUri))?;
-        let head = RequestHead::from_uri(Method::GET, uri);
+        #[cfg_attr(not(feature = "datagram-compression"), expect(unused_mut))]
+        let mut head = RequestHead::from_uri(Method::GET, uri);
+        #[cfg(feature = "datagram-compression")]
+        if let Some(compression) = self.inner.config.datagram_compression {
+            compression.offer(Layout::Opaque, &mut head.headers);
+            let (tunnel, response) = self
+                .open_tunnel(head, UPGRADE_TOKEN, Config::default())
+                .await?;
+            let compressor = compression.client(Layout::Opaque, &response.headers);
+            return Ok(UdpTunnel::with_compression(tunnel, compressor));
+        }
         let (tunnel, _) = self
             .open_tunnel(head, UPGRADE_TOKEN, Config::default())
             .await?;
@@ -51,6 +63,9 @@ impl Client {
     /// [`MarkedUdpTunnel::is_enabled`]. If it answers with an invalid
     /// `ECN-DSCP-Context-ID` field, the call fails with
     /// [`ErrorKind::EcnDscp`].
+    ///
+    /// The datagrams of these tunnels are not compressed, whatever
+    /// `Builder::datagram_compression` says.
     #[cfg(feature = "connect-udp-ecn-dscp")]
     pub async fn connect_udp_marked(
         &self,

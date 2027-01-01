@@ -14,6 +14,8 @@
 #[doc(inline)]
 pub use whitetext_core::connect_udp::*;
 
+#[cfg(all(feature = "h1", feature = "datagram-compression"))]
+mod compression;
 #[cfg(all(feature = "h1", feature = "connect-udp-ecn-dscp"))]
 mod marked;
 #[cfg(feature = "h1")]

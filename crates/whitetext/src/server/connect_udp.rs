@@ -19,6 +19,9 @@ use super::refusal::{failure, refuse};
 use crate::body::Body;
 use crate::capsule::{Accept, Config, Upgrade};
 use crate::connect_udp::UdpTunnel;
+#[cfg(feature = "datagram-compression")]
+use crate::datagram_compression::{Compressor, DatagramCompression, Layout};
+use crate::error::Error;
 
 #[cfg(feature = "connect-udp-ecn-dscp")]
 mod marked;
@@ -105,6 +108,8 @@ pub struct UdpProxy<S> {
     config: Config,
     #[cfg(feature = "connect-udp-ecn-dscp")]
     ecn_dscp: Option<EcnDscp>,
+    #[cfg(feature = "datagram-compression")]
+    compression: Option<DatagramCompression>,
     inner: S,
 }
 
@@ -140,6 +145,8 @@ impl<S> UdpProxy<S> {
             config: Config::default(),
             #[cfg(feature = "connect-udp-ecn-dscp")]
             ecn_dscp: None,
+            #[cfg(feature = "datagram-compression")]
+            compression: None,
             inner,
         }
     }
@@ -187,6 +194,28 @@ impl<S> UdpProxy<S> {
         self
     }
 
+    /// Takes compressed datagrams of clients that ask for it, and
+    /// compresses the ones to them
+    /// (draft-ietf-masque-http-datagram-compression-02), which is off by
+    /// default. It takes out bytes near the start of the payloads that stay
+    /// the same, such as the connection ID of QUIC. Payloads that are longer
+    /// than a client takes are dropped.
+    ///
+    /// Each tunnel may hold the contexts of
+    /// [`Capabilities::recommended`](crate::datagram_compression::Capabilities::recommended)
+    /// in memory, or of what
+    /// [`accept`](DatagramCompression::accept) says: with the former, up to
+    /// 256 KiB of templates.
+    ///
+    /// The tunnel of a client that offers to keep the ECN and DSCP bits is
+    /// not compressed if the proxy takes that up (method `ecn_dscp` of the
+    /// `connect-udp-ecn-dscp` feature): a tunnel uses one of the two.
+    #[cfg(feature = "datagram-compression")]
+    pub fn datagram_compression(mut self, compression: DatagramCompression) -> Self {
+        self.compression = Some(compression);
+        self
+    }
+
     /// The wrapped service.
     pub fn into_inner(self) -> S {
         self.inner
@@ -207,6 +236,8 @@ impl<S: Service> Service for UdpProxy<S> {
         let config = self.config;
         #[cfg(feature = "connect-udp-ecn-dscp")]
         let ecn_dscp = self.ecn_dscp.clone();
+        #[cfg(feature = "datagram-compression")]
+        let compression = self.compression;
         async move {
             let request = match route {
                 Ok(answer) => return answer.await,
@@ -224,8 +255,20 @@ impl<S: Service> Service for UdpProxy<S> {
                 },
                 None => socket,
             };
-            let (response, upgrade) = accept.accept();
-            tokio::spawn(relay(upgrade, socket, idle));
+            #[cfg(feature = "datagram-compression")]
+            let compressor = compression.map(|c| c.proxy(Layout::Opaque, &accept.head().headers));
+            #[cfg_attr(not(feature = "datagram-compression"), expect(unused_mut))]
+            let (mut response, upgrade) = accept.accept();
+            #[cfg(feature = "datagram-compression")]
+            if let Some(compression) = compression {
+                compression.offer(Layout::Opaque, &mut response.head.headers);
+            }
+            let pending = Pending {
+                upgrade,
+                #[cfg(feature = "datagram-compression")]
+                compressor,
+            };
+            tokio::spawn(relay(pending, socket, idle));
             response
         }
     }
@@ -261,6 +304,24 @@ async fn open(
         Err(_) => return Err(failure(name, ErrorType::DestinationIpUnroutable, version)),
     };
     Ok((Accept::read(request, UPGRADE_TOKEN)?, socket))
+}
+
+/// The tunnel of a client, once the response is sent.
+struct Pending {
+    upgrade: Upgrade,
+    #[cfg(feature = "datagram-compression")]
+    compressor: Option<Compressor>,
+}
+
+impl Pending {
+    async fn open(self) -> Result<UdpTunnel, Error> {
+        let tunnel = self.upgrade.await?;
+        #[cfg(feature = "datagram-compression")]
+        if let Some(compressor) = self.compressor {
+            return Ok(UdpTunnel::with_compression(tunnel, compressor));
+        }
+        Ok(UdpTunnel::new(tunnel))
+    }
 }
 
 async fn resolve(target: &Target) -> io::Result<Vec<SocketAddr>> {
@@ -307,11 +368,11 @@ async fn connect(address: SocketAddr) -> io::Result<UdpSocket> {
 
 /// Relays UDP payloads between the tunnel and the socket, each direction
 /// on its own, until either ends or the tunnel is idle for `idle`.
-async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
-    let Ok(tunnel) = upgrade.await else {
+async fn relay(pending: Pending, socket: UdpSocket, idle: Option<Duration>) {
+    let Ok(tunnel) = pending.open().await else {
         return;
     };
-    let (mut sender, mut receiver) = UdpTunnel::new(tunnel).split();
+    let (mut sender, mut receiver) = tunnel.split();
     let start = Instant::now();
     // The time of the last payload either way, in milliseconds from
     // `start`.
@@ -347,16 +408,26 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
         let incoming = async {
             let mut buf = vec![0; MAX_PAYLOAD];
             loop {
-                match socket.recv(&mut buf).await {
-                    Ok(n) => {
-                        touch();
+                let read = tokio::select! {
+                    read = socket.recv(&mut buf) => read.map(Some),
+                    () = sender.unacknowledged() => Ok(None),
+                };
+                match read {
+                    Ok(read) => {
                         sending.store(true, Ordering::Relaxed);
-                        let sent = sender.send(&buf[..n]).await;
+                        let sent = if let Some(n) = read {
+                            touch();
+                            sender.send(&buf[..n]).await
+                        } else {
+                            sender.acknowledge().await
+                        };
                         sending.store(false, Ordering::Relaxed);
-                        if sent.is_err() {
+                        if sent.is_err_and(|error| !is_too_long(&error)) {
                             return End::Abort;
                         }
-                        touch();
+                        if read.is_some() {
+                            touch();
+                        }
                         if stop.load(Ordering::Relaxed) {
                             return End::Finish;
                         }
@@ -403,6 +474,15 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
     // request stream (§3.1).
     if end == End::Finish {
         let _ = sender.finish().await;
+    }
+}
+
+/// Whether a payload was only longer than the client takes.
+fn is_too_long(error: &Error) -> bool {
+    match error.kind() {
+        #[cfg(feature = "datagram-compression")]
+        crate::error::ErrorKind::PacketTooLong(_) => true,
+        _ => false,
     }
 }
 
