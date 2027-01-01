@@ -1966,6 +1966,33 @@ The feature `web-bot-auth` is off by default.
   names many slow hosts can take up the fetches of new agents, for which
   three quarters of all are, so that a server that refuses unverified requests
   should limit fetches to known agents with `allow_agents`.
+- **`BotVerifier`** verifies the signatures of a request with the keys that
+  `Directories` or the caller has, at most 4 of them, whose keys it gets at the
+  same time. Each has one of the outcomes that the draft keeps apart: verified,
+  invalid, or unverified for lack of the key. A signature by a key that is
+  known by other means belongs to the key, not to the URL that the request
+  names. `authorities` lists the hosts of the server: the signature covers the
+  host, but any server that got a request could pass it on to one that takes
+  requests for all.
+- **`server::VerifyBots`** (with `h1`) gives the outcomes to an
+  `AuthenticatedService`, since most requests have no such signature and what
+  to make of them is up to the service. With `require`, requests without a
+  verified signature get 403. Those answers, and the 403 and 429 of the service,
+  have `Accept-Signature`. A replayed signature passes until it expires, unless
+  `unique_nonces` is on, which answers a repeated one with 429. It keeps the
+  nonces as `RequireSignature` does, but by the host of the agent and not by
+  the key, and without room, the oldest of all gives way unless a host has
+  more than a sixteenth of them. Nonces of signatures from the future, which
+  clocks allow for, take half of the room at most. So anyone who has many keys
+  and hosts must send half of what there is room for while a request of
+  someone else is under way to have that refused.
+- **`PublishedKeys`** answers requests for the keys of an agent, with
+  `Cache-Control`, an `ETag` and the proof by which others can pass the keys on
+  (Appendix B). The proof is made anew after half its time. A 304 has it too, so
+  that a stored copy does not end up with a proof that is over. Only the
+  well-known directory of a host can have one, since it does not say the path.
+  `server::PublishBotKeys` is the wrapper that goes around everything that
+  could refuse such a request.
 
 ### Encrypted content (RFC 8188)
 

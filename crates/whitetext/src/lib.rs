@@ -257,7 +257,7 @@
 //! | `hoba` | `client::HobaAuthenticator` | `server::RequireHoba` |
 //! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
 //! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | `server::RequireSignature`, `server::SignResponses` |
-//! | `web-bot-auth`, with `tls` | `client::Builder::web_bot_auth` | |
+//! | `web-bot-auth` | `client::Builder::web_bot_auth` (with `tls`) | `server::VerifyBots`, `server::PublishBotKeys` |
 //! | `ece` | `client::Builder::decrypt` | `server::Decrypt`, `server::Encrypt` |
 //! | `digest-problem-types` | `integrity::read_problem` | `server::CheckIntegrity` |
 //!
