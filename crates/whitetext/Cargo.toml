@@ -230,11 +230,32 @@ capsule = ["sf", "whitetext-core/capsule"]
 # which reports failures in `Proxy-Status`; enables `capsule` and
 # `proxy-status`.
 connect-udp = ["capsule", "proxy-status", "whitetext-core/connect-udp"]
+# ECN and DSCP in UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02):
+# `whitetext::connect_udp::ecn_dscp`, and with `h1`
+# `Client::connect_udp_marked` and `server::UdpProxy::ecn_dscp`, which reads
+# and sets the markings of its packets on Linux and Android; enables
+# `connect-udp`.
+connect-udp-ecn-dscp = ["connect-udp", "whitetext-core/connect-udp-ecn-dscp", "dep:nix"]
 # Proxying IP in HTTP (RFC 9484): `whitetext::connect_ip`, and with `h1` IP
 # tunnels: `Client::connect_ip`, and the `server::IpProxy` service on a
 # `connect_ip::IpNetwork`, which reports failures in `Proxy-Status`; enables
 # `capsule`, `proxy-status`, and `tls`, which IP proxying requires (§4).
 connect-ip = ["capsule", "proxy-status", "tls", "whitetext-core/connect-ip"]
+# WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16):
+# `whitetext::webtransport`, sessions without I/O, and with `h1` (which the
+# client and server need) sessions on Tokio: `webtransport::WebTransport`,
+# `Client::webtransport`, and `webtransport::Accept` with
+# `server::Builder::webtransport`; enables `capsule`, `extended-connect`,
+# which carries sessions, `origin`, whose field the server checks, and
+# `tls`, which they require (§7).
+webtransport = [
+    "capsule",
+    "extended-connect",
+    "origin",
+    "tls",
+    "whitetext-core/webtransport",
+    "whitetext-h2/webtransport",
+]
 # Template-driven TCP proxying (CONNECT-TCP,
 # draft-ietf-httpbis-connect-tcp-18): `whitetext::connect_tcp`, and with
 # `h1` TCP tunnels: `Client::connect_tcp` and the `server::TcpProxy`
@@ -386,6 +407,12 @@ getrandom = { version = "0.4", default-features = false, optional = true }
 # The asynchronous runtime of the high-level API: TCP sockets, I/O traits,
 # tasks, channels and timers. The application starts the runtime.
 tokio = { workspace = true, features = ["net", "io-util", "rt", "sync", "time", "macros"] }
+
+# The ancillary data of UDP sockets, which holds the ECN and DSCP bits of
+# packets (`connect-udp-ecn-dscp`): neither the standard library nor Tokio
+# reads it.
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["net", "uio"], optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time", "test-util"] }
