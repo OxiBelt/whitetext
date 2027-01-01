@@ -381,6 +381,9 @@ digest-problem-types = ["digest-fields", "problem-details", "whitetext-security/
 # which encrypts and decrypts bodies.
 ece = ["security", "dep:zeroize", "whitetext-security/ece"]
 hoba = ["security", "auth", "whitetext-core/origin", "whitetext-security/hoba"]
+# Public keys as JSON Web Keys (RFC 7517) and their thumbprints (RFC 7638):
+# `whitetext::security::jwk`.
+jwk = ["security", "json", "whitetext-security/jwk"]
 mutual = ["security", "auth", "dep:zeroize", "whitetext-security/mutual"]
 precis = ["security", "whitetext-security/precis"]
 scram = ["security", "auth", "dep:zeroize", "whitetext-security/scram"]
@@ -388,6 +391,14 @@ scram = ["security", "auth", "dep:zeroize", "whitetext-security/scram"]
 # which signs messages and verifies them; their content is covered by
 # `Content-Digest`.
 signatures = ["security", "sf", "digest-fields", "negotiation", "whitetext-security/signatures"]
+# Web Bot Auth, signatures of automated traffic
+# (draft-ietf-webbotauth-httpsig-protocol-01):
+# `whitetext::security::web_bot_auth`, and `whitetext::web_bot_auth`, which
+# signs whole requests, verifies them and publishes keys; with `h1`,
+# `server::VerifyBots` and `server::PublishBotKeys`, and with `tls` too,
+# `client::Builder::web_bot_auth` and `web_bot_auth::Directories`, which
+# fetches the keys of agents.
+web-bot-auth = ["conditional", "jwk", "signatures", "whitetext-security/web-bot-auth"]
 
 [dependencies]
 whitetext-core = { workspace = true }

@@ -136,6 +136,8 @@ pub use fields::{AcceptSignatureField, SignatureField, SignatureInputField};
 pub use message::{Message, RequestContext, ResponseContext};
 pub use params::{SignatureParams, SignatureRequest};
 pub use sign::{MessageSignature, SignKey, sign};
+#[cfg(feature = "web-bot-auth")]
+pub(crate) use value::is_for;
 pub use verify::{KeyLookup, Verified, VerifyKey, VerifyPolicy, verify, verify_with_fields};
 
 /// `signature-input` (RFC 9421 §4.1).

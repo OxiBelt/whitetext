@@ -78,7 +78,9 @@
 //! credentials of the TLS connection to requests, unasked (RFC 9729).
 //! With the `signatures` feature, [`Builder::sign_requests`] signs requests
 //! and [`Builder::verify_responses`] requires signatures of responses (RFC
-//! 9421). With the `ece` feature, [`Builder::decrypt`] decrypts the content of
+//! 9421). With the `web-bot-auth` and `tls` features,
+//! [`Builder::web_bot_auth`] signs them as those of a crawler or another
+//! agent. With the `ece` feature, [`Builder::decrypt`] decrypts the content of
 //! responses (RFC 8188).
 //! With the `hoba` feature, [`HobaAuthenticator`] signs the challenges of
 //! HOBA (RFC 7486) with a key of the client, which
@@ -138,6 +140,7 @@ mod connect_udp;
 #[cfg(feature = "cookie")]
 mod cookie;
 mod credentials;
+mod dial;
 #[cfg(feature = "compression-dictionary")]
 mod dictionary;
 #[cfg(feature = "digest-auth")]
@@ -184,6 +187,8 @@ mod stream;
 mod tls;
 #[cfg(feature = "resumable-upload")]
 mod upload;
+#[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+mod web_bot_auth;
 #[cfg(feature = "ws")]
 mod websocket;
 #[cfg(feature = "webtransport")]
@@ -193,7 +198,6 @@ mod well_known;
 
 use std::sync::Arc;
 
-use tokio::net::TcpStream;
 use whitetext_core::date::HttpDate;
 use whitetext_core::{
     HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead, Scheme, Uri,
@@ -224,6 +228,7 @@ pub use client_hints::ClientHints;
 pub use concealed::ConcealedKeys;
 #[cfg(feature = "cookie")]
 pub use cookie::CookieJar;
+pub use dial::is_public_address;
 #[cfg(feature = "compression-dictionary")]
 pub(crate) use dictionary::Keeper;
 #[cfg(feature = "compression-dictionary")]
@@ -265,6 +270,12 @@ pub use upload::{UploadError, UploadOptions};
 /// What the caller of [`Client::request_with_informational`] does with
 /// interim responses.
 type OnInformational = Arc<dyn Fn(ResponseHead) + Send + Sync>;
+
+/// How the client signs one request as an agent.
+#[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+type Attempt<'a> = web_bot_auth::Attempt<'a>;
+#[cfg(not(all(feature = "web-bot-auth", feature = "tls")))]
+type Attempt<'a> = &'a std::convert::Infallible;
 
 /// An HTTP client. Cloning it is cheap and shares the connection pool.
 #[derive(Clone, Debug)]
@@ -513,12 +524,39 @@ impl Client {
             .map(|(response, _)| (response, Source::Network(None)))
     }
 
-    /// Sends `request` to the server; the response, and when the request was
-    /// sent.
+    /// Sends `request` to the server, signed as an agent if it is to be; the
+    /// response, and when the request was sent.
+    #[cfg(all(feature = "web-bot-auth", feature = "tls"))]
     async fn transmit(
         &self,
         request: Request<Body>,
         on_informational: Option<&OnInformational>,
+    ) -> Result<(Response<Body>, HttpDate), Error> {
+        // Boxed, as in `transmit_once`.
+        match self.inner.config.bot.for_request(&request.head) {
+            Some(bot) => Box::pin(bot.exchange(self, request, on_informational)).await,
+            None => Box::pin(self.transmit_once(request, on_informational, None)).await,
+        }
+    }
+
+    /// Sends `request` to the server; the response, and when the request was
+    /// sent.
+    #[cfg(not(all(feature = "web-bot-auth", feature = "tls")))]
+    fn transmit(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> impl Future<Output = Result<(Response<Body>, HttpDate), Error>> {
+        self.transmit_once(request, on_informational, None)
+    }
+
+    /// Sends `request` to the server; the response, and when the request was
+    /// sent.
+    async fn transmit_once(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+        attempt: Option<&mut Attempt<'_>>,
     ) -> Result<(Response<Body>, HttpDate), Error> {
         let (mut head, body) = request.into_parts();
         #[cfg(feature = "cookie")]
@@ -534,7 +572,9 @@ impl Client {
         let mut admitted = Box::pin(self.await_quota(&key, &head)).await?;
         let sent = crate::clock::now();
         #[cfg(feature = "signatures")]
-        let expected = self.sign(&mut head, &body)?;
+        let expected = self.sign(&mut head, &body, attempt)?;
+        #[cfg(not(feature = "signatures"))]
+        let _ = attempt;
         #[cfg(feature = "ratelimit")]
         if let Some(admitted) = &mut admitted {
             admitted.sending();
@@ -759,7 +799,7 @@ impl Client {
         if key.secure {
             return self.connect_tls(key).await;
         }
-        let connect = TcpStream::connect(key.address());
+        let connect = self.inner.config.dial.connect(key.address());
         let stream = match self.inner.config.connect_timeout {
             Some(timeout) => tokio::time::timeout(timeout, connect)
                 .await
@@ -785,6 +825,7 @@ impl Inner {
     fn h2_connector(&self, config: &whitetext_h2::Config) -> h2::Connector {
         h2::Connector {
             connect_timeout: self.config.connect_timeout,
+            dial: self.config.dial.clone(),
             config: config.clone(),
             idle_timeout: self.config.idle_timeout,
             #[cfg(feature = "alt-svc")]
