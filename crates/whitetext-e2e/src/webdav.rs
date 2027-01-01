@@ -1,7 +1,8 @@
 //! The WebDAV commands of the peer (RFC 4918).
 //!
 //! - `dav-server <protocol> <port> <root>` serves the directory `root`
-//!   with [`FileSystem`], classes 1 and 2;
+//!   with [`FileSystem`], classes 1 and 2, and byte range patches
+//!   ([`ranges`](crate::ranges));
 //! - `dav-client <protocol> <url> <profile>` runs the steps of `profile`
 //!   with [`DavClient`] in the collection `url`, which must not exist,
 //!   and prints the name of each step that passed, one per line. It stops
@@ -97,7 +98,11 @@ pub(crate) async fn server(protocol: &str, port: u16, root: &str) -> Result<(), 
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;
     eprintln!("serving {root} with WebDAV on port {port}");
     server
-        .serve(FileSystem::new(root).with_quota(QUOTA))
+        .serve(
+            FileSystem::new(root)
+                .with_quota(QUOTA)
+                .with_byterange_patch(),
+        )
         .await
         .map_err(|error| error.to_string())
 }

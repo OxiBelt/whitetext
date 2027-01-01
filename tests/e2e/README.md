@@ -148,6 +148,20 @@ Dependabot.
   changes with the library's client. nginx and httpd do not apply patches
   to JSON, so no server other than whitetext's takes part; the library's
   tests run the JSON Patch test suite of other implementations.
+- **Byte range patches** (`ranges.py`, draft-ietf-httpapi-patch-byterange-05):
+  for the HTTP protocols whitetext has. The whitetext file server
+  (`dav-server`, reachable as `range-<protocol>` on port 8097) takes them
+  for its files. curl changes a file with a patch in each of the three
+  formats, atomic and persisting, uploads another in segments, with `HEAD`
+  and `If-Match` between them, and sends the requests that must be refused
+  and leave the file as it was: another media type (415 with
+  `Accept-Patch`), a content coding (415), no range or one of another unit
+  (422), less data than the range says (400), a gap (409), preconditions
+  that fail (412), a collection (405) and more than the quota (507).
+  `whitetext-e2e range-client` does the same with the library's client,
+  streams patches, and goes on with an upload that broke off. nginx and
+  httpd do not take byte range patches, so the client's upload in segments
+  to `/dav/` of the suites' servers turns into a `PUT`.
 - **WebSocket**: neither nginx nor httpd is a WebSocket server, so the suite's
   server is a proxy on port 8082 (8444 over TLS) to the `whitetext-e2e` server
   of `ws`, reachable as `whitetext-ws`: nginx and httpd over HTTP/1.1, and httpd

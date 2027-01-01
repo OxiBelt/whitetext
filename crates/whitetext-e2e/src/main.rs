@@ -86,6 +86,8 @@
 //!   `data-server <protocol> <port>`: JSON and CBOR content ([`data`]);
 //! - `patch-client <protocol> <base>` and `patch-server <protocol> <port>`:
 //!   JSON Patch and JSON Merge Patch ([`patches`]);
+//! - `range-client <protocol> <collection> <patch | whole>`: byte range
+//!   patches of the files of `dav-server` ([`ranges`]);
 //! - `drafts-client <protocol> <base> <all | upload>` and
 //!   `drafts-server <protocol> <port>`: resumable uploads,
 //!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
@@ -133,6 +135,7 @@ mod markings;
 mod patches;
 mod protection;
 mod proxy;
+mod ranges;
 mod relay;
 mod schedule;
 mod semantics;
@@ -234,6 +237,7 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      data-server <protocol> <port> | \
                      patch-client <protocol> <base> | \
                      patch-server <protocol> <port> | \
+                     range-client <protocol> <collection> <patch | whole> | \
                      drafts-client <protocol> <base> <all | upload> | \
                      drafts-server <protocol> <port> | \
                      strict-client <protocol> <cleartext base> <TLS base> <file> | \
@@ -538,6 +542,10 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        ["range-client", protocol, collection, mode] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(ranges::client(protocol, collection, mode))),
+            Err(code) => code,
+        },
         ["drafts-client", protocol, base, set] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(drafts::client(protocol, base, set))),
             Err(code) => code,
