@@ -261,6 +261,20 @@ impl Writer {
             }
         }
     }
+
+    /// Ends this end's direction with `error`, as [`abort`](Self::abort)
+    /// does; an HTTP/2 stream is reset with the code for it.
+    #[cfg(feature = "webtransport")]
+    pub(crate) fn fail(&mut self, error: Error) {
+        match self {
+            Self::Tunnel(sender) => {
+                if let Some(sender) = sender.take() {
+                    sender.fail(error);
+                }
+            }
+            _ => self.abort(),
+        }
+    }
 }
 
 #[cfg(test)]

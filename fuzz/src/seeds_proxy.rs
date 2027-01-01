@@ -1,7 +1,10 @@
 //! Seeds of the proxy and tunnel targets (`proxy_fields`,
 //! `capsule_stream`, `connect_tcp_stream`, `masque_templates`,
-//! `connect_ip_packets`, `connect_ip_link`, `connect_ip_routes`,
+//! `udp_ecn_dscp`, `connect_ip_packets`, `connect_ip_link`,
+//! `connect_ip_routes`, `webtransport_capsules`, `webtransport_session`,
 //! `bhttp_message`).
+
+use whitetext_core::webtransport::{Capsule, Direction, StreamId, encode_datagram, encode_stream};
 
 use crate::input::put_short_field;
 
@@ -201,6 +204,46 @@ pub(crate) fn connect_ip_packets() -> Vec<Vec<u8>> {
     ]
 }
 
+pub(crate) fn udp_ecn_dscp() -> Vec<Vec<u8>> {
+    let field = |start: &[u8], lines: &[&[u8]]| {
+        let mut out = start.to_vec();
+        out.push(u8::try_from(lines.len()).unwrap());
+        for line in lines {
+            put_short_field(&mut out, line);
+        }
+        out
+    };
+    let assign = [46 << 2, 8, 10, 12, 14, 0, 0, 0x40, 16, 18, 20];
+    let capsule = |capsule_type: u8, value: &[u8]| {
+        let mut out = vec![capsule_type];
+        put_short_field(&mut out, value);
+        out
+    };
+    // A proxy without DSCPs of its own, then a client's assignments, what
+    // it closes, and payloads of the proxy.
+    let peer = [
+        field(&[2, 1, 0], &[b"(0 0 2 4 6)"]),
+        vec![2],
+        capsule(0, &assign[..5]),
+        vec![0, 0xb9, 3],
+        capsule(2, &[10]),
+        vec![0, 0xb9, 1, 0xb8, 0, 3],
+    ];
+    vec![
+        field(&[0], &[b"(46 8 10 12 14), (0 0 2 4 6)"]),
+        field(&[0], &[b"(46 8 10;a 12 14);b=2", b"", b"(0 0 2 4 6)"]),
+        [vec![1], capsule(0, &assign)].concat(),
+        [vec![1], capsule(1, &assign[..5])].concat(),
+        [vec![1], capsule(2, &[0x40, 10])].concat(),
+        peer.concat(),
+        // Two ends that send, deliver late and close.
+        vec![
+            3, 1, 0xb8, 0, 0, 0xb9, 1, 0x23, 3, 0xb9, 6, 0xb8, 5, 5, 4, 7, 0x20, 4, 2, 0x23, 0,
+            0xbb, 5,
+        ],
+    ]
+}
+
 pub(crate) fn connect_ip_link() -> Vec<Vec<u8>> {
     // The proxy assigns 10.0.0.2/32 and advertises 10.0.0.8 to 10.0.0.12,
     // then the client sends UDP to 10.0.0.9, ICMP from another address and
@@ -287,5 +330,161 @@ pub(crate) fn bhttp_message() -> Vec<Vec<u8>> {
             0,
             &hex("00 07434f4e4e454354 00 0f6578616d706c652e636f6d3a343433 00 00 00 00"),
         ),
+    ]
+}
+
+pub(crate) fn webtransport_capsules() -> Vec<Vec<u8>> {
+    let id = |id| StreamId::from_u64(id).unwrap();
+    let mut stream = Vec::new();
+    encode_stream(id(0), b"hello", false, &mut stream);
+    encode_datagram(b"datagram", &mut stream);
+    encode_stream(id(0), b"", true, &mut stream);
+    encode_stream(id(7), b"one way", true, &mut stream);
+    let mut control = Vec::new();
+    for capsule in [
+        Capsule::MaxData(70_000),
+        Capsule::MaxStreamData {
+            id: id(4),
+            max: 20_000,
+        },
+        Capsule::MaxStreams {
+            direction: Direction::Bidirectional,
+            max: 9,
+        },
+        Capsule::DataBlocked(1),
+        Capsule::StreamDataBlocked { id: id(3), max: 2 },
+        Capsule::StreamsBlocked {
+            direction: Direction::Unidirectional,
+            max: 3,
+        },
+        Capsule::ResetStream {
+            id: id(2),
+            code: 5,
+            reliable_size: 0,
+        },
+        Capsule::StopSending { id: id(1), code: 6 },
+        Capsule::DrainSession,
+        Capsule::CloseSession {
+            code: 7,
+            reason: "over".into(),
+        },
+    ] {
+        capsule.encode(&mut control);
+    }
+    // Selector, the longest datagram, where to split.
+    let decoded = |max: u8, split: u16, stream: &[u8]| {
+        let split = split.to_be_bytes();
+        [&[0, max, split[0], split[1]], stream].concat()
+    };
+    let field = |which: u8, values: &[&[u8]]| {
+        let mut out = vec![1, which, u8::try_from(values.len() - 1).unwrap()];
+        for value in values {
+            put_short_field(&mut out, value);
+        }
+        out
+    };
+    vec![
+        decoded(100, 7, &stream),
+        // The datagram is too large.
+        decoded(3, 20, &stream),
+        decoded(0, 11, &control),
+        // An unknown capsule, and a stream that ends in the middle.
+        decoded(10, 2, &[b"\x3f\x02ab", &stream[..6]].concat()),
+        field(0, &[b"u=2, bl=65536, br=65536"]),
+        field(0, &[b"u=2;x", b"bl=1"]),
+        field(1, &[br#""chat", "echo";v=1"#, br#""third""#]),
+        field(2, &[br#""chat""#]),
+    ]
+}
+
+pub(crate) fn webtransport_session() -> Vec<Vec<u8>> {
+    // Windows (the choice of six numbers), then datagram limits; twice, and
+    // that both ends know them from settings.
+    let config = [3, 2, 2, 2, 5, 5, 200, 0xff, 0xff];
+    let pair = |ops: &[&[u8]]| [&[0], &config[..], &config, &[1, 1], &ops.concat()].concat();
+    // Operations are twice their number, plus one for the server.
+    let send = |side: u8| [16 + side, 0xff, 0xff];
+    let hostile = |ops: &[&[u8]]| [&[1, 1], &config[..], &[1, 1], &ops.concat()].concat();
+    vec![
+        // A bidirectional stream there and back.
+        pair(&[
+            &[0, 0],
+            &[4, 0, 0, 90, 1],
+            &[8, 0, 0],
+            &send(0),
+            &[3],
+            &[11, 0, 0, 200],
+            &[5, 0, 1, 0, 9],
+            &[9, 0, 0],
+            &send(1),
+            &[10, 0, 1, 0],
+        ]),
+        // Unidirectional streams, reset and stopped.
+        pair(&[
+            &[0, 1],
+            &[0, 1],
+            &[4, 0, 0, 50, 1],
+            &[4, 1, 0, 50, 1],
+            &send(0),
+            &[3],
+            &[8, 0, 1, 5],
+            &[13, 1, 6],
+            &send(1),
+            &[4, 1, 0, 1, 1],
+            &send(0),
+        ]),
+        // Datagrams, and more data than a stream's window.
+        pair(&[
+            &[14, 2, b'a', b'b'],
+            &[15, 1, b'c'],
+            &[1, 0],
+            &[5, 0, 0x40, 0, 7],
+            &send(0),
+            &send(1),
+            &[19],
+            &[18],
+        ]),
+        // Without settings, limits come in capsules.
+        [
+            &[0],
+            &config[..],
+            &config,
+            &[0, 0],
+            &[1, 0],
+            &send(1),
+            &[1, 0],
+        ]
+        .concat(),
+        // A server gets two streams, a limit, a reset, a stop, and reads.
+        hostile(&[
+            &[1, 0, 0, 0, 0, 0, 0, 0, 3, b'a', b'b', b'c', 0, 0],
+            &[1, 2, 1, 0, 0, 0, 0, 0, 3, b'a', b'b', b'c', 1, 9],
+            &[5],
+            &[8, 0, 0, 0, 9],
+            &[1, 0, 0, 0, 1, 0, 0, 7, 0],
+            &[1, 2, 1, 4, 0, 3, 0, 4, 0],
+            &[1, 0, 0, 5, 0, 0, 0, 5, 0],
+            &[7, 0, 0, 0, 99],
+            &[10, 0xff, 0xff],
+        ]),
+        // Two applications that act on events: what each wants is zeros.
+        [
+            &[2],
+            &config[..],
+            &config,
+            &[0, 0, 0, 9, 0xff, 0xff],
+            &[7; 102],
+        ]
+        .concat(),
+        [
+            &[2],
+            &config[..],
+            &config,
+            &[1, 2, 0xff, 0xff, 0, 50],
+            &[200; 102],
+        ]
+        .concat(),
+        // Half a capsule as bytes, then the end.
+        hostile(&[&[0, 0, 3, 0x40, 0, 9]]),
     ]
 }
