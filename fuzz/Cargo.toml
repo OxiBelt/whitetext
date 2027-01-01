@@ -38,6 +38,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "connect-ip",
   "connect-tcp",
   "connect-udp",
+  "connect-udp-ecn-dscp",
   "content-disposition",
   "cookie",
   "credential-protection",
@@ -86,10 +87,11 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "webdav-search",
   "webdav-sync",
   "webdav-versioning",
+  "webtransport",
   "well-known",
 ] }
 whitetext-h1 = { path = "../crates/whitetext-h1" }
-whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority", "secondary-certificates", "tls"] }
+whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority", "secondary-certificates", "tls", "webtransport"] }
 whitetext-security = { path = "../crates/whitetext-security", features = [
   "basic",
   "bearer",
@@ -99,11 +101,13 @@ whitetext-security = { path = "../crates/whitetext-security", features = [
   "digest-problem-types",
   "ece",
   "hoba",
+  "jwk",
   "mutual",
   "precis",
   "scram",
   "signatures",
   "unencoded-digest",
+  "web-bot-auth",
 ] }
 whitetext-ws = { path = "../crates/whitetext-ws", features = ["permessage-deflate"] }
 libfuzzer-sys = "0.4"
@@ -488,6 +492,27 @@ doc = false
 bench = false
 
 [[bin]]
+name = "sec_jwk"
+path = "fuzz_targets/sec_jwk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sec_web_bot_auth"
+path = "fuzz_targets/sec_web_bot_auth.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sec_bot_directory"
+path = "fuzz_targets/sec_bot_directory.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "sec_basic_bearer"
 path = "fuzz_targets/sec_basic_bearer.rs"
 test = false
@@ -572,6 +597,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "udp_ecn_dscp"
+path = "fuzz_targets/udp_ecn_dscp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "connect_ip_packets"
 path = "fuzz_targets/connect_ip_packets.rs"
 test = false
@@ -588,6 +620,20 @@ bench = false
 [[bin]]
 name = "connect_ip_routes"
 path = "fuzz_targets/connect_ip_routes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "webtransport_capsules"
+path = "fuzz_targets/webtransport_capsules.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "webtransport_session"
+path = "fuzz_targets/webtransport_session.rs"
 test = false
 doc = false
 bench = false

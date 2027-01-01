@@ -67,6 +67,12 @@ impl<'a> RequestContext<'a> {
         self.head
     }
 
+    /// The same context of another head.
+    #[cfg(feature = "web-bot-auth")]
+    pub(crate) fn with_head(self, head: &'a RequestHead) -> Self {
+        Self { head, ..self }
+    }
+
     /// The scheme: the one set, or the head's.
     pub fn scheme(&self) -> Option<&'a Scheme> {
         self.scheme.or(self.head.scheme.as_ref())

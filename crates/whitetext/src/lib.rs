@@ -142,11 +142,19 @@
 //! Datagrams (RFC 9297), and with `h1` tunnels that carry capsules
 //! (`capsule::Accept`, `client::Client::open_tunnel`); `connect-udp` adds
 //! `whitetext::connect_udp`, proxying UDP in HTTP (RFC 9298), and with
-//! `h1` `client::Client::connect_udp` and `server::UdpProxy`; `connect-ip`
+//! `h1` `client::Client::connect_udp` and `server::UdpProxy`;
+//! `connect-udp-ecn-dscp` adds `whitetext::connect_udp::ecn_dscp`, ECN and
+//! DSCP in those tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02), and
+//! with `h1` `client::Client::connect_udp_marked` and
+//! `server::UdpProxy::ecn_dscp` (on Linux and Android); `connect-ip`
 //! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484), and with
 //! `h1` `client::Client::connect_ip` and `server::IpProxy`, whose tunnels
 //! carry the packets of the application or of its TUN interface, over TLS
-//! only (it enables `tls`); `connect-tcp` adds
+//! only (it enables `tls`); `webtransport` adds `whitetext::webtransport`,
+//! WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16) without I/O, and
+//! with `h1` its sessions on Tokio (`webtransport::WebTransport`), which
+//! `client::Client::webtransport` opens and `webtransport::Accept` accepts,
+//! over TLS only (it enables `tls`); `connect-tcp` adds
 //! `whitetext::connect_tcp`, template-driven TCP proxying
 //! (draft-ietf-httpbis-connect-tcp-18), and with `h1`
 //! `client::Client::connect_tcp` and `server::TcpProxy`; `bhttp` adds
@@ -229,14 +237,17 @@
 //! `whitetext-security` as `whitetext::security`, with the cryptography
 //! provider of the `rustcrypto` feature (on by default). Each mechanism is
 //! a feature of the same name that turns `security` on: `basic`, `bearer`,
-//! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
-//! `precis`, `scram` and `signatures`, and `unencoded-digest`
+//! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `jwk`,
+//! `mutual`, `precis`, `scram`, `signatures` and `web-bot-auth`
+//! (draft-ietf-webbotauth-httpsig-protocol-01), and `unencoded-digest`
 //! (draft-ietf-httpbis-unencoded-digest-05) and `digest-problem-types`
 //! (draft-ietf-httpapi-digest-fields-problem-types-06), which enable
 //! `digest-fields`. `digest-fields` adds `whitetext::integrity`, which adds
 //! the integrity fields to bodies as they are sent and checks them as they
 //! are read. `signatures` adds `whitetext::message_signatures`, which signs
-//! requests and responses and verifies them (RFC 9421), and `ece`
+//! requests and responses and verifies them (RFC 9421), `web-bot-auth`
+//! `whitetext::web_bot_auth`, by which crawlers and other agents identify
+//! themselves (draft-ietf-webbotauth-httpsig-protocol-01), and `ece`
 //! `whitetext::encryption`, which encrypts and decrypts their content (RFC
 //! 8188). With `h1`, the authentication schemes and these two also reach the
 //! client and the server:
@@ -251,6 +262,7 @@
 //! | `hoba` | `client::HobaAuthenticator` | `server::RequireHoba` |
 //! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
 //! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | `server::RequireSignature`, `server::SignResponses` |
+//! | `web-bot-auth` | `client::Builder::web_bot_auth` (with `tls`) | `server::VerifyBots`, `server::PublishBotKeys` |
 //! | `ece` | `client::Builder::decrypt` | `server::Decrypt`, `server::Encrypt` |
 //! | `digest-problem-types` | `integrity::read_problem` | `server::CheckIntegrity` |
 //!
@@ -275,6 +287,11 @@
 //! and the
 //! [roadmap](https://github.com/OxiBelt/whitetext/blob/main/docs/Roadmap.md).
 
+#[cfg(all(
+    feature = "h1",
+    any(feature = "connect-ip", feature = "connect-udp-ecn-dscp")
+))]
+mod activity;
 #[cfg(feature = "bhttp")]
 pub mod bhttp;
 mod body;
@@ -328,10 +345,14 @@ pub mod server;
 pub mod tls;
 #[cfg(all(feature = "h1", any(feature = "ws", feature = "capsule")))]
 mod tunnel;
+#[cfg(feature = "web-bot-auth")]
+pub mod web_bot_auth;
 #[cfg(feature = "webdav")]
 pub mod webdav;
 #[cfg(all(feature = "ws", feature = "h1"))]
 pub mod websocket;
+#[cfg(feature = "webtransport")]
+pub mod webtransport;
 
 pub use body::{Body, BodySender, Frame};
 pub use error::{Error, ErrorKind};
@@ -358,3 +379,11 @@ pub use whitetext_ws as ws;
 // `resumable-upload`, which draws upload resource identifiers from it.
 #[cfg(all(any(feature = "ws", feature = "resumable-upload"), not(feature = "h1")))]
 use getrandom as _;
+
+// `connect-udp-ecn-dscp` without `h1` has no proxy that reads sockets.
+#[cfg(all(
+    feature = "connect-udp-ecn-dscp",
+    not(feature = "h1"),
+    any(target_os = "linux", target_os = "android")
+))]
+use nix as _;

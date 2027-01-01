@@ -1,6 +1,7 @@
 //! The message protection scenarios (`tests/e2e/protection.py`): message
 //! signatures (RFC 9421), encrypted content (RFC 8188) and HOBA
-//! authentication (RFC 7486).
+//! authentication (RFC 7486), and with them those of Web Bot Auth
+//! ([`bots`]).
 //!
 //! - `protection-server <protocol> <port> <host>`: answers `POST`
 //!   [`SIGNED_PATH`] signed by the key of [`CLIENT_KEY`] with a response
@@ -38,7 +39,7 @@ use whitetext::{
     StatusCode, Uri,
 };
 
-use crate::{CLIENT_TIMEOUT, MAX_BODY, auth, transport};
+use crate::{CLIENT_TIMEOUT, MAX_BODY, auth, bots, transport};
 
 /// The path of signed messages.
 const SIGNED_PATH: &str = "/signed";
@@ -73,7 +74,7 @@ fn algorithm(name: &str) -> SignatureAlgorithm {
 }
 
 /// The private key `name` of the run.
-fn private_key(name: &str) -> Result<Box<dyn SigningKey>, String> {
+pub(crate) fn private_key(name: &str) -> Result<Box<dyn SigningKey>, String> {
     let path = format!("/pki/concealed-{name}.key.der");
     let key = std::fs::read(&path).map_err(|error| format!("{path}: {error}"))?;
     provider()
@@ -210,6 +211,7 @@ pub(crate) async fn server(protocol: &str, port: u16, host: &str) -> Result<(), 
             }
         }
     };
+    let service = bots::service(&format!("{host}:{port}"), service)?;
     let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
@@ -238,12 +240,16 @@ fn post(url: &str) -> Result<Request<Body>, String> {
 /// - `encrypted` encrypts the request and decrypts the response;
 ///   `unknown-content-key` does so with the identifier of a key that the
 ///   server does not know, and `plain` does not encrypt it;
-/// - `hoba` registers a key and uses it ([`hoba_client`]).
+/// - `hoba` registers a key and uses it ([`hoba_client`]);
+/// - `bot` and the like are those of an agent ([`bots::client`]).
 pub(crate) async fn client(protocol: &str, base: &str, case: &str) -> Result<String, String> {
     let exchange = async {
         let builder = transport::client(protocol)?;
         if case == "hoba" {
             return hoba_client(protocol, base).await;
+        }
+        if case.starts_with("bot") {
+            return bots::client(builder, base, case).await;
         }
         let space = ProtectionSpace::new(auth::origin(base)?).map_err(|error| error.to_string())?;
         let signer = |id: &str| {
@@ -295,7 +301,7 @@ pub(crate) async fn client(protocol: &str, base: &str, case: &str) -> Result<Str
 }
 
 /// The output for `response`, with `lines` before its content.
-async fn show(response: Response<Body>, lines: &str) -> Result<String, String> {
+pub(crate) async fn show(response: Response<Body>, lines: &str) -> Result<String, String> {
     let (status, version) = (response.status().as_u16(), response.head.version);
     let body = response.body.collect_limited(MAX_BODY).await;
     let body = body.map_err(|error| format!("request failed: {error}"))?;

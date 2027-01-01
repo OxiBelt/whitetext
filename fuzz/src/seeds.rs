@@ -160,6 +160,17 @@ pub const TARGETS: &[Target] = &[
     ),
     ("sec_scram", crate::sec_scram, crate::sec_scram::seeds),
     ("sec_hoba", crate::sec_hoba, crate::sec_hoba::seeds),
+    ("sec_jwk", crate::sec_jwk, crate::sec_jwk::seeds),
+    (
+        "sec_web_bot_auth",
+        crate::sec_web_bot_auth,
+        crate::sec_web_bot_auth::seeds,
+    ),
+    (
+        "sec_bot_directory",
+        crate::sec_bot_directory,
+        crate::sec_bot_directory::seeds,
+    ),
     (
         "sec_concealed",
         crate::sec_concealed,
@@ -197,6 +208,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_proxy::masque_templates,
     ),
     (
+        "udp_ecn_dscp",
+        crate::udp_ecn_dscp,
+        crate::seeds_proxy::udp_ecn_dscp,
+    ),
+    (
         "connect_ip_packets",
         crate::connect_ip_packets,
         crate::seeds_proxy::connect_ip_packets,
@@ -210,6 +226,16 @@ pub const TARGETS: &[Target] = &[
         "connect_ip_routes",
         crate::connect_ip_routes,
         crate::seeds_proxy::connect_ip_routes,
+    ),
+    (
+        "webtransport_capsules",
+        crate::webtransport_capsules,
+        crate::seeds_proxy::webtransport_capsules,
+    ),
+    (
+        "webtransport_session",
+        crate::webtransport_session,
+        crate::seeds_proxy::webtransport_session,
     ),
     (
         "bhttp_message",
