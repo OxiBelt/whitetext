@@ -38,6 +38,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "connect-ip",
   "connect-tcp",
   "connect-udp",
+  "connect-udp-ecn-dscp",
   "content-disposition",
   "cookie",
   "credential-protection",
@@ -86,10 +87,11 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "webdav-search",
   "webdav-sync",
   "webdav-versioning",
+  "webtransport",
   "well-known",
 ] }
 whitetext-h1 = { path = "../crates/whitetext-h1" }
-whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority", "secondary-certificates", "tls"] }
+whitetext-h2 = { path = "../crates/whitetext-h2", features = ["alt-svc", "extended-connect", "origin-frame", "priority", "secondary-certificates", "tls", "webtransport"] }
 whitetext-security = { path = "../crates/whitetext-security", features = [
   "basic",
   "bearer",
@@ -572,6 +574,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "udp_ecn_dscp"
+path = "fuzz_targets/udp_ecn_dscp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "connect_ip_packets"
 path = "fuzz_targets/connect_ip_packets.rs"
 test = false
@@ -588,6 +597,20 @@ bench = false
 [[bin]]
 name = "connect_ip_routes"
 path = "fuzz_targets/connect_ip_routes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "webtransport_capsules"
+path = "fuzz_targets/webtransport_capsules.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "webtransport_session"
+path = "fuzz_targets/webtransport_session.rs"
 test = false
 doc = false
 bench = false

@@ -104,6 +104,11 @@ pub enum ErrorKind {
     /// sent, or it arrived and the tunnel must be aborted.
     #[cfg(feature = "connect-udp")]
     Datagram(whitetext_core::connect_udp::DatagramError),
+    /// The peer's assignment of Context IDs to ECN and DSCP values
+    /// (draft-ietf-masque-connect-udp-ecn-dscp-02) is invalid: the UDP
+    /// tunnel was not opened, or must be aborted.
+    #[cfg(feature = "connect-udp-ecn-dscp")]
+    EcnDscp(whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp),
     /// A packet may not pass through an IP tunnel (RFC 9484): it was not
     /// sent, and the tunnel goes on.
     #[cfg(feature = "connect-ip")]
@@ -124,6 +129,22 @@ pub enum ErrorKind {
     /// carried it is reset with `CONNECT_ERROR`, and only for this error.
     #[cfg(feature = "connect-tcp")]
     TunnelAborted,
+    /// A WebTransport session is over, as this says.
+    #[cfg(feature = "webtransport")]
+    WebTransport(whitetext_core::webtransport::CloseReason),
+    /// A datagram of a WebTransport session was not sent.
+    #[cfg(feature = "webtransport")]
+    WebTransportDatagram(whitetext_core::webtransport::DatagramError),
+    /// The server chose an application protocol for a WebTransport session
+    /// that the client did not offer
+    /// (draft-ietf-webtrans-http3-17 §3.3): this is the server's
+    /// `WT-Protocol`. The client ended the session.
+    #[cfg(feature = "webtransport")]
+    WebTransportProtocol(String),
+    /// The name of an application protocol for a WebTransport session has
+    /// other characters than printable ASCII.
+    #[cfg(feature = "webtransport")]
+    InvalidProtocolName,
     /// A binary HTTP message (RFC 9292) cannot be encoded, or cannot be
     /// sent as a request or response.
     #[cfg(feature = "bhttp")]
@@ -278,6 +299,13 @@ impl From<whitetext_core::connect_udp::DatagramError> for Error {
     }
 }
 
+#[cfg(feature = "connect-udp-ecn-dscp")]
+impl From<whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp> for Error {
+    fn from(error: whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp) -> Self {
+        Self::new(ErrorKind::EcnDscp(error))
+    }
+}
+
 #[cfg(feature = "connect-ip")]
 impl From<whitetext_core::connect_ip::Rejection> for Error {
     fn from(rejection: whitetext_core::connect_ip::Rejection) -> Self {
@@ -367,6 +395,8 @@ impl fmt::Display for Error {
             ErrorKind::TunnelRefused(head) => write!(f, "tunnel refused with {}", head.status),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => error.fmt(f),
+            #[cfg(feature = "connect-udp-ecn-dscp")]
+            ErrorKind::EcnDscp(error) => error.fmt(f),
             #[cfg(feature = "connect-ip")]
             ErrorKind::IpPacket(error) => write!(f, "IP packet refused: {error}"),
             #[cfg(feature = "connect-ip")]
@@ -375,6 +405,21 @@ impl fmt::Display for Error {
             ErrorKind::TcpStream(error) => write!(f, "CONNECT-TCP stream error: {error}"),
             #[cfg(feature = "connect-tcp")]
             ErrorKind::TunnelAborted => f.write_str("tunnel closed abruptly"),
+            #[cfg(feature = "webtransport")]
+            ErrorKind::WebTransport(reason) => write!(f, "WebTransport {reason}"),
+            #[cfg(feature = "webtransport")]
+            ErrorKind::WebTransportDatagram(error) => error.fmt(f),
+            #[cfg(feature = "webtransport")]
+            ErrorKind::WebTransportProtocol(name) => {
+                write!(
+                    f,
+                    "server chose the protocol {name:?}, which was not offered"
+                )
+            }
+            #[cfg(feature = "webtransport")]
+            ErrorKind::InvalidProtocolName => {
+                whitetext_core::webtransport::InvalidProtocolName.fmt(f)
+            }
             #[cfg(feature = "bhttp")]
             ErrorKind::BinaryMessage(error) => error.fmt(f),
             #[cfg(feature = "digest-fields")]
@@ -419,12 +464,16 @@ impl std::error::Error for Error {
             ErrorKind::Capsule(error) => Some(error),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => Some(error),
+            #[cfg(feature = "connect-udp-ecn-dscp")]
+            ErrorKind::EcnDscp(error) => Some(error),
             #[cfg(feature = "connect-ip")]
             ErrorKind::IpPacket(error) => Some(error),
             #[cfg(feature = "connect-ip")]
             ErrorKind::IpCapsule(error) => Some(error),
             #[cfg(feature = "connect-tcp")]
             ErrorKind::TcpStream(error) => Some(error),
+            #[cfg(feature = "webtransport")]
+            ErrorKind::WebTransportDatagram(error) => Some(error),
             #[cfg(feature = "bhttp")]
             ErrorKind::BinaryMessage(error) => Some(error),
             #[cfg(feature = "digest-fields")]
