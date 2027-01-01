@@ -27,6 +27,7 @@
 //! | `priority` | RFC 9218 | `PRIORITY_UPDATE`, stream priorities, the `priority` scheduler |
 //! | `alt-svc` | RFC 7838 | The `ALTSVC` frame: `Event::AltSvc`, `Connection::send_altsvc` |
 //! | `origin-frame` | RFC 8336 | The `ORIGIN` frame and `origin::OriginSet`, for `h2` connections only |
+//! | `secondary-certificates` | draft-ietf-httpbis-secondary-server-certs-03 | The `SERVER_CERTIFICATE` frame: `Config::server_certificates`, `Event::ServerCertificate`, `Connection::send_server_certificate`, for `h2` connections only |
 //! | `tls` | RFC 9113 §9.2 | `tls::check`, the TLS version and cipher suites HTTP/2 allows, for `h2` connections only |
 //!
 //! See the

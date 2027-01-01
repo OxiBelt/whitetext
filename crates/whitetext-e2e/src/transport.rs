@@ -6,8 +6,11 @@ use std::sync::Arc;
 
 use whitetext::client::{self, Client};
 use whitetext::server::{self, Server};
+use whitetext::tls::browntls::client::WebPkiServerVerifier;
+use whitetext::tls::browntls::crypto::native;
 use whitetext::tls::browntls::pki_types::pem::PemObject;
 use whitetext::tls::browntls::pki_types::{CertificateDer, PrivateKeyDer};
+use whitetext::tls::browntls::sign::CertifiedKey;
 use whitetext::tls::browntls::{ClientConfig, RootCertStore, ServerConfig};
 
 /// The authority that every certificate of the run chains to.
@@ -92,6 +95,25 @@ pub(crate) fn server(protocol: &str) -> Result<server::Builder, String> {
         .with_single_cert(certificates, key)
         .map_err(|error| format!("{CERTIFICATE}: {error}"))?;
     Ok(builder.tls(config))
+}
+
+/// The verifier of clients that trust only [`CA`], for the certificates
+/// that servers have besides that of the handshake.
+pub(crate) fn verifier() -> Result<Arc<WebPkiServerVerifier>, String> {
+    let provider = Arc::new(native::default_provider());
+    WebPkiServerVerifier::builder_with_provider(roots()?, provider)
+        .build()
+        .map_err(|error| format!("{CA}: {error}"))
+}
+
+/// The certificate and key `/pki/<name>.crt` and `.key`.
+pub(crate) fn certified_key(name: &str) -> Result<CertifiedKey, String> {
+    let path = format!("/pki/{name}");
+    let key = PrivateKeyDer::from_pem_file(format!("{path}.key"))
+        .map_err(|error| format!("{path}.key: {error}"))?;
+    let chain = certificates(&format!("{path}.crt"))?;
+    CertifiedKey::from_der(chain, key, &native::default_provider())
+        .map_err(|error| format!("{path}: {error}"))
 }
 
 /// The authority of the run, which servers and clients trust.

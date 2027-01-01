@@ -67,6 +67,8 @@ where
         advertised: Vec::new(),
         #[cfg(feature = "webtransport")]
         webtransport,
+        #[cfg(feature = "secondary-certificates")]
+        certified: false,
     };
     if !input.is_empty() {
         let _ = driver.conn.recv(input);
@@ -95,6 +97,9 @@ struct Driver<'a, T> {
     /// The links of WebTransport sessions, if the connection can carry any.
     #[cfg(feature = "webtransport")]
     webtransport: Option<crate::webtransport::Carrier>,
+    /// Whether the client got the secondary certificates.
+    #[cfg(feature = "secondary-certificates")]
+    certified: bool,
 }
 
 /// One request and its response.
@@ -230,7 +235,26 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                         carrier.on_goaway();
                     }
                 }
+                #[cfg(feature = "secondary-certificates")]
+                Event::SettingsChanged => self.certify(),
                 _ => {}
+            }
+        }
+    }
+
+    /// Sends the secondary certificates once the client said that it takes
+    /// them (draft-ietf-httpbis-secondary-server-certs-03 §3.2).
+    #[cfg(feature = "secondary-certificates")]
+    fn certify(&mut self) {
+        if self.certified || !self.conn.takes_server_certificates() {
+            return;
+        }
+        self.certified = true;
+        if let Some(certificates) = &self.config.tls.secondary {
+            let transport = self.transport.get_mut();
+            for authenticator in self.security.authenticators(transport, certificates) {
+                // One too large for the client is left out.
+                let _ = self.conn.send_server_certificate(&authenticator);
             }
         }
     }
