@@ -49,6 +49,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "form-data",
   "forwarded",
   "hsts",
+  "idempotency-key",
   "immutable",
   "incremental",
   "iri",
@@ -648,6 +649,13 @@ bench = false
 [[bin]]
 name = "draft_fields"
 path = "fuzz_targets/draft_fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "idempotency"
+path = "fuzz_targets/idempotency.rs"
 test = false
 doc = false
 bench = false

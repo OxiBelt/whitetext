@@ -1,5 +1,5 @@
-//! Seeds of the Internet-Draft targets (`draft_fields`, `upload_state`),
-//! from the examples of the drafts.
+//! Seeds of the Internet-Draft targets (`draft_fields`, `idempotency`,
+//! `upload_state`), from the examples of the drafts.
 
 use crate::input::put_short_field;
 
@@ -43,6 +43,80 @@ pub(crate) fn draft_fields() -> Vec<Vec<u8>> {
         vec![3, 255, 255, 255, 255, 39, 1, 1, 1, 1, 0, 1, 2, 63, 49],
         lines(4, &[b"gzip, identity", b"aes128gcm"], &[]),
         lines(4, &[b"GZIP", b"br, x-coding"], &[]),
+    ]
+}
+
+pub(crate) fn idempotency() -> Vec<Vec<u8>> {
+    let uuid = br#""8e03978e-40d5-43e8-bc93-6894a57f9324""#;
+    // Steps of a ledger program: a request, a response to the first request
+    // in progress, or its end without one, and time.
+    let begin = |client: u8, key: u8, other: u8| vec![0, client + 3 * key + 12 * other];
+    let complete = |size: u8| vec![2, 0, size];
+    let abandon = || vec![3, 0];
+    let pass = |seconds: u8| vec![4, 2 * seconds];
+    vec![
+        lines(0, &[uuid], &[b"KG5LxwFBepaKHyUD"]),
+        lines(0, &[br#""a\"b\\";x=1"#], &[br#"a"b\"#]),
+        lines(
+            0,
+            &[b"8e03978e-40d5-43e8-bc93-6894a57f9324", b"\"a\""],
+            &[b"\xc3\xa9"],
+        ),
+        // Limits; a request, a concurrent one, its response, a retry,
+        // another request with its key, and the key's end.
+        [
+            vec![1, 10, 7, 5, 60, 40, 5, 3],
+            begin(0, 1, 0),
+            begin(0, 1, 0),
+            complete(20),
+            begin(0, 1, 0),
+            begin(0, 1, 1),
+            begin(1, 1, 1),
+            pass(9),
+            pass(2),
+            begin(0, 1, 1),
+        ]
+        .concat(),
+        // Too many keys of one client and of all, one that is abandoned, a
+        // response without room and a clock that goes back.
+        [
+            vec![1, 31, 3, 2, 30, 20, 5, 3],
+            begin(0, 0, 0),
+            begin(0, 1, 0),
+            begin(0, 2, 0),
+            begin(1, 0, 0),
+            begin(2, 0, 0),
+            abandon(),
+            begin(2, 0, 0),
+            complete(25),
+            complete(15),
+            pass(4),
+            vec![4, 5],
+            begin(1, 1, 0),
+            begin(0, 1, 0),
+        ]
+        .concat(),
+        // Too many requests in progress, of one client and of all.
+        [
+            vec![1, 31, 7, 5, 60, 40, 2, 1],
+            begin(0, 0, 0),
+            begin(0, 1, 0),
+            begin(1, 0, 0),
+            begin(2, 0, 0),
+            complete(10),
+            begin(2, 0, 0),
+        ]
+        .concat(),
+        // Four retries of half a second and more, at most half a minute.
+        [
+            &[2, 4, 0, 0, 1, 244, 0, 0, 117, 48][..],
+            // A failure, a 409, a 503 with a delay and a 503 with a date.
+            &[0, 1, 0, 9, 0, 3, 0, 103, 0, 7, 5, 0, 103, 29],
+            b"Thu, 31 Dec 2026 06:00:09 GMT",
+            // One too many.
+            &[0],
+        ]
+        .concat(),
     ]
 }
 
