@@ -424,6 +424,19 @@ sources = ["crates/whitetext-security/src/digest_fields/**", "crates/whitetext-c
 topic = "security"
 sources = ["crates/whitetext-security/src/signatures/**", "crates/whitetext-security/src/crypto/mod.rs", "crates/whitetext-security/src/crypto/signature.rs", "crates/whitetext-security/src/crypto/hmac.rs", "crates/whitetext-security/src/crypto/rustcrypto/signature.rs", "crates/whitetext-security/src/crypto/rustcrypto.rs", "crates/whitetext-core/src/sf/**"]
 
+[targets.sec_jwk]
+topic = "security"
+sources = ["crates/whitetext-security/src/jwk/**", "crates/whitetext-security/src/crypto/mod.rs", "crates/whitetext-security/src/crypto/rustcrypto/signature.rs", "crates/whitetext-security/src/crypto/rustcrypto.rs", "crates/whitetext-core/src/json/**", "crates/whitetext-core/src/encoding.rs"]
+
+[targets.sec_web_bot_auth]
+topic = "security"
+sources = ["crates/whitetext-security/src/web_bot_auth/**", "crates/whitetext-security/src/signatures/**", "crates/whitetext-security/src/jwk/**", "crates/whitetext-core/src/sf/**", "crates/whitetext-core/src/uri/**"]
+
+[targets.sec_bot_directory]
+topic = "security"
+harness = ["fuzz/src/sec_bot_directory.rs", "fuzz/src/sec_web_bot_auth.rs"]
+sources = ["crates/whitetext-security/src/web_bot_auth/**", "crates/whitetext-security/src/signatures/**", "crates/whitetext-security/src/jwk/**", "crates/whitetext-core/src/cache/**", "crates/whitetext-core/src/json/**"]
+
 [targets.sec_basic_bearer]
 topic = "security"
 harness = ["fuzz/src/sec_auth.rs", "fuzz/src/sec_auth/**"]

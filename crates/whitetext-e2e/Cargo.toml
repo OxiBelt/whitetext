@@ -78,6 +78,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "ece",
     "hoba",
     "signatures",
+    # Those of Web Bot Auth, which run with them (src/bots.rs).
+    "web-bot-auth",
     # The connection scenarios (src/connections.rs).
     "alt-svc",
     "origin-frame",
