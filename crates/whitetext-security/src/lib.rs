@@ -40,6 +40,8 @@
 //!   8188);
 //! - `hoba` (feature `hoba`): HTTP Origin-Bound Authentication (RFC
 //!   7486), with RSA-SHA256 and RSA-SHA1 signatures;
+//! - `jwk` (feature `jwk`): public keys as JSON Web Keys (RFC 7517, RFC
+//!   7518, RFC 8037) and their thumbprints (RFC 7638);
 //! - `mutual` (feature `mutual`): Mutual authentication (RFC 8120) with
 //!   the KAM3 algorithms of RFC 8121 over MODP groups and P-256 and
 //!   P-521, for clients and servers;
@@ -48,7 +50,10 @@
 //! - `scram` (feature `scram`): SCRAM authentication (RFC 7804), with
 //!   SCRAM-SHA-256 and SCRAM-SHA-1;
 //! - `signatures` (feature `signatures`): HTTP Message Signatures (RFC
-//!   9421), with `Signature-Input`, `Signature` and `Accept-Signature`.
+//!   9421), with `Signature-Input`, `Signature` and `Accept-Signature`;
+//! - `web_bot_auth` (feature `web-bot-auth`): Web Bot Auth, the signatures
+//!   of crawlers and other agents
+//!   (draft-ietf-webbotauth-httpsig-protocol-01).
 //!
 //! The crate needs only `alloc`.
 
@@ -75,6 +80,8 @@ pub mod digest_fields;
 pub mod ece;
 #[cfg(feature = "hoba")]
 pub mod hoba;
+#[cfg(feature = "jwk")]
+pub mod jwk;
 #[cfg(feature = "mutual")]
 pub mod mutual;
 #[cfg(feature = "precis")]
@@ -87,3 +94,5 @@ pub mod signatures;
 mod test_keys;
 #[cfg(any(feature = "basic", feature = "digest-auth", feature = "scram"))]
 mod userpass;
+#[cfg(feature = "web-bot-auth")]
+pub mod web_bot_auth;
