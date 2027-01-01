@@ -297,6 +297,7 @@ as RFC 9113 alone says.
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
+| Secondary certificates of servers (draft-ietf-httpbis-secondary-server-certs-03) | `secondary-certificates` | `whitetext-h2` | `whitetext` | Done; HTTP/3 waits for QUIC |
 
 #### Extended CONNECT (RFC 8441)
 
@@ -580,9 +581,79 @@ connections (RFC 9113 §9.1.1), which is off by default:
   server sends an `ORIGIN` frame without the origin counts as an
   alternative that does not work.
 
-Only the names of the certificate are compared again, not what else a
-custom verifier checks, and never for a client whose TLS configuration has
-client certificates.
+Only the names of the handshake's certificate are compared again, not what
+else a custom verifier checks, and never for a client whose TLS
+configuration has client certificates.
+
+#### Secondary certificates (draft-ietf-httpbis-secondary-server-certs-03)
+
+A server can prove on an `h2` connection that it has further certificates
+than that of the TLS handshake, so that clients use the connection for
+their hosts too. Each proof is an exported authenticator (RFC 9261), bound
+to the TLS connection, in a `SERVER_CERTIFICATE` frame on stream 0. With
+the `secondary-certificates` feature of `whitetext-h2`:
+
+- both ends agree with `Config::server_certificates`, which sends
+  `SETTINGS_HTTP_SERVER_CERT_AUTH` 1; `Connection::takes_server_certificates`
+  tells whether they did. The setting is 0 or 1 and does not go back to 0;
+- a server sends an authenticator with
+  `Connection::send_server_certificate`. It has to fit in one frame, so in
+  the client's `SETTINGS_MAX_FRAME_SIZE` (16,384 octets by default). A
+  client that sends a frame ends its connection;
+- a client gets `Event::ServerCertificate`, at most
+  `Config::max_server_certificates` times. The crate knows nothing of TLS:
+  the application validates each authenticator, and ends the connection
+  with `ErrorCode::SERVER_CERTIFICATE_INVALID` if that fails;
+- without the setting, the frame and the setting of the peer are ignored
+  like unknown ones, whatever they hold.
+
+In the `whitetext` crate, `whitetext::tls` makes and checks the
+authenticators on the TLS connections of browntls, without I/O:
+
+- `SecondaryCertificates` holds the certificates of a server, which can be
+  replaced while it runs, and makes their authenticators for a connection;
+- `SecondaryVerifier` checks them in a client in two steps. `validate`
+  tells whether an authenticator is genuine, which the connection must end
+  over otherwise (§5.3), and `verify` whether the certificate names a host
+  and the verifier of the client takes it for that host, without which it
+  is only not used (§6.2).
+
+browntls verifies the certificate of an authenticator for the server name of
+the connection only. So `SecondaryVerifier::install` puts a verifier in the
+TLS configuration that passes everything on to the one given, but leaves the
+certificates to `verify` while `validate` runs. The configuration does not
+give its verifier away, so `install` replaces it: the application passes the
+one for all certificates. browntls refuses authenticators whose certificates
+carry an OCSP response or other extensions; the client then does not use the
+certificate and goes on.
+
+The Tokio server sends the authenticators of
+`server::Builder::secondary_certificates` as soon as the settings of a
+client agree, once on each connection. A certificate too large for the
+frames of the client is left out. The server does not check which hosts
+requests are for, as without secondary certificates.
+`Config::server_certificates` has no effect there: the server announces
+the setting over TLS and with certificates only, never in cleartext.
+
+The Tokio client takes the certificates with
+`client::Builder::secondary_certificates`, which has the verifier that
+`SecondaryVerifier` needs. They widen
+[`coalescing`](#the-origin-frame-rfc-8336), and mean nothing without it:
+another origin may join a connection if a secondary certificate is good for
+its host, but the DNS or the Origin Set has to agree as for the certificate
+of the handshake (§7.1). The client agrees on the setting only on
+connections that origins share, so not on those to alternative services,
+with client certificates or in cleartext. What a server proved counts for
+its connection only and not after a resumption (§7.1). The certificate is
+verified for the host when an origin is about to join; no further origin
+joins by one that the verifier refused; it gets a connection of its own
+instead (§6.2). Origins that joined stay until the connection closes, as
+with the certificate of the handshake. An authenticator that proves nothing
+ends the connection with `SERVER_CERTIFICATE_INVALID`.
+
+The draft has no code points yet. The crate uses experimental ones (RFC
+9113 §11): 0xf5 for the frame, 0xf5ce for the setting and the error code.
+They will change, and work only between peers that use the same.
 
 ### Upgrade from HTTP/1.1
 

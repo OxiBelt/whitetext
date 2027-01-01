@@ -34,6 +34,28 @@ published crate of the workspace (docs/Maintenance.md#releases).
   the rules for the request and response, and the TLS exporter context of a
   session. New are `Protocol::WEBTRANSPORT` and the names of the three
   fields.
+- `whitetext`: feature `secondary-certificates`, off by default, for
+  secondary certificates of servers
+  (draft-ietf-httpbis-secondary-server-certs-03). Without I/O,
+  `tls::SecondaryCertificates` makes the exported authenticators (RFC 9261)
+  of a server's certificates on its TLS connections, and
+  `tls::SecondaryVerifier` checks in a client that they are genuine and
+  which hosts their certificates are good for. With `h1`,
+  `server::Builder::secondary_certificates` sends them on the HTTP/2
+  connections of the server, and
+  `client::Builder::secondary_certificates` lets `https` origins share a
+  connection (`coalescing`) by them.
+- `whitetext-h2`: secondary certificates of servers
+  (draft-ietf-httpbis-secondary-server-certs-03), feature
+  `secondary-certificates`: the `SERVER_CERTIFICATE` frame, on which both
+  ends agree with `Config::server_certificates`. A server sends the
+  exported authenticators (RFC 9261) of its TLS connection with
+  `Connection::send_server_certificate`; a client gets
+  `Event::ServerCertificate` to validate them. The draft has no code points
+  yet, so the crate uses experimental ones that will change.
+- Docker end-to-end tests: secondary certificates of servers in the
+  connection scenarios (`tests/e2e/connections.py`), between whitetext and
+  an independent Python client and server.
 - Docker end-to-end tests: the problem types of digest fields
   (draft-ietf-httpapi-digest-fields-problem-types-06) in the Internet-Draft
   scenarios (`tests/e2e/drafts.py`), to curl and the whitetext client, and

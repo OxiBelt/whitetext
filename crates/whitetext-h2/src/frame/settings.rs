@@ -43,6 +43,13 @@ impl SettingId {
     /// [`validate`](Setting::validate) leaves to the receiver, as it has no
     /// meaning from a client.
     pub const WT_ENABLED: Self = Self(0x2b67);
+    /// `SETTINGS_HTTP_SERVER_CERT_AUTH`
+    /// (draft-ietf-httpbis-secondary-server-certs-03 §4.1): 0 or 1. The
+    /// draft has no number yet: 0xf5ce is one of those for experimental use
+    /// (RFC 9113 §11.3) and will change, so [`Setting::validate`] does not
+    /// check its value.
+    #[cfg(feature = "secondary-certificates")]
+    pub const HTTP_SERVER_CERT_AUTH: Self = Self(0xf5ce);
 
     const fn name(self) -> Option<&'static str> {
         Some(match self.0 {
@@ -61,6 +68,8 @@ impl SettingId {
             0x2b65 => "WT_INITIAL_MAX_STREAMS_BIDI",
             0x2b66 => "WT_INITIAL_MAX_STREAM_DATA_BIDI_REMOTE",
             0x2b67 => "WT_ENABLED",
+            #[cfg(feature = "secondary-certificates")]
+            0xf5ce => "HTTP_SERVER_CERT_AUTH",
             _ => return None,
         })
     }
