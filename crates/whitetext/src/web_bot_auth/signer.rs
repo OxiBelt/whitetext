@@ -261,7 +261,7 @@ impl BotSigner {
 }
 
 /// The signatures that a server asks for and a signer agrees to make.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Asked(Vec<(Key, SignatureRequest)>);
 
 impl Asked {
