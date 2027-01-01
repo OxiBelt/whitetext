@@ -51,10 +51,18 @@
 //! corruption, not against an attacker on the path who can change both
 //! the content and the fields (RFC 9530 §6.1).
 //!
+//! With the feature `digest-problem-types`, `read_problem` reads what a
+//! server found wrong with the fields of a request
+//! (draft-ietf-httpapi-digest-fields-problem-types-06), and
+//! `server::CheckIntegrity` (with `h1`) checks requests and answers so.
+//!
 //! Bodies are digested as they are read: nothing of the original body is
 //! taken before the new one is read, and dropping that one drops both.
 //!
 //! [`Digests::to_header_value`]: whitetext_security::digest_fields::Digests::to_header_value
+
+#[cfg(feature = "digest-problem-types")]
+mod problem;
 
 use std::fmt;
 
@@ -68,6 +76,11 @@ use whitetext_security::digest_fields::{is_unencoded, unencoded_digest_is_sensit
 
 use crate::body::{Body, Frame};
 use crate::error::{Error, ErrorKind};
+
+#[cfg(feature = "digest-problem-types")]
+pub use problem::read_problem;
+#[cfg(all(feature = "digest-problem-types", feature = "h1"))]
+pub(crate) use problem::{Refusal, Report};
 
 /// Why a body failed its integrity check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,12 +305,7 @@ impl Integrity {
         let scope = Scope::of_response(&request.method, response.status(), response.headers());
         let wanted = IntegrityField::ALL.iter().filter_map(|&field| {
             let want = field.preference_from_headers(&request.headers)?.ok()?;
-            let supported: Vec<Algorithm> = Algorithm::SUPPORTED
-                .iter()
-                .copied()
-                .filter(|&a| DigestHasher::new(self.provider, &[a]).is_ok())
-                .collect();
-            let algorithm = want.preferred_among(&supported)?;
+            let algorithm = want.preferred_among(&self.supported())?;
             Some((field, vec![algorithm]))
         });
         let plan = self.plan(scope, wanted);
@@ -312,6 +320,15 @@ impl Integrity {
         Response::new(head, body)
     }
 
+    /// The algorithms that the provider has, strongest first.
+    fn supported(&self) -> Vec<Algorithm> {
+        Algorithm::SUPPORTED
+            .iter()
+            .copied()
+            .filter(|&a| DigestHasher::new(self.provider, &[a]).is_ok())
+            .collect()
+    }
+
     /// Checks the integrity fields of a received `request` while its body
     /// is read (see the [module documentation](self#verification)).
     pub fn verify_request(&self, request: Request<Body>) -> Request<Body> {
@@ -319,6 +336,36 @@ impl Integrity {
         let (head, body) = request.into_parts();
         let body = self.verify(scope, head.headers.clone(), body);
         Request::new(head, body)
+    }
+
+    /// Checks `request` as [`verify_request`](Self::verify_request) does and
+    /// tells `report` why it failed.
+    #[cfg(all(feature = "digest-problem-types", feature = "h1"))]
+    pub(crate) fn verify_and_report(
+        &self,
+        request: Request<Body>,
+        report: Report,
+    ) -> Request<Body> {
+        let scope = Scope::of_request(request.headers());
+        let (head, body) = request.into_parts();
+        let mut check = self.check(scope, head.headers.clone());
+        check.report = Some(report);
+        Request::new(head, self.checked(check, body))
+    }
+
+    #[cfg(all(feature = "digest-problem-types", feature = "h1"))]
+    pub(crate) fn provider(&self) -> &'static CryptoProvider {
+        self.provider
+    }
+
+    /// The value of a `Want-*` field that accepts every supported algorithm.
+    #[cfg(all(feature = "digest-problem-types", feature = "h1"))]
+    pub(crate) fn wanted(&self) -> Option<whitetext_core::HeaderValue> {
+        let mut want = digest_fields::WantDigest::new();
+        for algorithm in self.supported() {
+            want.insert(algorithm, digest_fields::MAX_PREFERENCE).ok()?;
+        }
+        want.to_header_value().ok()
     }
 
     /// Checks the integrity fields of `response`, an answer to a `method`
@@ -346,16 +393,25 @@ impl Integrity {
     }
 
     fn verify(&self, scope: Scope, headers: HeaderMap, body: Body) -> Body {
-        let length = body.length();
-        let end = End::Check(Check {
+        self.checked(self.check(scope, headers), body)
+    }
+
+    fn check(&self, scope: Scope, headers: HeaderMap) -> Check {
+        Check {
             required: self.required.clone(),
             scope,
             headers,
-        });
+            #[cfg(all(feature = "digest-problem-types", feature = "h1"))]
+            report: None,
+        }
+    }
+
+    fn checked(&self, check: Check, body: Body) -> Body {
+        let length = body.length();
         // A provider without any supported hash checks nothing: every
         // field is then unusable, which only a requirement refuses.
         let hasher = DigestHasher::supported_by(self.provider).ok();
-        Body::digested(Digested::new(body, hasher, end), length)
+        Body::digested(Digested::new(body, hasher, End::Check(check)), length)
     }
 }
 
@@ -364,12 +420,27 @@ struct Check {
     required: Vec<IntegrityField>,
     scope: Scope,
     headers: HeaderMap,
+    #[cfg(all(feature = "digest-problem-types", feature = "h1"))]
+    report: Option<Report>,
 }
 
 impl Check {
     fn finish(
         &self,
-        computed: Option<Digests>,
+        computed: Option<&Digests>,
+        trailers: Option<&HeaderMap>,
+    ) -> Result<(), IntegrityError> {
+        let result = self.fields(computed, trailers);
+        #[cfg(all(feature = "digest-problem-types", feature = "h1"))]
+        if let Some(report) = &self.report {
+            return report.finish(result, self.scope, computed, &self.headers, trailers);
+        }
+        result
+    }
+
+    fn fields(
+        &self,
+        computed: Option<&Digests>,
         trailers: Option<&HeaderMap>,
     ) -> Result<(), IntegrityError> {
         for &field in IntegrityField::ALL {
@@ -386,7 +457,7 @@ impl Check {
                 if !self.scope.applies(field) {
                     continue;
                 }
-                let Some(computed) = &computed else {
+                let Some(computed) = computed else {
                     continue;
                 };
                 match received.verify(computed) {
@@ -508,7 +579,7 @@ impl Digested {
         };
         let digests = self.hasher.take().map(DigestHasher::finish);
         match self.end.take()? {
-            End::Check(check) => match check.finish(digests, trailers.as_ref()) {
+            End::Check(check) => match check.finish(digests.as_ref(), trailers.as_ref()) {
                 Ok(()) => trailers.map(|trailers| Ok(Frame::Trailers(trailers))),
                 Err(error) => Some(Err(self.fail(Error::new(ErrorKind::Integrity(error))))),
             },
