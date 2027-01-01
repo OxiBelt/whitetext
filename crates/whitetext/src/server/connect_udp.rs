@@ -5,11 +5,10 @@ use std::future::Future;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tokio::net::UdpSocket;
-use tokio::time::{Instant, sleep_until};
 #[cfg(feature = "connect-udp-bind")]
 use whitetext_core::connect_udp::bind::{self, BindScope};
 use whitetext_core::connect_udp::{self, Target, TargetHost, Template, UPGRADE_TOKEN};
@@ -22,9 +21,18 @@ use super::Service;
 #[cfg(feature = "connect-udp-bind")]
 use super::connect_udp_bind::{BindAddresses, Bound, capsule_config};
 use super::refusal::{failure, refuse};
+use crate::activity::Activity;
 use crate::body::Body;
 use crate::capsule::{Accept, Config, Upgrade};
 use crate::connect_udp::UdpTunnel;
+
+#[cfg(feature = "connect-udp-ecn-dscp")]
+mod marked;
+#[cfg(feature = "connect-udp-ecn-dscp")]
+mod socket;
+
+#[cfg(feature = "connect-udp-ecn-dscp")]
+pub use marked::{EcnDscp, UdpDirection};
 
 /// The largest UDP payload a proxy reads from its target.
 pub(super) const MAX_PAYLOAD: usize = connect_udp::MAX_UDP_PAYLOAD;
@@ -66,7 +74,9 @@ pub(super) type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 /// from the target while the client has not read the earlier ones and the
 /// socket's buffer is full. The socket's
 /// don't-fragment bit is the operating system's default, which on Linux is
-/// set for UDP when path MTU discovery is on.
+/// set for UDP when path MTU discovery is on. The ECN and DSCP bits of the
+/// packets are lost, unless the `connect-udp-ecn-dscp` feature and its
+/// method `ecn_dscp` keep them.
 ///
 /// An open UDP proxy lets anyone reach whatever the server reaches. By
 /// default it refuses the server's own loopback and link-local addresses
@@ -111,6 +121,8 @@ struct Proxy {
     config: Config,
     #[cfg(feature = "connect-udp-bind")]
     bind: BindAddresses,
+    #[cfg(feature = "connect-udp-ecn-dscp")]
+    ecn_dscp: Option<EcnDscp>,
 }
 
 impl<S: fmt::Debug> fmt::Debug for UdpProxy<S> {
@@ -145,6 +157,8 @@ impl<S> UdpProxy<S> {
             config: Config::default(),
             #[cfg(feature = "connect-udp-bind")]
             bind: BindAddresses::new(),
+            #[cfg(feature = "connect-udp-ecn-dscp")]
+            ecn_dscp: None,
         };
         Self { proxy, inner }
     }
@@ -188,7 +202,9 @@ impl<S> UdpProxy<S> {
     /// first. Without it, clients can reach whatever the server reaches but
     /// loopback and link-local addresses, from an address that others may
     /// trust, and be reached there: serve authenticated clients only. The
-    /// other settings apply to bound tunnels too.
+    /// other settings apply to bound tunnels too, except those of the
+    /// `connect-udp-ecn-dscp` feature: bound tunnels lose the ECN and DSCP
+    /// bits.
     ///
     /// A request for a target of an IP version without an address here gets
     /// a plain tunnel. When no port is free, the request fails with
@@ -198,6 +214,20 @@ impl<S> UdpProxy<S> {
     #[cfg(feature = "connect-udp-bind")]
     pub fn bind(mut self, addresses: BindAddresses) -> Self {
         self.proxy.bind = addresses;
+        self
+    }
+
+    /// Keeps the ECN and DSCP bits of the packets in both directions for
+    /// clients that offer to
+    /// (draft-ietf-masque-connect-udp-ecn-dscp-02), as `config` says. Other
+    /// clients get tunnels without them.
+    ///
+    /// The proxy reads the bits of the packets on Linux and Android only.
+    /// On other systems this has no effect, since a proxy that cannot read
+    /// them must not take up the extension (§5.1).
+    #[cfg(feature = "connect-udp-ecn-dscp")]
+    pub fn ecn_dscp(mut self, config: EcnDscp) -> Self {
+        self.proxy.ecn_dscp = Some(config);
         self
     }
 
@@ -262,13 +292,21 @@ impl Proxy {
     /// Opens a tunnel to `address`.
     async fn open_plain(&self, request: Request<Body>, address: SocketAddr) -> Response<Body> {
         let version = request.head.version;
-        let socket = match open(address).await {
+        let socket = match connect(address).await {
             Ok(socket) => socket,
             Err(_) => return failure(&self.name, ErrorType::DestinationIpUnroutable, version),
         };
         let accept = match Accept::read(request, UPGRADE_TOKEN) {
             Ok(accept) => accept.config(self.config),
             Err(refusal) => return refusal,
+        };
+        #[cfg(feature = "connect-udp-ecn-dscp")]
+        let socket = match &self.ecn_dscp {
+            Some(ecn_dscp) => match ecn_dscp.clone().negotiate(accept.head(), socket) {
+                Ok(relay) => return relay.start(accept, self.idle_timeout),
+                Err(socket) => socket,
+            },
+            None => socket,
         };
         let (response, upgrade) = accept.accept();
         tokio::spawn(relay(upgrade, socket, self.idle_timeout));
@@ -353,7 +391,7 @@ pub(super) fn is_unicast(address: &SocketAddr) -> bool {
 }
 
 /// A UDP socket connected to `address`.
-async fn open(address: SocketAddr) -> io::Result<UdpSocket> {
+async fn connect(address: SocketAddr) -> io::Result<UdpSocket> {
     let local = match address {
         SocketAddr::V4(_) => SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)),
         SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)),
@@ -370,7 +408,7 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
         return;
     };
     let (mut sender, mut receiver) = UdpTunnel::new(tunnel).split();
-    let activity = Idle::new();
+    let activity = Activity::new();
     // Whether a payload is being written to the client, and whether the
     // relay is ending: a write cut short would leave part of a capsule on
     // the stream, which must then be aborted rather than finished.
@@ -418,7 +456,7 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
             }
         };
         let expiry = async {
-            activity.expired(idle).await;
+            activity.expire(idle).await;
             End::Finish
         };
         tokio::pin!(outgoing, incoming, expiry);
@@ -442,50 +480,6 @@ async fn relay(upgrade: Upgrade, socket: UdpSocket, idle: Option<Duration>) {
     // request stream (§3.1).
     if end == End::Finish {
         let _ = sender.finish().await;
-    }
-}
-
-/// When a payload last went through a tunnel.
-pub(super) struct Idle {
-    start: Instant,
-    /// In milliseconds from `start`.
-    last: AtomicU64,
-}
-
-impl Idle {
-    pub(super) fn new() -> Self {
-        Self {
-            start: Instant::now(),
-            last: AtomicU64::new(0),
-        }
-    }
-
-    /// Notes a payload.
-    pub(super) fn touch(&self) {
-        let elapsed = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.last.store(elapsed, Ordering::Relaxed);
-    }
-
-    /// Waits until there was no payload for `limit`, for ever without one.
-    pub(super) async fn expired(&self, limit: Option<Duration>) {
-        let Some(limit) = limit else {
-            return std::future::pending().await;
-        };
-        loop {
-            let since = Duration::from_millis(self.last.load(Ordering::Relaxed));
-            // A deadline past what `Instant` holds never comes.
-            let Some(at) = self
-                .start
-                .checked_add(since)
-                .and_then(|t| t.checked_add(limit))
-            else {
-                return std::future::pending().await;
-            };
-            if Instant::now() >= at {
-                return;
-            }
-            sleep_until(at).await;
-        }
     }
 }
 

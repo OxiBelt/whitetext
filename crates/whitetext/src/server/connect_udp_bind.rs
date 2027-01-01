@@ -14,7 +14,8 @@ use whitetext_core::connect_udp::bind::{
 use whitetext_core::proxy_status::ErrorType;
 use whitetext_core::{HeaderName, ResponseHead};
 
-use super::connect_udp::{Allow, End, FLUSH_TIMEOUT, Idle, MAX_PAYLOAD, is_unicast};
+use super::connect_udp::{Allow, End, FLUSH_TIMEOUT, MAX_PAYLOAD, is_unicast};
+use crate::activity::Activity;
 use crate::capsule::{Config, Upgrade};
 use crate::connect_udp::bind::{BoundEvent, BoundReceiver, BoundTunnel, DEFAULT_MAX_CONTEXTS};
 use crate::error::ErrorKind;
@@ -261,7 +262,7 @@ impl Bound {
         let tunnel = BoundTunnel::new(tunnel, contexts)
             .allow(move |peer| peer.is_none_or(|peer| may_reach(&allow, peer)));
         let (mut sender, receiver) = tunnel.split();
-        let idle = Idle::new();
+        let idle = Activity::new();
         let incoming = async |socket: &Option<(UdpSocket, SocketAddr)>| {
             let Some((socket, _)) = socket else {
                 return std::future::pending().await;
@@ -288,7 +289,7 @@ impl Bound {
             end = self.outgoing(receiver, &idle) => end,
             end = incoming(&self.sockets.v4) => end,
             end = incoming(&self.sockets.v6) => end,
-            () = idle.expired(self.idle) => End::Finish,
+            () = idle.expire(self.idle) => End::Finish,
         };
         // What was taken from the sockets still goes out. Dropping the
         // sender aborts the stream.
@@ -298,7 +299,7 @@ impl Bound {
     }
 
     /// Sends what comes from the client on to its peers.
-    async fn outgoing(&self, mut receiver: BoundReceiver, idle: &Idle) -> End {
+    async fn outgoing(&self, mut receiver: BoundReceiver, idle: &Activity) -> End {
         while let Some(event) = receiver.recv().await {
             let (to, payload) = match event {
                 Ok(BoundEvent::Datagram(peer, payload)) => (Some(peer), payload),
@@ -382,22 +383,6 @@ mod tests {
         drop(taken);
         let sockets = addresses.ports(port..=port).open().await.unwrap();
         assert_eq!(sockets.public(), [SocketAddr::new(V4, port)]);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn idle_tunnels_expire() {
-        let idle = Idle::new();
-        let limit = Duration::from_secs(120);
-        let wait = async |seconds| {
-            let seconds = Duration::from_secs(seconds);
-            tokio::time::timeout(seconds, idle.expired(Some(limit))).await
-        };
-        assert!(wait(100).await.is_err());
-        idle.touch();
-        assert!(wait(100).await.is_err());
-        assert!(wait(21).await.is_ok());
-        let never = tokio::time::timeout(limit * 1000, idle.expired(None));
-        assert!(never.await.is_err());
     }
 
     #[test]

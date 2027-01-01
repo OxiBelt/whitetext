@@ -208,6 +208,9 @@ run in cleartext and over TLS.
 | Bound UDP proxying | draft-ietf-masque-connect-udp-listen-16: `Connect-UDP-Bind`, `Proxy-Public-Address`, the `*` target, `COMPRESSION_ASSIGN`, `COMPRESSION_ACK` and `COMPRESSION_CLOSE` capsules, uncompressed datagrams, the open Context IDs of both ends, `connect_udp::bind` module (sans-I/O) | Done |
 | Bound UDP proxying in the client | draft-ietf-masque-connect-udp-listen-16: `Client::bind_udp`, `connect_udp::bind::BoundTunnel` | Done |
 | Bound UDP proxying in the server | draft-ietf-masque-connect-udp-listen-16: `server::UdpProxy::bind` with `server::BindAddresses` | Done |
+| ECN and DSCP in UDP tunnels | draft-ietf-masque-connect-udp-ecn-dscp-02: the `ECN-DSCP-Context-ID` field, the capsules and the Context IDs of both ends, `connect_udp::ecn_dscp` module (sans-I/O); the capsule types are experimental until the draft has numbers | Done |
+| ECN and DSCP in UDP tunnels in the client | draft-ietf-masque-connect-udp-ecn-dscp-02: `Client::connect_udp_marked`, `connect_udp::MarkedUdpTunnel` | Done |
+| ECN and DSCP in UDP tunnels in the server | draft-ietf-masque-connect-udp-ecn-dscp-02: `server::UdpProxy::ecn_dscp` with `server::EcnDscp`, on Linux and Android; active queue management in the proxy (§5.3) is not done | Done |
 | IP proxying | RFC 9484: URI templates, scopes, address and route capsules, IP packet checks, the link state of both ends, route sets, address pools, ICMP errors, `connect_ip` module (sans-I/O) | Done |
 | IP proxying in the client | RFC 9484: `Client::connect_ip` over TLS, `connect_ip::IpTunnel` with `relay` to a TUN interface or another `PacketDevice` of the application | Done |
 | IP proxying in the server | RFC 9484: `server::IpProxy` over TLS, on a `connect_ip::IpNetwork` that joins the tunnels to a TUN interface or another `PacketDevice` of the application | Done |
