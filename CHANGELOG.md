@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: ECN and DSCP in UDP tunnels
+  (draft-ietf-masque-connect-udp-ecn-dscp-02) in the
+  `connect_udp::ecn_dscp` module and the `connect-udp-ecn-dscp` feature
+  (off by default; needs `connect-udp`): the `ECN-DSCP-Context-ID` field,
+  the capsules that assign, confirm and close Context IDs, and `Contexts`,
+  the Context IDs of one end of a tunnel, which maps the markings of
+  packets to them and back. The draft has no capsule type numbers yet:
+  `CapsuleTypes` holds experimental ones and takes others.
 - `whitetext`: feature `secondary-certificates`, off by default, for
   secondary certificates of servers
   (draft-ietf-httpbis-secondary-server-certs-03). Without I/O,
