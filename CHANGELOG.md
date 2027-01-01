@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the target `bind_contexts`, two ends of a bound UDP tunnel
+  (draft-ietf-masque-connect-udp-listen-16) whose messages arrive late, and
+  one end that takes any message; `masque_templates` covers requests for
+  bound tunnels.
 - `whitetext`: with `h1` and the `connect-udp-bind` feature,
   `server::UdpProxy` serves bound UDP tunnels
   (draft-ietf-masque-connect-udp-listen-16) once `UdpProxy::bind` gives it

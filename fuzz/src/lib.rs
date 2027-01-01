@@ -28,6 +28,7 @@ mod seeds_webdav;
 mod seeds_ws;
 
 mod bhttp_message;
+mod bind_contexts;
 mod caldav;
 mod caldav_scheduling;
 mod capsule_stream;
@@ -117,6 +118,7 @@ mod ws_handshake;
 mod ws_uri;
 
 pub use bhttp_message::bhttp_message;
+pub use bind_contexts::bind_contexts;
 pub use caldav::caldav;
 pub use caldav_scheduling::caldav_scheduling;
 pub use capsule_stream::capsule_stream;

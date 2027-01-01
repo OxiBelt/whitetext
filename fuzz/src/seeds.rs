@@ -218,6 +218,11 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_proxy::connect_ip_packets,
     ),
     (
+        "bind_contexts",
+        crate::bind_contexts,
+        crate::seeds_proxy::bind_contexts,
+    ),
+    (
         "connect_ip_link",
         crate::connect_ip_link,
         crate::seeds_proxy::connect_ip_link,

@@ -497,6 +497,10 @@ sources = ["crates/whitetext-core/src/connect_udp/ecn_dscp/**", "crates/whitetex
 topic = "proxy"
 sources = ["crates/whitetext-core/src/connect_ip/capsules.rs", "crates/whitetext-core/src/connect_ip/packet.rs", "crates/whitetext-core/src/connect_ip/scope.rs", "crates/whitetext-core/src/capsule/**"]
 
+[targets.bind_contexts]
+topic = "proxy"
+sources = ["crates/whitetext-core/src/connect_udp/bind/**", "crates/whitetext-core/src/capsule/**"]
+
 [targets.connect_ip_link]
 topic = "proxy"
 sources = ["crates/whitetext-core/src/connect_ip/link.rs", "crates/whitetext-core/src/connect_ip/icmp.rs", "crates/whitetext-core/src/connect_ip/routes.rs", "crates/whitetext-core/src/connect_ip/packet.rs", "crates/whitetext-core/src/connect_ip/capsules.rs", "crates/whitetext-core/src/connect_ip/scope.rs"]
