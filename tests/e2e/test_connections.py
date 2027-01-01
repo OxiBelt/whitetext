@@ -17,6 +17,8 @@ import e2e  # noqa: E402
 
 RUST_SOURCE = (e2e.ROOT / "crates" / "whitetext-e2e" / "src" / "connections.rs").read_text()
 NODE_SOURCE = (e2e.PEER_DIR / "connections_peer.mjs").read_text()
+CERTIFICATES_SOURCE = (e2e.PEER_DIR / "certificates_peer.py").read_text()
+PKI_SOURCE = (e2e.E2E_DIR / "gen-pki.sh").read_text()
 NGINX_SOURCE = (e2e.PEER_DIR / "nginx-connections.conf").read_text()
 
 PORTS = list(e2e.SUITES[connections.SUITE].ports)
@@ -60,7 +62,7 @@ class ScenarioTest(unittest.TestCase):
         names = [s.name for s in scenarios]
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual({s.protocol for s in scenarios}, set(connections.PROTOCOLS))
-        self.assertEqual({s.client for s in scenarios}, {"curl", "whitetext", "node"})
+        self.assertEqual({s.client for s in scenarios}, {"curl", "whitetext", "node", "python"})
         self.assertEqual(connections.scenarios(["http1", "h2c"]), [])
         for s in connections.scenarios(["http1-tls"]):
             self.assertEqual((s.protocol, s.coalescing), ("http1-tls", "off"))
@@ -68,13 +70,19 @@ class ScenarioTest(unittest.TestCase):
     def test_every_host_has_a_server_and_a_name(self) -> None:
         own = [s for p in connections.PROTOCOLS for s in connections.servers(p)]
         served = {h for s in (*own, connections.NGINX) for h in (s.host, *s.aliases)}
+        certified = {h for s in connections.certified_servers() for h in (s.host, *s.aliases)}
         hosts = {
             re.fullmatch(r"https://([a-z0-9-]+):\d+/", url)[1]  # type: ignore[index]
             for s in connections.scenarios(PORTS) for url in s.urls
         }
         # Those have no address on purpose.
         absent = {"connections-listed-unresolved", "connections-node-unresolved"}
-        self.assertEqual(hosts - served, absent)
+        self.assertEqual(hosts - served - certified, absent)
+        # These have certificates of their own.
+        self.assertTrue(certified.isdisjoint(connections.NAMES))
+        kinds = re.search(r"for server in ([a-z ]+); do", PKI_SOURCE)[1]  # type: ignore[index]
+        self.assertEqual(
+            {f"connections-{kind}-{x}" for kind in kinds.split() for x in "abc"}, certified)
         self.assertEqual(served | absent, set(connections.NAMES))
         self.assertEqual(len(connections.NAMES), len(set(connections.NAMES)))
         self.assertLessEqual(set(connections.NAMES), set(e2e.certificate_names()))
@@ -94,6 +102,8 @@ class ScenarioTest(unittest.TestCase):
             ("whitetext -> whitetext (h2, origin that is not listed)", "aba"),
             ("whitetext -> node (h2, listed origins)", "aac"),
             ("whitetext -> node (h2, listed origin without an address)", "aac"),
+            ("whitetext -> python (h2, secondary certificate)", "aaca"),
+            ("whitetext -> python (h2, secondary certificate not used)", "abca"),
         ):
             with self.subTest(name=name):
                 lines = find(name).expected
@@ -131,6 +141,19 @@ class ScenarioTest(unittest.TestCase):
              "connections-service-h2:8094", "https://connections-node-b:8094",
              "https://connections-node-unresolved:8094"],
         )
+        self.assertEqual(
+            [connections.server_command(s, e2e.PROTOCOLS)
+             for s in connections.certified_servers()],
+            [["connections-server", "h2", "8094", "certified", "certified", "-"],
+             ["python", connections.CERTIFICATES_SCRIPT, "server", "8094", "python", "genuine"],
+             ["python", connections.CERTIFICATES_SCRIPT, "server", "8094", "forged", "forged"]],
+        )
+        self.assertEqual(
+            connections.client_command(
+                find("python -> whitetext (h2, secondary certificate)"), h2),
+            ["python", connections.CERTIFICATES_SCRIPT, "client", "connections-certified-a",
+             "8094"],
+        )
 
     def test_checks(self) -> None:
         moved = find("whitetext -> whitetext (h2, alternative service)")
@@ -147,6 +170,10 @@ class ScenarioTest(unittest.TestCase):
             with self.subTest(text=text):
                 result = connections.check(moved, status, text, "x\n")
                 self.assertIn(failure, result or "")
+        forged = find("whitetext -> python (h2, forged secondary certificate)")
+        self.assertIsNone(connections.check(forged, 1, "", f"error: {forged.error}\n"))
+        for status, errors in ((0, forged.error), (1, "refused")):
+            self.assertIn("expected", connections.check(forged, status, "", errors) or "")
 
 
 class RunTest(unittest.TestCase):
@@ -162,7 +189,7 @@ class RunTest(unittest.TestCase):
 
     def test_run(self) -> None:
         scenarios = connections.scenarios(PORTS)
-        answers = [(0, output(s), "") for s in scenarios]
+        answers = [(1 if s.error else 0, output(s), s.error) for s in scenarios]
         current = FakeRun(answers)
         failures, lines = self.run_with(current)
         self.assertEqual((failures, len(lines)), (0, len(scenarios)))
@@ -171,7 +198,8 @@ class RunTest(unittest.TestCase):
             ("nginx", "connections-nginx-a", (), ("--network-alias", "connections-nginx-b")),
             current.started,
         )
-        images = {"whitetext": "own", "node": connections.IMAGE, "curl": "curl"}
+        images = {"whitetext": "own", "node": connections.IMAGE, "curl": "curl",
+                  "python": connections.CERTIFICATES_IMAGE}
         self.assertEqual(
             [image for image, _ in current.clients], [images[s.client] for s in scenarios])
 
@@ -212,7 +240,27 @@ class PeerTest(unittest.TestCase):
         directory, script = connections.SCRIPT.rsplit("/", 1)
         self.assertIn(f"COPY {script} {directory}/", dockerfile)
 
+    def test_certificates_image(self) -> None:
+        image = (connections.CERTIFICATES_IMAGE, connections.CERTIFICATES_DOCKERFILE)
+        self.assertIn(image, e2e.peer_images(connections.SUITE))
+        self.assertNotIn(image, e2e.peer_images("httpd"))
+        dockerfile = (e2e.PEER_DIR / connections.CERTIFICATES_DOCKERFILE).read_text()
+        self.assertRegex(dockerfile, r"(?m)^FROM python:\S+@sha256:[0-9a-f]{64}$")
+        self.assertIn("--require-hashes --only-binary :all:", dockerfile)
+        directory, script = connections.CERTIFICATES_SCRIPT.rsplit("/", 1)
+        self.assertIn(f"COPY {script} {directory}/", dockerfile)
+
+    def test_code_points_agree(self) -> None:
+        frames = e2e.ROOT / "crates" / "whitetext-h2" / "src" / "frame"
+        self.assertIn(
+            "SERVER_CERTIFICATE: Self = Self(0xf5);", (frames / "mod.rs").read_text())
+        self.assertIn(
+            "HTTP_SERVER_CERT_AUTH: Self = Self(0xf5ce);", (frames / "settings.rs").read_text())
+        self.assertIn("SERVER_CERTIFICATE = 0xF5\n", CERTIFICATES_SOURCE)
+        self.assertIn("SETTINGS_HTTP_SERVER_CERT_AUTH = 0xF5CE\n", CERTIFICATES_SOURCE)
+
     def test_answers_agree(self) -> None:
+        self.assertIn('f"{name} HTTP/{{version}} sni={sni} alt-used=\\n"', CERTIFICATES_SOURCE)
         self.assertIn('"{name} {version} sni={sni} alt-used={used}\\n"', RUST_SOURCE)
         self.assertIn(
             "${name} HTTP/${request.httpVersion} sni=${sni} alt-used=${used}\\n", NODE_SOURCE)
