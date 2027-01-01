@@ -25,6 +25,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `Connection::send_server_certificate`; a client gets
   `Event::ServerCertificate` to validate them. The draft has no code points
   yet, so the crate uses experimental ones that will change.
+- Docker end-to-end tests: secondary certificates of servers in the
+  connection scenarios (`tests/e2e/connections.py`), between whitetext and
+  an independent Python client and server.
 - Docker end-to-end tests: the problem types of digest fields
   (draft-ietf-httpapi-digest-fields-problem-types-06) in the Internet-Draft
   scenarios (`tests/e2e/drafts.py`), to curl and the whitetext client, and
