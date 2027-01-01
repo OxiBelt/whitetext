@@ -179,6 +179,10 @@ capsule = ["sf"]
 # Proxying UDP in HTTP (RFC 9298): `whitetext_core::connect_udp`, URI
 # templates of UDP proxies, targets and UDP payloads in HTTP Datagrams.
 connect-udp = ["capsule", "uri-template"]
+# ECN and DSCP in UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02):
+# `whitetext_core::connect_udp::ecn_dscp`, Context IDs that stand for the
+# markings of the IP packets.
+connect-udp-ecn-dscp = ["connect-udp"]
 # Proxying IP in HTTP (RFC 9484): `whitetext_core::connect_ip`, URI templates
 # of IP proxies, request scopes, the address and route capsules, and IP
 # packets in HTTP Datagrams.
@@ -191,6 +195,11 @@ connect-ip-dns = ["connect-ip"]
 # `whitetext_core::connect_tcp`, URI templates of TCP proxies, targets and
 # TCP payloads in the `DATA` and `FINAL_DATA` capsules.
 connect-tcp = ["capsule", "uri-template"]
+# WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16):
+# `whitetext_core::webtransport`, sessions with their streams and datagrams,
+# and what they consist of: capsules, header fields, stream IDs and the TLS
+# exporter context.
+webtransport = ["capsule"]
 # Binary Representation of HTTP Messages (RFC 9292): `whitetext_core::bhttp`.
 bhttp = []
 # Resumable uploads (draft-ietf-httpbis-resumable-upload-16):
