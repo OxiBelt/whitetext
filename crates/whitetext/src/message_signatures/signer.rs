@@ -7,7 +7,7 @@ use whitetext_core::{
     Authority, HeaderMap, HeaderName, Request, RequestHead, Response, ResponseHead, Scheme,
 };
 use whitetext_security::crypto::CryptoProvider;
-use whitetext_security::digest_fields::{Algorithm, CONTENT_DIGEST, DigestHasher};
+use whitetext_security::digest_fields::{Algorithm, CONTENT_DIGEST, Digests};
 use whitetext_security::signatures::{
     self, AcceptSignatureField, ComponentId, Config, Message, ResponseContext, SignatureParams,
     SignatureRequest,
@@ -286,23 +286,12 @@ impl MessageSigner {
         if !self.cover_content {
             return Ok(false);
         }
-        if headers.contains(CONTENT_DIGEST) {
-            return Ok(true);
-        }
         if !has_content {
-            return Ok(false);
+            return Ok(headers.contains(CONTENT_DIGEST));
         }
-        let data = body
-            .full_data()
-            .ok_or(MessageSignatureError::StreamedContent)?;
-        let mut hasher = DigestHasher::new(self.provider, &[Algorithm::Sha256])
-            .map_err(MessageSignatureError::Digest)?;
-        hasher.update(data);
-        let value = hasher
-            .finish()
-            .to_header_value()
-            .map_err(MessageSignatureError::Digest)?;
-        headers.insert(CONTENT_DIGEST, value);
+        if !add_digest(self.provider, headers, body)? {
+            return Err(MessageSignatureError::StreamedContent);
+        }
         Ok(true)
     }
 
@@ -429,6 +418,26 @@ impl MessageSigner {
             signature: signature.signature()?,
         })
     }
+}
+
+/// Makes sure that `headers` has the digest of the content of `body`. Tells
+/// whether it does, which it cannot for streamed content.
+pub(crate) fn add_digest(
+    provider: &CryptoProvider,
+    headers: &mut HeaderMap,
+    body: &Body,
+) -> Result<bool, MessageSignatureError> {
+    if headers.contains(CONTENT_DIGEST) {
+        return Ok(true);
+    }
+    let Some(data) = body.full_data() else {
+        return Ok(false);
+    };
+    let value = Digests::compute(provider, &[Algorithm::Sha256], data)
+        .and_then(|digests| digests.to_header_value())
+        .map_err(MessageSignatureError::Digest)?;
+    headers.insert(CONTENT_DIGEST, value);
+    Ok(true)
 }
 
 /// The two field values of a signature.

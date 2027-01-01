@@ -1,19 +1,27 @@
 """Message protection scenarios of the Docker end-to-end matrix: message
-signatures (RFC 9421), encrypted content (RFC 8188) and HOBA authentication
-(RFC 7486), each as client and as server.
+signatures (RFC 9421), encrypted content (RFC 8188), HOBA authentication
+(RFC 7486) and Web Bot Auth (draft-ietf-webbotauth-httpsig-protocol-01), each
+as client and as server.
 
 - `whitetext -> whitetext`, over HTTP/1.1 and HTTP/2 with TLS;
 - `whitetext -> python` and `python -> whitetext`: `peer/protection_peer.py`,
   an independent client and server on the packages http-message-signatures,
   http-ece and cryptography, over HTTP/1.1 with TLS;
 - `python -> python` checks the peer itself;
-- `curl -> whitetext`: what a client gets that knows none of the three.
+- `curl -> whitetext`: what a client gets that knows none of them.
 
 The cases of the clients (`CASES`) are requests that a server accepts and
 ones that it must refuse: signed with a key that it does not know or for
 other content, encrypted with a key that it does not know or not encrypted.
 The HOBA case registers a key, uses it with a challenge of a response and one
 that it asked for, and logs out.
+
+The Web Bot Auth cases (`bot` and the like) are requests of an agent whose URL
+is a server of the other implementation: the server that gets the request
+fetches the keys from there. They are signed, signed once the server asks for
+it, signed with a key that the URL does not provide or for another path, and
+sent twice. `bot-directory` checks the proof with which a server publishes the
+keys.
 
 The peers are the same on every suite, so the scenarios run in the jobs of
 one suite (`SUITE`). The certificates and keys are those of the run's PKI
@@ -58,7 +66,14 @@ CASES: dict[str, tuple[int, str | None]] = {
     "unknown-content-key": (400, None),
     "plain": (415, None),
     "hoba": (200, HOBA_LINES + "hello {client}\n"),
+    "bot": (200, "from {agent}\n"),
+    "bot-asked": (200, "from {agent}\n"),
+    "bot-other-key": (403, ""),
+    "bot-changed": (403, ""),
+    "bot-repeated": (429, ""),
+    "bot-directory": (200, "1 with a proof\n"),
 }
+DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
 # The Python server checks the content together with the signature.
 PYTHON_SERVER = {"changed": 403}
 
@@ -87,6 +102,12 @@ CURL_CASES = (
              "content-length", "0", ("--data", "kid=abc")),
     CurlCase("HOBA logout without credentials", "/.well-known/hoba/logout", 401,
              "www-authenticate", "HOBA challenge=", ("--request", "POST")),
+    CurlCase("no agent", "/bots", 403, "accept-signature",
+             'bot=("@authority" "signature-agent";key="bot");created;expires;nonce="'),
+    CurlCase("keys of an agent", DIRECTORY_PATH, 200, "content-type",
+             "application/http-message-signatures-directory+json"),
+    CurlCase("head of the keys", DIRECTORY_PATH, 200, "signature-input",
+             'key0=("@authority";req "content-digest")', ("--head",)),
 )
 
 
@@ -121,12 +142,14 @@ def scenarios(protocols: list[str]) -> list[Scenario]:
                 ("python", "python", PYTHON_HOST),
             ]
         for client, server, host in pairs:
+            agent = f"protection-{PYTHON_PROTOCOL}" if server == "python" else PYTHON_HOST
+            names = {"client": client, "agent": f"https://{agent}:{PORT}{DIRECTORY_PATH}"}
             for case, (status, body) in CASES.items():
                 if server == "python":
                     status = PYTHON_SERVER.get(case, status)
                 result.append(Scenario(
                     f"{client} -> {server} ({protocol}, {case})", protocol, client, host,
-                    status, body and body.replace("{client}", client), case,
+                    status, body and body.format(**names), case,
                 ))
         for curl in CURL_CASES:
             result.append(Scenario(
