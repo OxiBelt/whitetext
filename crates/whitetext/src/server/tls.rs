@@ -230,14 +230,19 @@ where
             let Some(http2) = &config.http2 else {
                 return refuse(stream, config, TlsError::UnsupportedProtocol).await;
             };
-            #[cfg_attr(not(feature = "secondary-certificates"), allow(unused_mut))]
-            let mut http2 = http2.clone();
-            #[cfg(feature = "secondary-certificates")]
-            {
-                http2.server_certificates = config.tls.secondary.is_some();
-            }
-            let mut conn = whitetext_h2::Connection::server(http2);
             let adequate = info.check_http2();
+            let security = Security::tls(info);
+            #[cfg(feature = "webtransport")]
+            let http2 = config.http2_for(http2, security.carries_sessions(&stream));
+            #[cfg(not(feature = "webtransport"))]
+            let http2 = http2.clone();
+            #[cfg(feature = "secondary-certificates")]
+            let http2 = {
+                let mut http2 = http2;
+                http2.server_certificates = config.tls.secondary.is_some();
+                http2
+            };
+            let mut conn = whitetext_h2::Connection::server(http2);
             if adequate.is_err() {
                 let code = whitetext_h2::frame::ErrorCode::INADEQUATE_SECURITY;
                 conn.abort(code, "TLS parameters");
@@ -246,7 +251,6 @@ where
             if let Some(origins) = &config.origins {
                 send_origins(&mut conn, origins);
             }
-            let security = Security::tls(info);
             let served = super::h2::serve(stream, service, config, security, conn, &[]).await;
             adequate?;
             served.map(|()| None)

@@ -41,6 +41,10 @@
 //! requests that bring credentials in cleartext, and reports these so that
 //! they can be revoked (RFC 10095).
 //!
+//! With the `connect-udp-ecn-dscp` feature, [`UdpProxy::ecn_dscp`] keeps the
+//! ECN and DSCP bits of the packets that it proxies
+//! (draft-ietf-masque-connect-udp-ecn-dscp-02).
+//!
 //! With the `well-known` feature, [`WellKnownRoutes`] serves well-known
 //! URIs (RFC 8615) with documents or handlers of their own.
 //!
@@ -216,6 +220,10 @@ mod signatures;
 mod tls;
 #[cfg(feature = "resumable-upload")]
 mod upload;
+#[cfg(feature = "web-bot-auth")]
+mod web_bot_auth;
+#[cfg(feature = "webtransport")]
+mod webtransport;
 #[cfg(feature = "well-known")]
 mod well_known;
 
@@ -265,6 +273,8 @@ pub use connect_ip::IpProxy;
 pub use connect_tcp::TcpProxy;
 #[cfg(feature = "connect-udp")]
 pub use connect_udp::UdpProxy;
+#[cfg(feature = "connect-udp-ecn-dscp")]
+pub use connect_udp::{EcnDscp, UdpDirection};
 #[cfg(feature = "credential-protection")]
 pub use credentials::{DEFAULT_EXPOSED_PERIOD, DEFAULT_MAX_EXPOSED, ProtectCredentials};
 #[cfg(feature = "delta-codings")]
@@ -316,6 +326,8 @@ pub use upload::{
     DEFAULT_MAX_UPLOAD_SIZE, DEFAULT_MAX_UPLOADS, DEFAULT_PROGRESS_INTERVAL,
     DEFAULT_UPLOAD_LIFETIME, ResumableUploads,
 };
+#[cfg(feature = "web-bot-auth")]
+pub use web_bot_auth::{PublishBotKeys, VerifyBots};
 #[cfg(feature = "well-known")]
 pub use well_known::WellKnownRoutes;
 
@@ -423,6 +435,9 @@ pub struct Config {
     /// The HTTP/2 settings, when HTTP/2 is accepted.
     #[cfg(feature = "h2")]
     pub(crate) http2: Option<whitetext_h2::Config>,
+    /// The settings of WebTransport sessions, when they are accepted.
+    #[cfg(feature = "webtransport")]
+    webtransport: Option<whitetext_core::webtransport::Config>,
     /// The alternative services advertised, and their field value.
     #[cfg(feature = "alt-svc")]
     pub(crate) alt_svc: Option<(whitetext_core::alt_svc::AltSvc, whitetext_core::HeaderValue)>,
@@ -446,6 +461,8 @@ impl Default for Config {
             date_header: true,
             #[cfg(feature = "h2")]
             http2: Some(whitetext_h2::Config::default()),
+            #[cfg(feature = "webtransport")]
+            webtransport: None,
             #[cfg(feature = "alt-svc")]
             alt_svc: None,
             #[cfg(all(feature = "origin-frame", feature = "tls"))]
@@ -468,6 +485,8 @@ impl std::fmt::Debug for Config {
             .field("date_header", &self.date_header);
         #[cfg(feature = "h2")]
         f.field("http2", &self.http2);
+        #[cfg(feature = "webtransport")]
+        f.field("webtransport", &self.webtransport);
         #[cfg(feature = "alt-svc")]
         f.field("alt_svc", &self.alt_svc.as_ref().map(|(a, _)| a));
         #[cfg(all(feature = "origin-frame", feature = "tls"))]

@@ -293,6 +293,7 @@ as RFC 9113 alone says.
 | Extension | Feature | Sans-I/O | Tokio | Status |
 |---|---|---|---|---|
 | Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
+| WebTransport (draft-ietf-webtrans-http2-16) | `webtransport` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
@@ -334,6 +335,58 @@ response cannot be sent with `content-length` or `transfer-encoding`, and a
 client ignores them in a received one; trailers are malformed in a request
 and after a 2xx response, and cannot be sent there. A plain `CONNECT`
 needs an authority with a port.
+
+#### WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16)
+
+A WebTransport session is the tunnel of an extended `CONNECT` request with
+the protocol `webtransport`, and `whitetext_core::webtransport::Session`
+holds its state. With the `webtransport` feature, `whitetext-h2` does what
+concerns the connection:
+
+- a server with `Config::webtransport` sends `SETTINGS_WT_ENABLED` 1 and
+  `SETTINGS_ENABLE_CONNECT_PROTOCOL` 1 (§3.1), and both ends send their
+  limits that are not 0 (§4.3.1);
+- a client sends a request for a session only while the server's settings
+  allow it (`Connection::peer_enables_webtransport`), and fails with
+  `SendError::WebTransportDisabled` otherwise; a server's
+  `SETTINGS_WT_ENABLED` above 1 ends the connection with `PROTOCOL_ERROR`,
+  a client's is ignored;
+- `Connection::webtransport_limits` gives the limits with which a session
+  starts: the greater of those in settings that were acknowledged before the
+  request (the server's) or the response (the client's) was sent and those
+  in the `WebTransport-Init` field of the request;
+- `webtransport::error_code` maps the errors of a session. The draft has no
+  numbers for `WT_ERROR`, `WT_STREAM_STATE_ERROR` and
+  `WT_FLOW_CONTROL_ERROR` yet (§11.3), so `PROTOCOL_ERROR`,
+  `STREAM_CLOSED` and `FLOW_CONTROL_ERROR` stand in for them.
+
+The Tokio part is `whitetext::webtransport::WebTransport`. A task of its own
+moves a `Session` over its transport: the bodies of the extended `CONNECT`
+exchange (`Client::webtransport`, `webtransport::Accept`), or any
+`AsyncRead + AsyncWrite` that the application gives to `WebTransport::new`.
+The handles of the session and of its streams share the `Session` under a
+lock that is never held across an `await`, and are woken by its events once
+the lock is released.
+
+- The task always reads, unless 256 KiB of output wait, so one session cannot
+  hold up the HTTP/2 connection that others share: what a peer may send is
+  bounded by the windows of the session, not by the window of the stream.
+- The HTTP/2 connection task gives a session its limits, tells it of `GOAWAY`
+  (which counts as `WT_DRAIN_SESSION`, §6.13) and exports keying material of
+  the TLS connection for it (§5.3).
+- A request goes out only on a connection whose TLS keying material can be
+  exported, which is TLS 1.3, or TLS 1.2 with the extended master secret
+  (§7). A server announces WebTransport only on such connections, whatever
+  its HTTP/2 configuration says, and resets the stream of a request for a
+  session on another one with `PROTOCOL_ERROR`, as a malformed one.
+- `Accept::read` takes the origins whose pages may open sessions as an
+  argument, so that no service leaves the check out by accident (§3.2). A
+  request without an `Origin` field passes.
+- A session that ended has 10 seconds to send what is left with
+  `END_STREAM` and to read the peer's. After an error of the peer the stream
+  is reset with the code of `error_code`.
+- The client sends no capsules before the response (§3.2 allows it), and
+  sends its limits for streams in `WebTransport-Init` besides the settings.
 
 #### Extensible priorities (RFC 9218)
 
@@ -1023,8 +1076,10 @@ the `whitetext` crate passes through and extends with the Tokio side.
 | `well-known` | `well_known` | Well-known URIs (RFC 8615): registered names as `segment-nz`, the `/.well-known/` prefix only at the top of the path, splitting a path into the name and what follows, well-known URIs for `http`, `https`, `ws` and `wss` (RFC 8307). Tokio: `server::WellKnownRoutes` routes well-known names to fixed documents (at their own URI only; `GET` and `HEAD`, 405 otherwise) or handlers (which also take the paths below the name) and everything else to the wrapped service; `Client::well_known` fetches a name of an origin | Done |
 | `capsule` | `capsule` | The Capsule Protocol (RFC 9297): variable-length integers (RFC 9000 §16), capsules, a streaming `Decoder` that buffers one capsule up to a maximum value length and skips longer ones without buffering them (§3.5), truncation at the end of the data stream (§3.3), the `DATAGRAM` capsule, `Capsule-Protocol` (§3.4) and the content fields and statuses that a message using the protocol must not have (§3.2); HTTP/3 datagrams wait for HTTP/3; needs `sf`. Tokio (with `h1`): `capsule::Tunnel` carries capsules over an HTTP/1.1 connection after 101 or the bodies of an `h2c` extended `CONNECT` stream (`extended-connect`), with `send`, `send_datagram`, `finish` (TCP write shutdown or `END_STREAM`), cancel-safe `recv` and `split`; `capsule::Accept` reads the carrier of a request for an upgrade token (`GET` with `Connection: upgrade` and the token in `Upgrade`, or `:protocol`), refuses others with 400 and answers with 101 or 200 and `Capsule-Protocol: ?1`; `Client::open_tunnel` sends such a request and sends no capsule before the response (RFC 9298 as updated by RFC 9484 and RFC 9931); refusals fail with `ErrorKind::TunnelRefused`, malformed streams and responses with `ErrorKind::Capsule`. The WebSocket and capsule tunnels share the crate-private `tunnel` transport and the server's `Upgraded::deliver` | Done |
 | `connect-udp` | `connect_udp` | Proxying UDP in HTTP (RFC 9298): the `connect-udp` upgrade token (`Protocol::CONNECT_UDP`), URI templates of UDP proxies checked against every rule of §2 (level 3 or lower, absolute, variables only in the path and query, no `+`, `#`, `.`, `/` or `;` operators, ASCII 0x21-0x7E), the default `/.well-known/masque/udp/{target_host}/{target_port}/` template, expansion for a target (IPv6 colons percent-encoded) and matching of a request's path and query that finds the target (names, IPv4 and IPv6 addresses without zone identifiers, ports 1-65535), the HTTP/1.1 and HTTP/2 request rules (§3.2, §3.4) and responses (§3.3, §3.5), UDP payloads in HTTP Datagrams with Context ID 0 and their 65,527-byte bound (§5); needs `capsule` and `uri-template`. Tokio (with `h1`; the facade feature enables `proxy-status`): `connect_udp::UdpTunnel` sends and receives UDP payloads, drops other capsule types and contexts, and fails on payloads over the bound, which aborts the stream; `Client::connect_udp` expands the template and opens the tunnel over HTTP/1.1 or `h2c` with no datagram before the response; `server::UdpProxy` serves matching requests (400 for malformed ones, 404 outside the template), resolves names before answering (10-second limit), filters destinations as IPv4 when IPv4-mapped (unspecified, broadcast and multicast always refused; `allow` for the rest, by default refusing loopback and link-local), relays each direction on its own over a connected UDP socket, closes the stream when the socket fails or after an optional idle timeout of at least two minutes, closes HTTP/1.1 connections after refusals, and reports `dns_error`, `dns_timeout`, `destination_ip_prohibited` and `destination_ip_unroutable` in `Proxy-Status`; the don't-fragment bit is left to the operating system | Done |
+| `connect-udp-ecn-dscp` | `connect_udp::ecn_dscp` | ECN and DSCP in UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02): each `Marking` (DSCP and ECN) of a packet has a Context ID of its own, so it costs no bytes. The `ECN-DSCP-Context-ID` field (§4.2) and the `ECN_DSCP_CONTEXT_ASSIGN`, `ECN_DSCP_CONTEXT_ACK` and `ECN_DSCP_CONTEXT_CLOSE` capsules (§4.3-§4.5), with checks of what they assign (no Context ID twice, 0 only for Not-ECT with DSCP 0); `Contexts`, the state of one end, which offers or takes up the extension, assigns Context IDs to DSCPs when they are first used, confirms those of the peer up to 256 markings at a time, refuses them for a DSCP that it closed, never reuses a closed one, and tells which Context ID to send a marking with. A marking that cannot be sent falls back to DSCP 0 with the same ECN value, then to no marking, but a payload marked CE is dropped rather than sent without it. The draft has no capsule type numbers yet, so `CapsuleTypes` has random experimental ones and takes others; needs `connect-udp`. Tokio (with `h1`): `Client::connect_udp_marked` offers the extension and opens a `connect_udp::MarkedUdpTunnel`, which carries each UDP payload with its marking and which a server can make too, with `capsule::Accept`; a task of the tunnel writes, so that assignments are confirmed even if the application only receives, and receiving never waits for sending; `server::UdpProxy::ecn_dscp` takes up the extension on Linux and Android, where the proxy reads the markings of its packets from the ancillary data of the socket (`nix`) and sets them, while on other systems it leaves the extension out, as §5.1 asks of a proxy that cannot read them. `server::EcnDscp` makes the application say what becomes of DSCPs at the border of the two networks (§5.2): `ecn_only` sets them to 0, `with_dscp` maps them per direction. The proxy marks no packet itself when it falls behind: the active queue management that §5.3 recommends is not there | Done |
 | `connect-ip` | `connect_ip` | Proxying IP in HTTP (RFC 9484): the `connect-ip` upgrade token (`Protocol::CONNECT_IP`), URI templates with optional `target` and `ipproto` (the same §3 rules as `connect-udp`, shared in a crate-private `masque` module with the HTTP/1.1 and HTTP/2 request and response rules), the default `/.well-known/masque/ip/{target}/{ipproto}/` template, request `Scope`s (`*`, names, IP addresses and prefixes with zero host bits, protocol numbers; `*` accepted encoded or literal) and whether a packet's peer and protocol fall in one (ICMP always), `ADDRESS_ASSIGN`, `ADDRESS_REQUEST` and `ROUTE_ADVERTISEMENT` capsules with their checks (non-empty requests, nonzero Request IDs, ordered non-overlapping ranges), IPv4 and IPv6 headers with the IPv6 extension header chain walked to the upper layer (§4.8), hop limit decrement with the IPv4 checksum update (§7.2), IP packets in HTTP Datagrams; a `Link` with the assigned addresses and advertised routes of both ends that checks each packet's source, destination and protocol (§7.2, §11; ICMP from the proxy may have any source, link-local addresses pass only for ICMPv6 to the link's multicast addresses and echo replies, packets with a source route never, and a proxy counts the routes and addresses of a client only once it accepted them) and refuses protocol-0 routes that overlap others, `RouteSet` arithmetic, an `AddressPool` that goes round its leases, ICMP errors under the rules for when to send none (§7.2.1, RFC 1812, RFC 4443) and the echo that probes the IPv6 minimum MTU (§7.2); needs `capsule` and `uri-template`. Tokio (with `h1`; the facade feature enables `proxy-status`, and `tls`, since IP proxying must run over TLS or QUIC, §4): `Client::connect_ip` expands the template for a scope and opens the tunnel over HTTP/1.1 or HTTP/2, never in cleartext; `connect_ip::IpTunnel` sends and receives packets that fit the `Link`, reports the others and every change of addresses and routes as events, and fails on malformed capsules, which aborts the stream; `forward` takes one off the hop limit; `IpTunnel::relay` joins a tunnel to a `PacketDevice`, an interface that the application opened (this crate opens none and sets no routes), answers MTU probes and reports refused packets with rate-limited ICMP errors. `server::IpProxy` serves matching requests over TLS (403 in cleartext unless `allow_cleartext` says that a proxy in front ended TLS, 400 for malformed ones, 404 outside the template, 425 for those marked as sent in early data), resolves names before answering (10-second limit), refuses protocol numbers of IPv6 extension headers, and reports `dns_error`, `dns_timeout`, `destination_ip_prohibited`, `http_request_denied`, `connection_limit_reached` and `destination_unavailable` in `Proxy-Status`; it runs the tunnels on a `connect_ip::IpNetwork`, which joins one `PacketDevice` to all of them: each client gets an address per IP version from the pools at once and more on request up to a limit, the routes of the network within its scope without unroutable ranges, and packets for its own addresses only; routes that a client advertises count where `accept_routes` allows them and no other client has them; addresses that it assigns to the proxy never; dropped packets are reported with rate-limited ICMP errors, and a client that answers none of ten 1280-byte echo requests loses its tunnel (§7.2) | Done |
 | `connect-tcp` | `connect_tcp` | Template-driven TCP proxying (CONNECT-TCP, draft-ietf-httpbis-connect-tcp-18): the `connect-tcp` upgrade token (`Protocol::CONNECT_TCP`) and the `connect-tcp-12` token of interoperability tests (§8.1.1, `Token`), URI templates of TCP proxies under the rules of UDP proxying (shared with `connect_udp` in the crate-private `masque` module, with `Target`), the registered default `/.well-known/masque/tcp/{target_host}/{target_port}/` template (§5.2), the HTTP/1.1 and HTTP/2 request rules (§3.2, §3.3) and responses, the `DATA` and `FINAL_DATA` capsules (§3.1) with a `Decoder` that hands TCP payload on without buffering it and tells a clean end from a truncated, unfinished or invalid stream (§3.5, §3.5.1) and an `Encoder` that refuses payload after `FINAL_DATA`, `Cache-Control: no-store` on heuristically cacheable HTTP/1.1 refusals (§3.4.3), and the 426 or 501 refusal of a classic `CONNECT` with the client's check for it (§5.2); needs `capsule` and `uri-template`. Tokio (with `h1`; the facade feature enables `proxy-status`): `connect_tcp::TcpTunnel` sends payload in `DATA` capsules (16 KiB each), `FINAL_DATA` on `finish`, receives payload as it arrives without buffering whole capsules, drops capsules of other types unread, and closes the data stream cleanly only once `FINAL_DATA` went both ways; dropping or aborting it before that resets the HTTP/1.1 connection (a TCP RST through a zero linger) or the HTTP/2 stream (`CONNECT_ERROR`, which the HTTP/2 drivers now use for a body that fails that way); `TcpTunnel::relay` joins it to a TCP connection, a FIN becoming `FINAL_DATA` and back and an RST or an invalid stream resetting the other side; `Client::connect_tcp` (and `connect_tcp_with` for the `connect-tcp-12` token) expands the template and opens the tunnel over HTTP/1.1 or `h2c` with no payload before the response; `server::TcpProxy` serves matching requests with either token (400 for malformed ones with `http_request_error`, 404 without `Proxy-Status` outside the template), sends 100 (Continue), resolves names (10-second limit), filters destinations as `UdpProxy` does, races up to eight addresses 250 ms apart with IPv6 and IPv4 in turn under a connect timeout (30 s by default), answers 403 with `destination_ip_prohibited` and the recommended status of other failures with `Proxy-Status`, adds a member to success responses, keeps HTTP/1.1 refusals out of caches and closes their connections, and relays with an optional idle timeout that counts as an abrupt closure | Done |
+| `webtransport` | `webtransport` | WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16): the `webtransport` upgrade token (`Protocol::WEBTRANSPORT`) with the rules for the request and response (§3.2), all capsules of §6 with a `Decoder` that hands stream data out as it arrives, drops datagrams above a limit and skips `PADDING` and unknown capsules, stream IDs (§5.2), flow control `Limits` with the `WebTransport-Init` field (§4.3), `WT-Available-Protocols` and `WT-Protocol` (draft-ietf-webtrans-http3-17 §3.3) and the TLS exporter context of a session (§5.3). A `Session` is one end with its streams, datagrams and end, driven by bytes in and out and events: it checks the state of each stream and all limits at the start of a capsule, before its data arrives, keeps the windows of its `Config` open, bounds buffered data by them and output by about 64 KiB, beyond which writes are refused and no credit is given, takes streams in the order of their IDs, and remembers stopped streams to find a second `WT_STOP_SENDING`; needs `capsule` | Done |
 | `bhttp` | `bhttp` | Binary Representation of HTTP Messages (RFC 9292, `message/bhttp`): requests and responses (with interim responses) as control data, header fields, content and trailer fields, encoded with known lengths or indeterminate lengths (§3.1, §3.2); decoding is strict and refuses field names that are not lowercase tokens, values with surrounding whitespace or forbidden bytes, pseudo-fields other than a request's `:protocol` (RFC 8441), invalid control data (CONNECT targets, missing scheme or path, `:protocol` outside an extended CONNECT with an authority), non-zero padding and truncation other than of empty content and trailer sections (§3.8); encoding refuses the same control data and values with surrounding whitespace; connection-specific fields are kept when decoding and left out when encoding (§3.6); each field line stays its own line; `remove_connection_fields`, and `prepare_forwarding` for decoded requests (authority from `Host`; several `Host` fields or one that differs from the authority fail) and responses to a method, which checks `Content-Length` against the content and leaves one value (kept without content for `HEAD` and 304; a 204 has neither content nor `Content-Length`) and removes it when trailer fields follow. Tokio: `bhttp::read_request` and `read_response` read a message with its body and trailers (a request without a scheme gets `http`), `into_request` and `into_response` turn decoded messages into ones to send (trailers in a chunked body, interim responses for `server::Informational`), and `Client::send_binary` (with `h1`) sends a binary request and returns the response with up to 32 interim responses; invalid messages fail with `ErrorKind::BinaryMessage` | Done |
 
 
@@ -1163,6 +1218,14 @@ Not done of RFC 10095 §3.1: HTTPS records (RFC 9460), which a client SHOULD
 query for, need a DNS client; the client resolves names through the operating
 system. Nor does the client read the `secret-token` URIs of RFC 8959 (§2.3
 of RFC 10095, a MAY).
+
+A client that takes URLs from others can be used to reach hosts in its own
+network (server-side request forgery). `client::Builder::allow_addresses`
+gives it a function that decides on each address that a host resolves to,
+right before the connection. Every connection of the client goes that way, in
+cleartext and over TLS, also after redirects, to alternative services and for
+WebSocket. `client::is_public_address` is such a function: it refuses the
+addresses that the IANA registries have for special purposes.
 
 ## Data formats
 
@@ -1481,10 +1544,12 @@ from the newest RFC where two disagree:
 | `digest_auth` | `Digest` access authentication (RFC 7616) with `Authentication-Info` (RFC 9110 §11.6.3, obsoleting RFC 7615): `MD5`, `SHA-256`, `SHA-512-256` and `-sess`, `auth` and `auth-int`, `userhash`, `username*`, client sessions with `rspauth` checks, server verification against a password or `H(A1)`, and stateless HMAC nonces | Done |
 | `scram` | SCRAM authentication (RFC 7804): SCRAM-SHA-256 and the legacy SCRAM-SHA-1, client and server, without channel binding | Done |
 | `hoba` | HTTP Origin-Bound Authentication (RFC 7486): challenges, the to-be-signed blob, client results signed and verified with RSA-SHA256 or RSA-SHA1, registrations of keys (§6.1) and their key identifiers, `Hobareg`, challenges that a server knows again without keeping them (`ChallengeKey`); not the JavaScript flow | Done |
+| `jwk` | Public keys as JSON Web Keys (RFC 7517; RFC 7518 §6, RFC 8037 §2), sets of them and SHA-256 thumbprints (RFC 7638): Ed25519, ECDSA P-256 and P-384 and RSA keys to and from those of the provider, in the one encoding that the RFCs allow, with `use`, `key_ops`, `alg`, `nbf` and `exp`. A key with a private part is refused | Done |
 | `mutual` | Mutual authentication (RFC 8120) with the KAM3 algorithms of RFC 8121 (2048- and 4096-bit MODP groups, P-256, P-521) through the provider's KAM3 groups: every message and parameter of §4 with strict value parsing and bounds, `Optional-WWW-Authenticate` (RFC 8053), client and server state machines, stored `J(pi)` credentials, fake sessions for unknown users, a bounded `nc` window, `host` validation; `tls-server-end-point` and `tls-unique` only with caller-given channel binding data until the TLS integration | Done |
 | `ece` | The `aes128gcm` encrypted content coding (RFC 8188); `whitetext::encryption` applies it to bodies, and the client and the server to messages ([Encrypted content](#encrypted-content-rfc-8188)) | Done |
 | `digest_fields` | `Content-Digest`, `Repr-Digest` and `Want-*` (RFC 9530, obsoleting RFC 3230's `Digest` and `Want-Digest`, which are not implemented); `whitetext::integrity` (Tokio) adds and checks them on bodies | Done |
 | `signatures` | HTTP Message Signatures (RFC 9421): component values, signature bases, `Signature-Input`, `Signature`, `Accept-Signature`, signing and verification with a caller-given policy and time; `whitetext::message_signatures` signs and verifies whole messages ([Message signatures](#message-signatures-rfc-9421)) | Done |
+| `web_bot_auth` | Web Bot Auth (draft-ietf-webbotauth-httpsig-protocol-01): the URL of an agent and `Signature-Agent`, signatures of requests, on their own or for `Accept-Signature`, that also cover other signatures, their checks before and after the key is known, key directories and the proof that their server has the keys. The caller fetches the directories; keys are looked up by the URL and the thumbprint | Done |
 
 The authentication framework of RFC 9110 §11 (challenges, credentials and
 their parameters) and Structured Fields (RFC 9651), which signatures and
@@ -1848,6 +1913,88 @@ On the server, two wrappers:
 
 Signatures in trailers, and `Signature` fields that a proxy adds over those of
 the client, need the sans-I/O module.
+
+### Web Bot Auth (draft-ietf-webbotauth-httpsig-protocol-01)
+
+By this draft of the IETF webbotauth group, crawlers and other automated
+clients sign their requests (RFC 9421) and name the `https` URL that provides
+their public keys in `Signature-Agent`. The URL is the identity of the agent.
+The feature `web-bot-auth` is off by default.
+
+`security::web_bot_auth` has the protocol without I/O, on which the types of
+`whitetext::web_bot_auth` and those of the client are built:
+
+- **`BotSigner`** signs a request with one key. By default it covers
+  `@method`, `@authority`, `@path` and `@query`, although the draft asks for
+  the authority only: such a signature would be good for any request to the
+  host. `content-type`, `content-encoding` and the digest of content in memory
+  are covered if they are there. The content of a streamed body is not, and
+  the request is signed nevertheless, since the signature says who sends it.
+- **`client::Builder::web_bot_auth`** (with `tls`) signs all requests over
+  TLS, last and together with those of `sign_requests`, whose label the
+  signature never takes. The draft asks for TLS, since others could use a
+  signature that they see; requests in cleartext stay unsigned.
+- **`Accept-Signature`** of a response is remembered for the origin, up to
+  1024 of them. A nonce in it is used once, and later signatures have one of
+  the client. A request that was refused with 401, 403 or 429 is sent again
+  once, unless its signature was what the server asks for, the signer cannot
+  make that, its body is gone or its method is not idempotent. After a 401 to
+  a request with credentials, the authenticator goes on instead. As with
+  other signatures, that of the answer covers what the signer covers by itself
+  too. With `web_bot_auth_when_asked`, origins that do not ask get no
+  signature.
+- **Redirects** to another origin take `Signature-Agent` off a request, as
+  they do `Signature` and `Signature-Input`.
+- **`DirectoryCache`** (sans-I/O) keeps the key directories of agents and says
+  when to fetch one: if it is not there or stale, or if it lacks a key and is
+  a minute old. Freshness is that of HTTP caching (RFC 9111, with
+  revalidation), between a minute and a day. A fetched directory replaces the
+  one before. A failure leaves the keys as they are, however stale (§6.10 of
+  the draft), and puts the next attempt off for up to 5 minutes, or as long as
+  `Retry-After` says. Entries are kept by the URL with its query, so that a
+  request with a made-up query cannot make the fetch of the right one wait;
+  keys that a newer directory of the same agent lacks are dropped from all, as
+  §4.4 has it. An agent whose server gives other keys for other queries can
+  thus have its right ones fetched again by whoever names those. A directory
+  that others pass on is as good as whoever does: its signatures show that the
+  keys were meant for the host, not that the host made them.
+- **`Directories`** (Tokio, with `h1` and `tls`) fetches them with a client of
+  its own, to public addresses only and without following redirects, within 5
+  seconds and 64 KiB. Requests that need the same directory wait for one
+  fetch, and there are bounds on the fetches in all, for a host at a time and
+  for a host in a minute. Beyond them a signature stays unverified. The last
+  bound also protects the hosts that made-up URLs name; other agents on such a
+  host then wait too, unless their directories are there already. Someone who
+  names many slow hosts can take up the fetches of new agents, for which
+  three quarters of all are, so that a server that refuses unverified requests
+  should limit fetches to known agents with `allow_agents`.
+- **`BotVerifier`** verifies the signatures of a request with the keys that
+  `Directories` or the caller has, at most 4 of them, whose keys it gets at the
+  same time. Each has one of the outcomes that the draft keeps apart: verified,
+  invalid, or unverified for lack of the key. A signature by a key that is
+  known by other means belongs to the key, not to the URL that the request
+  names. `authorities` lists the hosts of the server: the signature covers the
+  host, but any server that got a request could pass it on to one that takes
+  requests for all.
+- **`server::VerifyBots`** (with `h1`) gives the outcomes to an
+  `AuthenticatedService`, since most requests have no such signature and what
+  to make of them is up to the service. With `require`, requests without a
+  verified signature get 403. Those answers, and the 403 and 429 of the service,
+  have `Accept-Signature`. A replayed signature passes until it expires, unless
+  `unique_nonces` is on, which answers a repeated one with 429. It keeps the
+  nonces as `RequireSignature` does, but by the host of the agent and not by
+  the key, and without room, the oldest of all gives way unless a host has
+  more than a sixteenth of them. Nonces of signatures from the future, which
+  clocks allow for, take half of the room at most. So anyone who has many keys
+  and hosts must send half of what there is room for while a request of
+  someone else is under way to have that refused.
+- **`PublishedKeys`** answers requests for the keys of an agent, with
+  `Cache-Control`, an `ETag` and the proof by which others can pass the keys on
+  (Appendix B). The proof is made anew after half its time. A 304 has it too, so
+  that a stored copy does not end up with a proof that is over. Only the
+  well-known directory of a host can have one, since it does not say the path.
+  `server::PublishBotKeys` is the wrapper that goes around everything that
+  could refuse such a request.
 
 ### Encrypted content (RFC 8188)
 

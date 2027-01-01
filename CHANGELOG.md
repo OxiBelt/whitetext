@@ -32,6 +32,120 @@ published crate of the workspace (docs/Maintenance.md#releases).
   (draft-ietf-httpapi-idempotency-key-header-09): keys, random UUIDs among
   them, and the 400, 409 and 422 responses that refuse a request for its
   key, as problem details with a link to the documentation of the resource.
+- `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
+  verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
+  service which agents a request is from, or refuses requests of none
+  (`require`), asks for signatures with `Accept-Signature` and can accept each
+  one once (`unique_nonces`). `web_bot_auth::PublishedKeys` and
+  `server::PublishBotKeys` answer requests for the keys of an agent. The new
+  fuzz targets `sec_jwk`, `sec_web_bot_auth` and `sec_bot_directory` run JSON
+  Web Keys, signatures of agents and key directories with their cache.
+- Key directories of Web Bot Auth agents (feature `web-bot-auth`).
+  `security::web_bot_auth::DirectoryCache` keeps them without I/O and says
+  when to fetch one, and with `h1` and `tls` `web_bot_auth::Directories`
+  fetches them, within bounds against server-side request forgery and floods.
+- `whitetext`: `client::Builder::allow_addresses` limits the addresses that
+  the client connects to, by a function that is asked right before each
+  connection, also after redirects and for alternative services and
+  WebSocket. `client::is_public_address` tells the addresses of the public
+  Internet from those of private networks and other special purposes.
+- `whitetext`: Web Bot Auth in the client. `web_bot_auth::BotSigner` signs
+  requests as those of a crawler or another agent, and with `h1` and `tls`
+  `client::Builder::web_bot_auth` has it sign all requests over TLS. The
+  client answers `Accept-Signature`, remembers it for the origin and sends a
+  refused request once more with the signature asked for.
+  `web_bot_auth_when_asked` signs for origins that ask only.
+- `whitetext-core`: redirects to another origin drop `Signature-Agent` as
+  they do `Signature` and `Signature-Input`.
+- `whitetext-security`: Web Bot Auth
+  (draft-ietf-webbotauth-httpsig-protocol-01) in the new `web_bot_auth`
+  module (feature `web-bot-auth`, also of `whitetext`, off by default), by
+  which crawlers and other agents sign their requests. `BotSignature` signs
+  a request, on its own or for `Accept-Signature`, and can cover the
+  signature of another agent. `read` and `Claim::verify` check signatures
+  before and after their key is known, `AgentUrl` and `SignatureAgentField`
+  say whose they are, and `KeyDirectory` and `sign_directory` read, write
+  and prove the keys that a URL provides.
+- `whitetext-security`: public keys as JSON Web Keys in the new `jwk` module
+  (feature `jwk`, also of `whitetext`, off by default). `Jwk` reads and
+  writes Ed25519, ECDSA P-256 and P-384 and RSA keys (RFC 7517, RFC 7518,
+  RFC 8037), converts them from and to the keys of the crypto provider and
+  computes their SHA-256 thumbprints (RFC 7638); `JwkSet` holds several.
+  Encodings that would give a key a second thumbprint and keys with a
+  private part are refused.
+- Docker end-to-end tests: WebTransport over HTTP/2
+  (`tests/e2e/webtransport.py`) between whitetext and an implementation of
+  its own on the Python h2 library. `whitetext-e2e` gets the commands
+  `webtransport-server` and `webtransport-client`.
+- Fuzzing: the targets `webtransport_capsules`, the capsules and fields of
+  WebTransport over HTTP/2, and `webtransport_session`, two sessions that
+  talk to each other or one with a peer that sends anything. The HTTP/2
+  connection targets take the settings of WebTransport.
+- `whitetext`: WebTransport sessions in the server, with the feature
+  `webtransport`. `server::Builder::webtransport` announces them on HTTP/2
+  connections over TLS that can carry them, and a service takes a request
+  with `webtransport::Accept`, which checks the `Origin` field against
+  `webtransport::AllowedOrigins`, chooses an application protocol and yields
+  a `webtransport::WebTransport`. The feature now enables `origin`.
+- `whitetext`: the `webtransport` feature, WebTransport over HTTP/2 on Tokio
+  (draft-ietf-webtrans-http2-16), off by default. `Client::webtransport`
+  and `Client::webtransport_with` open sessions on the HTTP/2 connection to
+  an `https` host, with application protocols to choose from, and
+  `client::Builder::webtransport` sets their windows. A
+  `webtransport::WebTransport` opens and accepts streams, which implement
+  `AsyncRead` and `AsyncWrite`, carries datagrams, exports keying material
+  of its TLS connection and ends with a code and a message;
+  `WebTransport::new` runs a `webtransport::Session` over any other
+  transport. `ErrorKind::WebTransport` tells how a session ended.
+- `whitetext-h2`: the `webtransport` feature (WebTransport over HTTP/2,
+  draft-ietf-webtrans-http2-16). `Config::webtransport` sends the settings,
+  `Connection::peer_enables_webtransport` tells a client whether it may ask
+  for sessions (`SendError::WebTransportDisabled` otherwise), and
+  `Connection::webtransport_limits` gives the flow control limits with which
+  a session starts.
+- `whitetext-core`: `webtransport::Session`, one end of a WebTransport
+  session without I/O: streams of both kinds, datagrams, flow control with
+  bounded buffers in both directions, resets, and the end of the session
+  with a code and a message.
+- `whitetext-core`: the `webtransport` feature with the module
+  `webtransport`, WebTransport over HTTP/2
+  (draft-ietf-webtrans-http2-16): its capsules with an incremental decoder
+  that does not buffer stream data, stream IDs, flow control limits, the
+  `WebTransport-Init`, `WT-Available-Protocols` and `WT-Protocol` fields,
+  the rules for the request and response, and the TLS exporter context of a
+  session. New are `Protocol::WEBTRANSPORT` and the names of the three
+  fields.
+- Docker end-to-end tests: UDP tunnels with ECN and DSCP
+  (`tests/e2e/proxy.py`, draft-ietf-masque-connect-udp-ecn-dscp-02), to the
+  proxy directly and through nginx or httpd. `whitetext-e2e` gets the
+  command `udp-ecn-client`.
+- Fuzzing: the target `udp_ecn_dscp`, the field, the capsules and both ends
+  of UDP tunnels with ECN and DSCP
+  (draft-ietf-masque-connect-udp-ecn-dscp-02).
+- `whitetext`: with `h1` and the `connect-udp-ecn-dscp` feature,
+  `server::UdpProxy::ecn_dscp` keeps the ECN and DSCP bits of the packets
+  in both directions (draft-ietf-masque-connect-udp-ecn-dscp-02) for
+  clients that offer it. `server::EcnDscp` says what becomes of DSCPs,
+  which differ between networks: `ecn_only` drops them, `with_dscp` maps
+  them. It works on Linux and Android; elsewhere the proxy does not take up
+  the extension, since it cannot read the bits. The feature adds a
+  dependency on `nix` on these two systems.
+- `whitetext`: the `connect-udp-ecn-dscp` feature (off by default) passes
+  `connect_udp::ecn_dscp` on, and with `h1` UDP tunnels in the client keep
+  the ECN and DSCP bits of the packets
+  (draft-ietf-masque-connect-udp-ecn-dscp-02): `Client::connect_udp_marked`
+  offers the extension and opens a `connect_udp::MarkedUdpTunnel`, which
+  sends and receives each UDP payload with a `Marking`. Without the
+  extension in the proxy, the tunnel carries the payloads unmarked. An
+  invalid assignment of the peer fails with the new `ErrorKind::EcnDscp`.
+- `whitetext-core`: ECN and DSCP in UDP tunnels
+  (draft-ietf-masque-connect-udp-ecn-dscp-02) in the
+  `connect_udp::ecn_dscp` module and the `connect-udp-ecn-dscp` feature
+  (off by default; needs `connect-udp`): the `ECN-DSCP-Context-ID` field,
+  the capsules that assign, confirm and close Context IDs, and `Contexts`,
+  the Context IDs of one end of a tunnel, which maps the markings of
+  packets to them and back. The draft has no capsule type numbers yet:
+  `CapsuleTypes` holds experimental ones and takes others.
 - `whitetext`: feature `secondary-certificates`, off by default, for
   secondary certificates of servers
   (draft-ietf-httpbis-secondary-server-certs-03). Without I/O,
