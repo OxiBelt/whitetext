@@ -41,9 +41,10 @@ of the same name that turns `security` on: `basic`, `bearer`,
 and checks them, and `signatures` `whitetext::message_signatures`, which signs
 and verifies messages (RFC 9421), and `ece` `whitetext::encryption`, which
 encrypts and decrypts content (RFC 8188). With `h1`, the client and the server
-do both. `basic`, `bearer`,
-`digest-auth`, `scram`, `mutual` and `hoba` then add authenticators to the
-client (`client::BasicAuthenticator`, `client::BearerAuthenticator`,
+do both, and with `digest-problem-types`, `server::CheckIntegrity` checks the
+integrity fields of requests and says what is wrong with them. `basic`,
+`bearer`, `digest-auth`, `scram`, `mutual` and `hoba` then add authenticators
+to the client (`client::BasicAuthenticator`, `client::BearerAuthenticator`,
 `client::DigestAuthenticator`, `client::ScramAuthenticator`,
 `client::MutualAuthenticator`, `client::HobaAuthenticator`) and wrappers that
 require the scheme to the server (`server::RequireBasic`,
