@@ -143,6 +143,8 @@
 //! (`capsule::Accept`, `client::Client::open_tunnel`); `connect-udp` adds
 //! `whitetext::connect_udp`, proxying UDP in HTTP (RFC 9298), and with
 //! `h1` `client::Client::connect_udp` and `server::UdpProxy`;
+//! `connect-udp-bind` adds `whitetext::connect_udp::bind`, bound UDP
+//! proxying (draft-ietf-masque-connect-udp-listen-16);
 //! `connect-udp-ecn-dscp` adds `whitetext::connect_udp::ecn_dscp`, ECN and
 //! DSCP in those tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02), and
 //! with `h1` `client::Client::connect_udp_marked` and

@@ -98,6 +98,7 @@
 //! | `connect-ip` | [`connect_ip`] | Proxying IP in HTTP (RFC 9484); enables `capsule` and `uri-template` |
 //! | `connect-tcp` | [`connect_tcp`] | Template-driven TCP proxying (draft-ietf-httpbis-connect-tcp-18); enables `capsule` and `uri-template` |
 //! | `connect-udp` | [`connect_udp`] | Proxying UDP in HTTP (RFC 9298); enables `capsule` and `uri-template` |
+//! | `connect-udp-bind` | [`connect_udp::bind`] | Bound UDP proxying (draft-ietf-masque-connect-udp-listen-16); enables `connect-udp` |
 //! | `connect-udp-ecn-dscp` | [`connect_udp::ecn_dscp`] | ECN and DSCP in UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02); enables `connect-udp` |
 //! | `webtransport` | [`webtransport`] | WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16); enables `capsule` |
 //! | `proxy-status` | [`proxy_status`] | The `Proxy-Status` field (RFC 9209, RFC 9532); enables `sf` |

@@ -24,7 +24,7 @@ pub const DEFAULT_PATH: &str = "/.well-known/masque/udp/{target_host}/{target_po
 /// proxy [`match_target`](Self::match_target)es the path and query of a
 /// request against it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Template(ProxyTemplate);
+pub struct Template(pub(super) ProxyTemplate);
 
 impl Template {
     /// Parses and checks a template (§2).

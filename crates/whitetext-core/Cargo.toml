@@ -179,6 +179,9 @@ capsule = ["sf"]
 # Proxying UDP in HTTP (RFC 9298): `whitetext_core::connect_udp`, URI
 # templates of UDP proxies, targets and UDP payloads in HTTP Datagrams.
 connect-udp = ["capsule", "uri-template"]
+# Bound UDP proxying (draft-ietf-masque-connect-udp-listen-16):
+# `whitetext_core::connect_udp::bind`, UDP tunnels to any number of hosts.
+connect-udp-bind = ["connect-udp"]
 # ECN and DSCP in UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02):
 # `whitetext_core::connect_udp::ecn_dscp`, Context IDs that stand for the
 # markings of the IP packets.

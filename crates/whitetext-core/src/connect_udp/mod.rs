@@ -36,7 +36,13 @@
 //! 9931 update RFC 9298, a client over HTTP/1.1 must not send datagrams
 //! before the 101 response; the Tokio client never sends any before the
 //! response.
+//!
+//! With the `connect-udp-bind` feature, the `bind` module has the
+//! extension for tunnels to any number of hosts
+//! (draft-ietf-masque-connect-udp-listen-16).
 
+#[cfg(feature = "connect-udp-bind")]
+pub mod bind;
 #[cfg(feature = "connect-udp-ecn-dscp")]
 pub mod ecn_dscp;
 mod template;
