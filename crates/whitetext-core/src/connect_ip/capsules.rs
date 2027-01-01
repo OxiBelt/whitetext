@@ -5,6 +5,8 @@ use core::fmt;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use super::IpPrefix;
+#[cfg(feature = "connect-ip-dns")]
+use super::{DNS_ASSIGN, DnsConfiguration, Nat64Prefix, PREF64, dns, nat64};
 use crate::capsule::{Capsule, varint};
 
 /// The `ADDRESS_ASSIGN` capsule type (§4.7.1).
@@ -46,8 +48,9 @@ pub struct IpAddressRange {
     pub protocol: u8,
 }
 
-/// A capsule of IP proxying (§4.7).
+/// A capsule of IP proxying (§4.7), or of an extension by feature.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum IpCapsule {
     /// `ADDRESS_ASSIGN`: every address now assigned to the receiver; an
     /// empty list removes them all.
@@ -58,6 +61,15 @@ pub enum IpCapsule {
     /// IP version, then protocol, then address, without overlaps; it
     /// supersedes earlier advertisements.
     RouteAdvertisement(Vec<IpAddressRange>),
+    /// `DNS_ASSIGN`: every DNS configuration that the sender has for the
+    /// receiver; an empty list withdraws them all
+    /// (draft-ietf-masque-connect-ip-dns-07 §3.4).
+    #[cfg(feature = "connect-ip-dns")]
+    DnsAssign(Vec<DnsConfiguration>),
+    /// `PREF64`: every NAT64 prefix that the sender knows of; an empty list
+    /// withdraws them all (draft-ietf-masque-connect-ip-dns-07 §4.1).
+    #[cfg(feature = "connect-ip-dns")]
+    Pref64(Vec<Nat64Prefix>),
 }
 
 impl IpCapsule {
@@ -106,6 +118,10 @@ impl IpCapsule {
                 }
                 Self::RouteAdvertisement(ranges)
             }
+            #[cfg(feature = "connect-ip-dns")]
+            DNS_ASSIGN => Self::DnsAssign(dns::decode(input)?),
+            #[cfg(feature = "connect-ip-dns")]
+            PREF64 => Self::Pref64(nat64::decode(input)?),
             _ => return Ok(None),
         };
         decoded.check()?;
@@ -113,7 +129,9 @@ impl IpCapsule {
     }
 
     /// The capsule, once the same checks as [`decode`](Self::decode)
-    /// pass.
+    /// pass. The nameservers of a `DNS_ASSIGN` must also have service
+    /// parameters that comply with each other's requirements (RFC 9460
+    /// §2.4.3).
     pub fn to_capsule(&self) -> Result<Capsule, InvalidIpCapsule> {
         self.check()?;
         let mut value = Vec::new();
@@ -141,6 +159,16 @@ impl IpCapsule {
                 }
                 ROUTE_ADVERTISEMENT
             }
+            #[cfg(feature = "connect-ip-dns")]
+            Self::DnsAssign(configurations) => {
+                value = dns::encode(configurations)?;
+                DNS_ASSIGN
+            }
+            #[cfg(feature = "connect-ip-dns")]
+            Self::Pref64(prefixes) => {
+                value = nat64::encode(prefixes);
+                PREF64
+            }
         };
         Ok(Capsule::new(capsule_type, value))
     }
@@ -148,6 +176,9 @@ impl IpCapsule {
     pub(super) fn check(&self) -> Result<(), InvalidIpCapsule> {
         match self {
             Self::AddressAssign(_) => Ok(()),
+            // Checked when they are read and written.
+            #[cfg(feature = "connect-ip-dns")]
+            Self::DnsAssign(_) | Self::Pref64(_) => Ok(()),
             Self::AddressRequest(addresses) => {
                 if addresses.is_empty() {
                     return Err(InvalidIpCapsule("ADDRESS_REQUEST without addresses"));
@@ -205,7 +236,7 @@ fn read_u8(input: &mut &[u8]) -> Result<u8, InvalidIpCapsule> {
     Ok(byte)
 }
 
-fn read_varint(input: &mut &[u8]) -> Result<u64, InvalidIpCapsule> {
+pub(super) fn read_varint(input: &mut &[u8]) -> Result<u64, InvalidIpCapsule> {
     let (value, len) = varint::decode(input).ok_or(TRUNCATED)?;
     *input = &input[len..];
     Ok(value)
@@ -254,7 +285,7 @@ fn write_prefix(prefix: &IpPrefix, out: &mut Vec<u8>) {
     out.push(prefix.prefix_len());
 }
 
-const TRUNCATED: InvalidIpCapsule = InvalidIpCapsule("truncated capsule");
+pub(super) const TRUNCATED: InvalidIpCapsule = InvalidIpCapsule("truncated capsule");
 
 /// Why an IP proxying capsule is malformed (§4.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,6 +298,11 @@ impl InvalidIpCapsule {
     /// A Request ID of an address that the peer still has, which it must
     /// not use again (§4.7.2).
     pub const REUSED_REQUEST_ID: Self = Self("Request ID used again");
+    /// A `DNS_ASSIGN` of an end that has not advertised its routes, which
+    /// have to come first (draft-ietf-masque-connect-ip-dns-07 §5): its peer
+    /// could not tell which nameservers are in the tunnel.
+    #[cfg(feature = "connect-ip-dns")]
+    pub const DNS_BEFORE_ROUTES: Self = Self("DNS_ASSIGN before ROUTE_ADVERTISEMENT");
 
     /// What is wrong.
     pub fn reason(&self) -> &'static str {

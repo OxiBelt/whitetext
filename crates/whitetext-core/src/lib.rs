@@ -96,6 +96,7 @@
 //! | `capsule` | [`capsule`] | The Capsule Protocol and HTTP Datagrams (RFC 9297); enables `sf` |
 //! | `bhttp` | [`bhttp`] | Binary Representation of HTTP Messages (RFC 9292) |
 //! | `connect-ip` | [`connect_ip`] | Proxying IP in HTTP (RFC 9484); enables `capsule` and `uri-template` |
+//! | `connect-ip-dns` | [`connect_ip`] | DNS and PREF64 configuration for IP proxying (draft-ietf-masque-connect-ip-dns-07); enables `connect-ip` |
 //! | `connect-tcp` | [`connect_tcp`] | Template-driven TCP proxying (draft-ietf-httpbis-connect-tcp-18); enables `capsule` and `uri-template` |
 //! | `connect-udp` | [`connect_udp`] | Proxying UDP in HTTP (RFC 9298); enables `capsule` and `uri-template` |
 //! | `connect-udp-ecn-dscp` | [`connect_udp::ecn_dscp`] | ECN and DSCP in UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02); enables `connect-udp` |

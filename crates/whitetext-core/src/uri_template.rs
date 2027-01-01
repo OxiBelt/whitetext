@@ -247,6 +247,17 @@ impl UriTemplate {
             .filter_map(move |v| seen.insert(v.name.as_str()).then_some(v.name.as_str()))
     }
 
+    /// Whether an expression cuts the variable `name` off (§2.4.1).
+    #[cfg(feature = "connect-ip-dns")]
+    pub(crate) fn cuts_off(&self, name: &str) -> bool {
+        self.parts.iter().any(|part| match part {
+            Part::Expression(_, vars) => vars
+                .iter()
+                .any(|v| v.name == name && matches!(v.modifier, Modifier::Prefix(_))),
+            Part::Literal(_) => false,
+        })
+    }
+
     /// Expands the template (RFC 6570 §3). The output is as long as the
     /// values make it; use [`UriTemplate::expand_with_limit`] for a template
     /// or values from a peer.

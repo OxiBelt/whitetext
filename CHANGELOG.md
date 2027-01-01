@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `connect-ip-dns` feature, off by default, adds DNS
+  and PREF64 configuration (draft-ietf-masque-connect-ip-dns-07) to the
+  `connect_ip` module: the capsules `IpCapsule::DnsAssign` and
+  `IpCapsule::Pref64`, `DnsConfiguration`, `Nameserver` with its service
+  parameters `SvcParams` (RFC 9460, RFC 9461), `DomainName`, and
+  `Nat64Prefix` (RFC 6052). A `Link` takes them from its peer only once
+  `Link::expect_dns` says so. `IpCapsule` is now `#[non_exhaustive]`.
 - `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
   verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
   service which agents a request is from, or refuses requests of none
