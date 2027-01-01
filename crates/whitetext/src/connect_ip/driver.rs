@@ -11,9 +11,10 @@ use whitetext_core::connect_ip::{
 };
 
 use super::{IpEvent, IpSender, IpTunnel, PacketDevice};
+use crate::activity::Activity;
 use crate::capsule::Capsule;
 use crate::error::{Error, ErrorKind};
-use crate::relay::{Activity, End, join};
+use crate::relay::{End, join};
 
 /// Room for any IP packet.
 pub(crate) const MAX_PACKET: usize = 65_535;
