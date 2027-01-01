@@ -522,8 +522,18 @@ impl Builder {
     }
 
     /// The HTTP/2 settings and limits, and turns HTTP/2 on.
+    #[cfg_attr(
+        feature = "secondary-certificates",
+        doc = "`Config::server_certificates` is not used, see \
+               [`secondary_certificates`](Self::secondary_certificates)."
+    )]
     #[cfg(feature = "h2")]
-    pub fn http2_config(mut self, config: whitetext_h2::Config) -> Self {
+    #[cfg_attr(not(feature = "secondary-certificates"), allow(unused_mut))]
+    pub fn http2_config(mut self, mut config: whitetext_h2::Config) -> Self {
+        #[cfg(feature = "secondary-certificates")]
+        {
+            config.server_certificates = false;
+        }
         self.config.http2 = Some(config);
         self
     }
