@@ -500,6 +500,14 @@ sources = ["crates/whitetext-core/src/datagram_compression/capabilities.rs", "cr
 topic = "proxy"
 sources = ["crates/whitetext-core/src/datagram_compression/**", "crates/whitetext-core/src/capsule/**", "fuzz/src/datagram_compression_packets.rs"]
 
+[targets.webtransport_capsules]
+topic = "proxy"
+sources = ["crates/whitetext-core/src/webtransport/mod.rs", "crates/whitetext-core/src/webtransport/capsules.rs", "crates/whitetext-core/src/webtransport/decode.rs", "crates/whitetext-core/src/webtransport/fields.rs", "crates/whitetext-core/src/capsule/**", "crates/whitetext-core/src/sf/**"]
+
+[targets.webtransport_session]
+topic = "proxy"
+sources = ["crates/whitetext-core/src/webtransport/**", "crates/whitetext-core/src/capsule/**"]
+
 [targets.bhttp_message]
 topic = "proxy"
 sources = ["crates/whitetext-core/src/bhttp/**", "crates/whitetext-core/src/capsule/varint.rs", "crates/whitetext-core/src/header/**", "crates/whitetext-core/src/field.rs", "crates/whitetext-core/src/uri.rs"]
