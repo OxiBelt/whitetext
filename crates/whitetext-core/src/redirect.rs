@@ -70,7 +70,7 @@ pub struct Redirect {
 /// when the next request has none: an `Expect` without content is not
 /// allowed (RFC 9110 §10.1.1), and digests describe content no longer
 /// sent (RFC 9530).
-const CONTENT_FIELDS: [HeaderName; 10] = [
+const CONTENT_FIELDS: [HeaderName; 11] = [
     HeaderName::CONTENT_ENCODING,
     HeaderName::CONTENT_LANGUAGE,
     HeaderName::CONTENT_LENGTH,
@@ -81,6 +81,8 @@ const CONTENT_FIELDS: [HeaderName; 10] = [
     HeaderName::TRAILER,
     HeaderName::from_static("content-digest"),
     HeaderName::from_static("repr-digest"),
+    // The key of a request must not go on another one.
+    HeaderName::IDEMPOTENCY_KEY,
 ];
 
 /// The fields that carry credentials, removed when the origin changes:
@@ -198,12 +200,12 @@ impl Redirect {
 
     /// Turns `head` (the request that was redirected) into the head of the
     /// next request: the target and method of the redirect; without the
-    /// content fields (and `Expect`, `Trailer` and the digest fields) if
-    /// the content is not sent again; and without `Authorization`,
-    /// `Proxy-Authorization`, `Cookie`, `Cookie2` and `Host` if the origin
-    /// changes. Other fields are kept: a caller that set fields holding
-    /// secrets (an API key, a `Referer` with a token) removes them in its
-    /// redirect policy.
+    /// content fields (and `Expect`, `Trailer`, the digest fields and
+    /// `Idempotency-Key`) if the content is not sent again; and without
+    /// `Authorization`, `Proxy-Authorization`, `Cookie`, `Cookie2` and `Host`
+    /// if the origin changes. Other fields are kept: a caller that set fields
+    /// holding secrets (an API key, a `Referer` with a token) removes them in
+    /// its redirect policy.
     ///
     /// Fails, leaving `head` unchanged, if the target cannot be a request
     /// target ([`Reference::to_uri`]).

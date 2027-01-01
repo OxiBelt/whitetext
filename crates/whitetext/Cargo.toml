@@ -287,9 +287,12 @@ no-vary-search = ["sf", "cache", "whitetext-core/no-vary-search"]
 pre-denied = ["sf", "whitetext-core/pre-denied"]
 # The `Idempotency-Key` field (draft-ietf-httpapi-idempotency-key-header-09):
 # `whitetext::idempotency`, and with `h1` `server::Idempotent`, which
-# processes a request once for its key; enables `sf`, `link`,
-# `problem-details` and `security`, whose provider hashes requests.
+# processes a request once for its key, and `Client::request_idempotent`,
+# which sends a request again with its key; enables `sf`, `link`,
+# `problem-details` and `security`, whose provider hashes requests. Random
+# keys come from `getrandom`.
 idempotency-key = [
+    "dep:getrandom",
     "sf",
     "link",
     "problem-details",
@@ -424,7 +427,8 @@ zeroize = { version = "1.8", default-features = false, features = ["alloc"], opt
 # Operating-system randomness for the `Sec-WebSocket-Key` nonces and the
 # masking keys of WebSocket clients (RFC 6455 §10.3; `ws`), for the
 # upload resource URIs of `server::ResumableUploads` (`resumable-upload`),
-# and for the boundaries of `multipart` bodies (`multipart`).
+# for the boundaries of `multipart` bodies (`multipart`) and for the
+# idempotency keys of requests (`idempotency-key`).
 getrandom = { version = "0.4", default-features = false, optional = true }
 # The asynchronous runtime of the high-level API: TCP sockets, I/O traits,
 # tasks, channels and timers. The application starts the runtime.

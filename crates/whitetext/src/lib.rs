@@ -176,7 +176,8 @@
 //! field and its error responses
 //! (draft-ietf-httpapi-idempotency-key-header-09), and with `h1`
 //! `server::Idempotent`, which processes a request once for its key and
-//! answers retries with the response that it kept;
+//! answers retries with the response that it kept, and
+//! `Client::request_idempotent`, which sends a request again with its key;
 //! `mime` adds `whitetext::mime`, the header fields of MIME entities and
 //! their content transfer encodings (RFC 2045); `multipart` adds
 //! `whitetext::multipart`, `multipart` bodies (RFC 2046) with a streaming
@@ -321,6 +322,8 @@ mod error;
 pub mod form_data;
 #[cfg(all(feature = "h1", feature = "h2"))]
 mod http2;
+#[cfg(feature = "idempotency-key")]
+pub mod idempotency;
 #[cfg(feature = "digest-fields")]
 pub mod integrity;
 #[cfg(feature = "json")]

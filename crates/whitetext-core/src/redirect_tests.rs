@@ -101,6 +101,7 @@ fn applying() {
             "sig1=\"https://a.example/\"",
         ),
         (HeaderName::from_static("content-digest"), "sha-256=:x:"),
+        (HeaderName::IDEMPOTENCY_KEY, "\"k\""),
     ] {
         head.headers.append(name, HeaderValue::from_static(value));
     }

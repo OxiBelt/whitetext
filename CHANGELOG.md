@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `h1` and the `idempotency-key` feature,
+  `Client::request_idempotent` sends a request with an `Idempotency-Key`,
+  and again with the same key, by an `idempotency::RetryPolicy`, when no
+  response arrives or the response says to try later.
+  `idempotency::random_key` makes a random UUID.
+- `whitetext-core`: `idempotency::Retries`, when a request is sent again,
+  without I/O. `redirect::Redirect::apply` removes `Idempotency-Key` when a
+  redirect changes the method, as it does with the content fields.
 - `whitetext`: with `h1` and the `idempotency-key` feature, which now turns
   `security` on, `server::Idempotent` and `server::IdempotencyKeys`: a
   service processes a request with an `Idempotency-Key` once, and retries

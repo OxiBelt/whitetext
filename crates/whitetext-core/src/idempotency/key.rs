@@ -85,7 +85,8 @@ impl IdempotencyKey {
     }
 
     /// The field value, marked as sensitive, so that it is not logged nor
-    /// kept in the tables of HTTP/2 header compression.
+    /// kept in the tables of HTTP/2 header compression. The client of
+    /// `whitetext` sends it in cleartext nonetheless.
     pub fn to_header_value(&self) -> HeaderValue {
         let mut out = Vec::with_capacity(self.0.len() + 2);
         out.push(b'"');

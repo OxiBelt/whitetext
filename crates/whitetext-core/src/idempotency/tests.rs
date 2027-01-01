@@ -1,7 +1,11 @@
 use alloc::string::ToString;
+use alloc::vec::Vec;
+
+use core::time::Duration;
 
 use super::*;
-use crate::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use crate::date::HttpDate;
+use crate::{HeaderMap, HeaderName, HeaderValue, ResponseHead, StatusCode};
 
 fn headers(lines: &[&'static str]) -> HeaderMap {
     let mut headers = HeaderMap::new();
@@ -144,4 +148,86 @@ fn refusals_are_those_of_the_draft() {
     }
     assert_eq!(Refusal::InProgress.status(), StatusCode::CONFLICT);
     assert!(Documentation::new("not a uri").is_err());
+}
+
+fn response(status: StatusCode, retry_after: Option<&'static str>) -> ResponseHead {
+    let mut head = ResponseHead::new(status);
+    if let Some(value) = retry_after {
+        let value = HeaderValue::from_static(value);
+        head.headers.append(HeaderName::RETRY_AFTER, value);
+    }
+    head
+}
+
+#[test]
+fn waits_double_up_to_a_limit() {
+    let policy = RetryPolicy {
+        max_retries: 40,
+        max_delay: Duration::from_secs(3),
+        ..RetryPolicy::default()
+    };
+    let mut retries = Retries::new(policy);
+    let mut waits = Vec::new();
+    while let Some(wait) = retries.after_failure() {
+        waits.push(wait.as_millis());
+    }
+    assert_eq!(waits.len(), 40);
+    assert_eq!(waits[..5], [500, 1000, 2000, 3000, 3000]);
+    assert_eq!(waits[39], 3000);
+}
+
+#[test]
+fn only_some_responses_are_not_final() {
+    for (status, again) in [
+        (201, false),
+        (400, false),
+        (408, true),
+        (409, true),
+        (422, false),
+        (429, true),
+        (500, false),
+        (502, true),
+        (503, true),
+        (504, true),
+    ] {
+        let mut retries = Retries::new(RetryPolicy::default());
+        let head = response(StatusCode::from_u16(status).unwrap(), None);
+        let wait = retries.after_response(&head, None);
+        assert_eq!(wait.is_some(), again, "{status}");
+    }
+    let policy = RetryPolicy {
+        max_retries: 0,
+        ..RetryPolicy::default()
+    };
+    assert_eq!(Retries::new(policy).after_failure(), None);
+}
+
+#[test]
+fn retry_after_is_respected() {
+    let now = HttpDate::parse(b"Fri, 11 Dec 2026 00:00:00 GMT").unwrap();
+    for (value, seconds) in [
+        ("0", Some(0.5)),
+        ("7", Some(7.0)),
+        ("30", Some(30.0)),
+        // Too long to wait here.
+        ("31", None),
+        ("99999999999999999999999", None),
+        ("Fri, 11 Dec 2026 00:00:09 GMT", Some(9.0)),
+        ("Thu, 10 Dec 2026 00:00:00 GMT", Some(0.5)),
+        ("soon", Some(0.5)),
+    ] {
+        let mut retries = Retries::new(RetryPolicy::default());
+        let head = response(StatusCode::SERVICE_UNAVAILABLE, Some(value));
+        assert_eq!(
+            retries.after_response(&head, Some(now)),
+            seconds.map(Duration::from_secs_f64),
+            "{value}"
+        );
+    }
+    // Without the time, a date says nothing.
+    let head = response(StatusCode::CONFLICT, Some("Fri, 11 Dec 2026 00:00:09 GMT"));
+    assert_eq!(
+        Retries::new(RetryPolicy::default()).after_response(&head, None),
+        Some(Duration::from_millis(500))
+    );
 }
