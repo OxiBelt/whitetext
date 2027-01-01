@@ -15,13 +15,13 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Measure
         run: |
+          cd "$RUNNER_TEMP"
           rustc -O --edition 2024 "$GITHUB_WORKSPACE/probe/portprobe.rs"
           show() { netsh int ipv4 show dynamicport tcp | grep -E '[0-9]'; }
           measure() {
