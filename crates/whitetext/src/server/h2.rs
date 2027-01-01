@@ -50,6 +50,8 @@ where
     T: AsyncRead + AsyncWrite + Unpin,
     S: Service + ?Sized,
 {
+    #[cfg(feature = "webtransport")]
+    let webtransport = config.carrier(&security, &io);
     let mut driver = Driver {
         transport: Transport::new(io),
         conn,
@@ -63,6 +65,8 @@ where
         ready: Vec::new(),
         #[cfg(feature = "alt-svc")]
         advertised: Vec::new(),
+        #[cfg(feature = "webtransport")]
+        webtransport,
         #[cfg(feature = "secondary-certificates")]
         certified: false,
     };
@@ -90,6 +94,9 @@ struct Driver<'a, T> {
     /// advertised on this connection (RFC 7838 §4), and when.
     #[cfg(feature = "alt-svc")]
     advertised: Vec<(String, Instant)>,
+    /// The links of WebTransport sessions, if the connection can carry any.
+    #[cfg(feature = "webtransport")]
+    webtransport: Option<crate::webtransport::Carrier>,
     /// Whether the client got the secondary certificates.
     #[cfg(feature = "secondary-certificates")]
     certified: bool,
@@ -222,6 +229,12 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                         exchange.request.fail(http2::reset_error(error_code));
                     }
                 }
+                #[cfg(feature = "webtransport")]
+                Event::GoAway { .. } => {
+                    if let Some(carrier) = &self.webtransport {
+                        carrier.on_goaway();
+                    }
+                }
                 #[cfg(feature = "secondary-certificates")]
                 Event::SettingsChanged => self.certify(),
                 _ => {}
@@ -253,6 +266,11 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
         head: RequestHead,
         end_stream: bool,
     ) {
+        #[cfg(feature = "webtransport")]
+        if (self.config).refuses_session(self.webtransport.as_ref(), &head) {
+            let _ = self.conn.reset_stream(id, ErrorCode::PROTOCOL_ERROR);
+            return;
+        }
         // The HTTP/2 layer checked the value.
         let length = if end_stream {
             Some(0)
@@ -264,6 +282,12 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
         let (sender, mut body) = Body::channel_with_length(BODY_CHANNEL, length);
         self.security
             .mark(self.transport.get_ref(), &head, &mut body);
+        #[cfg(feature = "webtransport")]
+        if let Some(carrier) = &mut self.webtransport
+            && whitetext_core::webtransport::is_request(&head)
+        {
+            carrier.link(id, &mut body);
+        }
         let informational = super::informational::channel(&mut body);
         let mut request = Inbox::new(sender);
         if end_stream {
@@ -346,6 +370,10 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                 );
                 let answer = send_head(&mut self.conn, self.config, id, &exchange.method, head);
                 exchange.response = answer;
+                #[cfg(feature = "webtransport")]
+                if let Some(carrier) = &mut self.webtransport {
+                    carrier.on_response(&self.conn, id);
+                }
             }
         }
         self.send_bodies();
@@ -371,6 +399,10 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
         }
         for id in over {
             self.streams.remove(&id);
+        }
+        #[cfg(feature = "webtransport")]
+        if let Some(carrier) = &mut self.webtransport {
+            carrier.keep(|id| self.streams.contains_key(&id));
         }
     }
 
@@ -429,6 +461,11 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
             Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
             Poll::Pending => false,
         };
+        #[cfg(feature = "webtransport")]
+        if let Some(carrier) = &mut self.webtransport {
+            let (security, io) = (&self.security, self.transport.get_ref());
+            carrier.poll_exports(cx, |context, len| security.export(io, context, len));
+        }
         for (&id, exchange) in &mut self.streams {
             if let Some(handler) = &mut exchange.handler
                 && handler.as_mut().poll(cx).is_ready()
