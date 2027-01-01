@@ -11,7 +11,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   service which agents a request is from, or refuses requests of none
   (`require`), asks for signatures with `Accept-Signature` and can accept each
   one once (`unique_nonces`). `web_bot_auth::PublishedKeys` and
-  `server::PublishBotKeys` answer requests for the keys of an agent.
+  `server::PublishBotKeys` answer requests for the keys of an agent. The new
+  fuzz targets `sec_jwk`, `sec_web_bot_auth` and `sec_bot_directory` run JSON
+  Web Keys, signatures of agents and key directories with their cache.
 - Key directories of Web Bot Auth agents (feature `web-bot-auth`).
   `security::web_bot_auth::DirectoryCache` keeps them without I/O and says
   when to fetch one, and with `h1` and `tls` `web_bot_auth::Directories`
