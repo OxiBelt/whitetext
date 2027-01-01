@@ -79,6 +79,21 @@ published crate of the workspace (docs/Maintenance.md#releases).
   the Context IDs of one end of a tunnel, which maps the markings of
   packets to them and back. The draft has no capsule type numbers yet:
   `CapsuleTypes` holds experimental ones and takes others.
+- `whitetext`: with `h1` and the `byterange-patch` feature,
+  `Client::upload_in_segments` uploads a file, or anything else that can be
+  read and sought, in segments (draft-ietf-httpapi-patch-byterange-05 §6),
+  goes on after interruptions (of the first request only with
+  `SegmentOptions::unique`), and later on too (`SegmentOptions::resume`).
+  To servers without byte range patches, it sends a `PUT`. It fails with
+  the new `ErrorKind::SegmentedUpload` when it cannot tell how to go on.
+- `whitetext-core`: `byterange_patch::SegmentedUpload`, the client of an
+  upload in segments (draft-ietf-httpapi-patch-byterange-05 §6) without
+  I/O: it gives the requests that make a document piece by piece, finds
+  with `HEAD` where to go on after an interruption, and falls back to
+  smaller segments, another format or a `PUT`. It does not go on with a
+  document that somebody else changed or, unless the URI is said to be
+  `unique`, may have made. `Writer::skip` counts data that the caller
+  sends itself.
 - `whitetext`: with the features `webdav` and `byterange-patch`,
   `webdav::FileSystem::with_byterange_patch` serves `PATCH` with byte range
   patches (off by default). A patch replaces the file at the end or not at

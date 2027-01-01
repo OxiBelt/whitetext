@@ -157,8 +157,12 @@ mod mutual;
 mod pool;
 #[cfg(feature = "redirect")]
 mod redirect;
+#[cfg(any(feature = "byterange-patch", feature = "resumable-upload"))]
+mod retry;
 #[cfg(feature = "scram")]
 mod scram;
+#[cfg(feature = "byterange-patch")]
+mod segments;
 #[cfg(feature = "signatures")]
 mod signatures;
 mod source;
@@ -237,6 +241,8 @@ pub use mutual::MutualAuthenticator;
 pub use redirect::{RedirectAttempt, RedirectPolicy};
 #[cfg(feature = "scram")]
 pub use scram::ScramAuthenticator;
+#[cfg(feature = "byterange-patch")]
+pub use segments::SegmentOptions;
 #[cfg(any(
     feature = "basic",
     feature = "bearer",

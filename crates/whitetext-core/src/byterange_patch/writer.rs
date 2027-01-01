@@ -177,6 +177,15 @@ impl Writer {
         Ok(())
     }
 
+    /// Counts `len` bytes of the data of the current part that the caller
+    /// sends without this writer. Its length must be known.
+    pub fn skip(&mut self, len: u64) -> Result<(), WriteError> {
+        let part = self.part.as_mut().ok_or(WriteError::NoPart)?;
+        let left = part.left.and_then(|left| left.checked_sub(len));
+        part.left = Some(left.filter(|_| part.exact).ok_or(WriteError::Length)?);
+        Ok(())
+    }
+
     /// Ends the patch.
     pub fn finish(self, out: &mut Vec<u8>) -> Result<(), WriteError> {
         if self.part.is_none() {

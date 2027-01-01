@@ -17,6 +17,9 @@
 //! part, within [`ApplyLimits`]. [`Patch`] does all of this for a patch and
 //! a document in memory.
 //!
+//! [`SegmentedUpload`] is the client of an upload in segments, which can go
+//! on after an interruption (§6).
+//!
 //! ```
 //! use whitetext_core::byterange_patch::{Event, Format, Limits, Parser, Target};
 //!
@@ -44,6 +47,7 @@ mod message;
 mod parser;
 mod patch;
 mod target;
+mod upload;
 mod writer;
 
 #[cfg(test)]
@@ -52,6 +56,8 @@ mod apply_tests;
 mod parser_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod upload_tests;
 
 // The capsule module's varint code, shared without the capsule feature.
 #[cfg(not(feature = "capsule"))]
@@ -71,6 +77,7 @@ pub use apply::{ApplyError, ApplyLimits, Resource, Step};
 pub use parser::{Error, Event, Parser, Part};
 pub use patch::{Patch, PatchPart};
 pub use target::{ContentOffset, InvalidContentOffset, Target, TargetError};
+pub use upload::{SegmentedUpload, UploadFailure, UploadRequest};
 pub use writer::{WriteError, Writer};
 
 /// The media type of a patch with one part (§3.2).
