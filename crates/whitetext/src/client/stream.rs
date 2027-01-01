@@ -59,6 +59,31 @@ impl Stream {
             Self::Tls(io) => body.set_tls(std::sync::Arc::clone(io.info())),
         }
     }
+
+    /// Exports keying material for a WebTransport session with `context`,
+    /// if the connection has any that is its own.
+    #[cfg(feature = "webtransport")]
+    pub(super) fn export(&self, context: &[u8], len: usize) -> Option<Vec<u8>> {
+        let Self::Tls(io) = self else {
+            return None;
+        };
+        let label = whitetext_core::webtransport::EXPORTER_LABEL.as_bytes();
+        io.connection()
+            .export_keying_material(vec![0; len], label, Some(context))
+            .ok()
+    }
+
+    /// Fails if `head` asks for a WebTransport session, which must not go
+    /// out on this connection (draft-ietf-webtrans-http2-16 §7).
+    #[cfg(feature = "webtransport")]
+    pub(super) fn check_webtransport(&self, head: &RequestHead) -> Result<(), crate::Error> {
+        // The keying material of TLS 1.2 is only exported with the extended
+        // master secret.
+        if whitetext_core::webtransport::is_request(head) && self.export(&[], 32).is_none() {
+            return Err(crate::tls::TlsError::NoExporter.into());
+        }
+        Ok(())
+    }
 }
 
 /// Runs `$body` with `$io` pinned to the transport.
