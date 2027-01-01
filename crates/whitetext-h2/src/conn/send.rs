@@ -78,6 +78,8 @@ impl Connection {
         if head.protocol.is_some() {
             self.check_extended_connect()?;
         }
+        #[cfg(feature = "webtransport")]
+        let webtransport = self.webtransport_requested(head)?;
         // RFC 9110 §9.3.6: a CONNECT request has no content.
         if head.method == Method::CONNECT
             && fields::content_length(&head.headers)
@@ -95,6 +97,10 @@ impl Connection {
         stream.no_content = head.method == Method::HEAD;
         stream.send_remaining = declared;
         stream.connect = head.method == Method::CONNECT;
+        #[cfg(feature = "webtransport")]
+        {
+            stream.webtransport = webtransport;
+        }
         self.queue_fields(id, list, end_stream);
         self.streams.insert(id, stream);
         self.next_local_id += 2;
@@ -162,6 +168,8 @@ impl Connection {
             s.send_remaining = declared;
             s.tunnel = tunnel;
         }
+        #[cfg(feature = "webtransport")]
+        self.webtransport_response(stream_id, head);
         if end_stream {
             self.on_stream_progress(stream_id);
         }

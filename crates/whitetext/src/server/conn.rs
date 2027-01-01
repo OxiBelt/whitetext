@@ -54,7 +54,7 @@ where
     let prefix = match &config.http2 {
         Some(h2_config) => match sniff(&mut io, config).await? {
             Sniffed::Http2(input) => {
-                let conn = whitetext_h2::Connection::server(h2_config.clone());
+                let conn = whitetext_h2::Connection::server(cleartext(config, h2_config));
                 let security = Security::cleartext();
                 super::h2::serve(io, service, config, security, conn, &input).await?;
                 return Ok(None);
@@ -70,6 +70,19 @@ where
     #[cfg(not(feature = "h2"))]
     let prefix: (Vec<u8>, Option<Instant>) = (Vec::new(), None);
     serve_http1(io, service, config, Security::cleartext(), prefix).await
+}
+
+/// `http2` for a connection in cleartext, which carries no WebTransport
+/// sessions.
+#[cfg(feature = "h2")]
+fn cleartext(config: &Config, http2: &whitetext_h2::Config) -> whitetext_h2::Config {
+    #[cfg(feature = "webtransport")]
+    return config.http2_for(http2, false);
+    #[cfg(not(feature = "webtransport"))]
+    {
+        let _ = config;
+        http2.clone()
+    }
 }
 
 /// Serves an HTTP/1.1 connection, whose input starts with the bytes in
@@ -350,8 +363,10 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
         if !head.headers.contains(HeaderName::UPGRADE) {
             return false;
         }
-        let Ok(conn) = whitetext_h2::Connection::server_upgraded(h2_config.clone(), head.clone())
-        else {
+        let Ok(conn) = whitetext_h2::Connection::server_upgraded(
+            cleartext(self.config, h2_config),
+            head.clone(),
+        ) else {
             return false;
         };
         let mut response = ResponseHead::new(StatusCode::SWITCHING_PROTOCOLS);
