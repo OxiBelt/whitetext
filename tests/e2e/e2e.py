@@ -810,6 +810,8 @@ def check_proxy(scenario: Scenario, status: int, output: str, errors: str) -> st
         return proxy.check_bhttp(version, status, output, errors, BODY)
     if extension == "connect-udp":
         return proxy.check_udp(version, status, output, errors, BODY)
+    if extension == "udp-ecn-dscp":
+        return proxy.check_markings(version, status, output, errors)
     if extension == "connect-tcp":
         return proxy.check_tcp(version, status, output, errors, BODY)
     suite = scenario.name.split(" -> ")[1]
@@ -965,6 +967,11 @@ def run_proxy(
     if extension == "connect-udp":
         return current.client(
             image, "udp-client", capability, base + proxy.TEMPLATE_PATH, proxy.UDP_TARGET
+        )
+    if extension == "udp-ecn-dscp":
+        return current.client(
+            image, "udp-ecn-client", capability, base + proxy.TEMPLATE_PATH,
+            proxy.MARKED_UDP_TARGET,
         )
     if extension == "connect-tcp":
         return current.client(

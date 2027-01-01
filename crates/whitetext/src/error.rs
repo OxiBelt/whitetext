@@ -104,6 +104,11 @@ pub enum ErrorKind {
     /// sent, or it arrived and the tunnel must be aborted.
     #[cfg(feature = "connect-udp")]
     Datagram(whitetext_core::connect_udp::DatagramError),
+    /// The peer's assignment of Context IDs to ECN and DSCP values
+    /// (draft-ietf-masque-connect-udp-ecn-dscp-02) is invalid: the UDP
+    /// tunnel was not opened, or must be aborted.
+    #[cfg(feature = "connect-udp-ecn-dscp")]
+    EcnDscp(whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp),
     /// An Ethernet frame ends inside its header
     /// (draft-ietf-masque-connect-ethernet-18 §6): it was not sent, and the
     /// tunnel goes on.
@@ -283,6 +288,13 @@ impl From<whitetext_core::connect_udp::DatagramError> for Error {
     }
 }
 
+#[cfg(feature = "connect-udp-ecn-dscp")]
+impl From<whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp> for Error {
+    fn from(error: whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp) -> Self {
+        Self::new(ErrorKind::EcnDscp(error))
+    }
+}
+
 #[cfg(feature = "connect-ethernet")]
 impl From<whitetext_core::connect_ethernet::InvalidFrame> for Error {
     fn from(error: whitetext_core::connect_ethernet::InvalidFrame) -> Self {
@@ -379,6 +391,8 @@ impl fmt::Display for Error {
             ErrorKind::TunnelRefused(head) => write!(f, "tunnel refused with {}", head.status),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => error.fmt(f),
+            #[cfg(feature = "connect-udp-ecn-dscp")]
+            ErrorKind::EcnDscp(error) => error.fmt(f),
             #[cfg(feature = "connect-ethernet")]
             ErrorKind::EthernetFrame(error) => error.fmt(f),
             #[cfg(feature = "connect-ip")]
@@ -433,6 +447,8 @@ impl std::error::Error for Error {
             ErrorKind::Capsule(error) => Some(error),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => Some(error),
+            #[cfg(feature = "connect-udp-ecn-dscp")]
+            ErrorKind::EcnDscp(error) => Some(error),
             #[cfg(feature = "connect-ethernet")]
             ErrorKind::EthernetFrame(error) => Some(error),
             #[cfg(feature = "connect-ip")]

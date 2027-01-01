@@ -6,8 +6,9 @@ use tokio::sync::Notify;
 use whitetext_core::connect_ethernet::{DropReason, Received};
 
 use super::{EthernetTunnel, FrameDevice, MAX_FRAME_LEN};
+use crate::activity::Activity;
 use crate::error::{Error, ErrorKind};
-use crate::relay::{Activity, End, join};
+use crate::relay::{End, join};
 
 impl EthernetTunnel {
     /// Carries frames between the tunnel and `device` until either ends.
