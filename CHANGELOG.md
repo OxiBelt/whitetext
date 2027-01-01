@@ -6,6 +6,16 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `h1` and the `connect-udp-bind` feature, bound UDP
+  tunnels (draft-ietf-masque-connect-udp-listen-16) in the client.
+  `Client::bind_udp` opens one through a proxy's URI template;
+  `bind_udp_with` takes a target that a proxy without the extension opens
+  a plain tunnel to, and fields such as `Authorization`.
+  `connect_udp::bind::BoundTunnel` tells the public addresses of the proxy,
+  opens and closes contexts, answers those of the proxy and sends and
+  receives UDP payloads of any number of peers. Refused calls fail with the
+  new `ErrorKind::Bind`, violations of the extension with
+  `ErrorKind::BindViolation`.
 - `whitetext-core`: the feature `connect-udp-bind` (passed on by
   `whitetext`, off by default) and its module `connect_udp::bind`, the
   messages of bound UDP proxying (draft-ietf-masque-connect-udp-listen-16),

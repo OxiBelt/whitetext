@@ -104,6 +104,14 @@ pub enum ErrorKind {
     /// sent, or it arrived and the tunnel must be aborted.
     #[cfg(feature = "connect-udp")]
     Datagram(whitetext_core::connect_udp::DatagramError),
+    /// A bound UDP tunnel (draft-ietf-masque-connect-udp-listen-16) cannot
+    /// open a context or send a payload as asked. The tunnel goes on.
+    #[cfg(feature = "connect-udp-bind")]
+    Bind(whitetext_core::connect_udp::bind::BindError),
+    /// The other end of a bound UDP tunnel broke the rules of the
+    /// extension, and the tunnel must be aborted (§3).
+    #[cfg(feature = "connect-udp-bind")]
+    BindViolation(whitetext_core::connect_udp::bind::BindViolation),
     /// The peer's assignment of Context IDs to ECN and DSCP values
     /// (draft-ietf-masque-connect-udp-ecn-dscp-02) is invalid: the UDP
     /// tunnel was not opened, or must be aborted.
@@ -299,6 +307,20 @@ impl From<whitetext_core::connect_udp::DatagramError> for Error {
     }
 }
 
+#[cfg(feature = "connect-udp-bind")]
+impl From<whitetext_core::connect_udp::bind::BindError> for Error {
+    fn from(error: whitetext_core::connect_udp::bind::BindError) -> Self {
+        Self::new(ErrorKind::Bind(error))
+    }
+}
+
+#[cfg(feature = "connect-udp-bind")]
+impl From<whitetext_core::connect_udp::bind::BindViolation> for Error {
+    fn from(error: whitetext_core::connect_udp::bind::BindViolation) -> Self {
+        Self::new(ErrorKind::BindViolation(error))
+    }
+}
+
 #[cfg(feature = "connect-udp-ecn-dscp")]
 impl From<whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp> for Error {
     fn from(error: whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp) -> Self {
@@ -395,6 +417,10 @@ impl fmt::Display for Error {
             ErrorKind::TunnelRefused(head) => write!(f, "tunnel refused with {}", head.status),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => error.fmt(f),
+            #[cfg(feature = "connect-udp-bind")]
+            ErrorKind::Bind(error) => write!(f, "bound UDP tunnel: {error}"),
+            #[cfg(feature = "connect-udp-bind")]
+            ErrorKind::BindViolation(error) => error.fmt(f),
             #[cfg(feature = "connect-udp-ecn-dscp")]
             ErrorKind::EcnDscp(error) => error.fmt(f),
             #[cfg(feature = "connect-ip")]
@@ -464,6 +490,10 @@ impl std::error::Error for Error {
             ErrorKind::Capsule(error) => Some(error),
             #[cfg(feature = "connect-udp")]
             ErrorKind::Datagram(error) => Some(error),
+            #[cfg(feature = "connect-udp-bind")]
+            ErrorKind::Bind(error) => Some(error),
+            #[cfg(feature = "connect-udp-bind")]
+            ErrorKind::BindViolation(error) => Some(error),
             #[cfg(feature = "connect-udp-ecn-dscp")]
             ErrorKind::EcnDscp(error) => Some(error),
             #[cfg(feature = "connect-ip")]

@@ -14,6 +14,8 @@
 #[doc(inline)]
 pub use whitetext_core::connect_udp::*;
 
+#[cfg(feature = "connect-udp-bind")]
+pub mod bind;
 #[cfg(all(feature = "h1", feature = "connect-udp-ecn-dscp"))]
 mod marked;
 #[cfg(feature = "h1")]

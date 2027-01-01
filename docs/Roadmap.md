@@ -207,7 +207,8 @@ run in cleartext and over TLS.
 | Capsule Protocol tunnels | RFC 9297: `capsule::Tunnel` over HTTP/1.1 `Upgrade` and HTTP/2 extended `CONNECT`, `capsule::Accept`, `Client::open_tunnel` | Done |
 | UDP proxying | RFC 9298: URI templates, targets, request and response rules, UDP payloads in HTTP Datagrams, `connect_udp` module (sans-I/O) | Done |
 | UDP proxying in the client and server | RFC 9298: `Client::connect_udp`, `connect_udp::UdpTunnel`, `server::UdpProxy`; setting the IPv4 don't-fragment bit explicitly needs a socket option outside Tokio | Done |
-| Bound UDP proxying | draft-ietf-masque-connect-udp-listen-16: `Connect-UDP-Bind`, `Proxy-Public-Address`, the `*` target, `COMPRESSION_ASSIGN`, `COMPRESSION_ACK` and `COMPRESSION_CLOSE` capsules, uncompressed datagrams, the open Context IDs of both ends, `connect_udp::bind` module (sans-I/O) | In progress |
+| Bound UDP proxying | draft-ietf-masque-connect-udp-listen-16: `Connect-UDP-Bind`, `Proxy-Public-Address`, the `*` target, `COMPRESSION_ASSIGN`, `COMPRESSION_ACK` and `COMPRESSION_CLOSE` capsules, uncompressed datagrams, the open Context IDs of both ends, `connect_udp::bind` module (sans-I/O) | Done |
+| Bound UDP proxying in the client | draft-ietf-masque-connect-udp-listen-16: `Client::bind_udp`, `connect_udp::bind::BoundTunnel` | Done |
 | ECN and DSCP in UDP tunnels | draft-ietf-masque-connect-udp-ecn-dscp-02: the `ECN-DSCP-Context-ID` field, the capsules and the Context IDs of both ends, `connect_udp::ecn_dscp` module (sans-I/O); the capsule types are experimental until the draft has numbers | Done |
 | ECN and DSCP in UDP tunnels in the client | draft-ietf-masque-connect-udp-ecn-dscp-02: `Client::connect_udp_marked`, `connect_udp::MarkedUdpTunnel` | Done |
 | ECN and DSCP in UDP tunnels in the server | draft-ietf-masque-connect-udp-ecn-dscp-02: `server::UdpProxy::ecn_dscp` with `server::EcnDscp`, on Linux and Android; active queue management in the proxy (§5.3) is not done | Done |

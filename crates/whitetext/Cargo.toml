@@ -231,7 +231,8 @@ capsule = ["sf", "whitetext-core/capsule"]
 # `proxy-status`.
 connect-udp = ["capsule", "proxy-status", "whitetext-core/connect-udp"]
 # Bound UDP proxying (draft-ietf-masque-connect-udp-listen-16):
-# `whitetext::connect_udp::bind`; enables `connect-udp`.
+# `whitetext::connect_udp::bind`, and with `h1` UDP tunnels to any number of
+# hosts: `Client::bind_udp`; enables `connect-udp`.
 connect-udp-bind = ["connect-udp", "whitetext-core/connect-udp-bind"]
 # ECN and DSCP in UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02):
 # `whitetext::connect_udp::ecn_dscp`, and with `h1`

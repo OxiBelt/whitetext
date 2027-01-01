@@ -166,13 +166,19 @@ impl Sender {
     }
 
     async fn send_parts(&mut self, capsule_type: u64, value: &[u8]) -> Result<(), Error> {
-        if self.finished {
-            return Err(ErrorKind::ConnectionClosed.into());
-        }
         let mut out = Vec::with_capacity(16 + value.len());
         encode_header(capsule_type, value.len(), &mut out)?;
         out.extend_from_slice(value);
-        self.writer.write_all(&out).await?;
+        self.send_encoded(&out).await
+    }
+
+    /// Sends capsules that are encoded already, as [`send`](Self::send)
+    /// does.
+    pub(crate) async fn send_encoded(&mut self, capsules: &[u8]) -> Result<(), Error> {
+        if self.finished {
+            return Err(ErrorKind::ConnectionClosed.into());
+        }
+        self.writer.write_all(capsules).await?;
         self.writer.flush().await
     }
 
