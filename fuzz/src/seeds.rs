@@ -160,6 +160,17 @@ pub const TARGETS: &[Target] = &[
     ),
     ("sec_scram", crate::sec_scram, crate::sec_scram::seeds),
     ("sec_hoba", crate::sec_hoba, crate::sec_hoba::seeds),
+    ("sec_jwk", crate::sec_jwk, crate::sec_jwk::seeds),
+    (
+        "sec_web_bot_auth",
+        crate::sec_web_bot_auth,
+        crate::sec_web_bot_auth::seeds,
+    ),
+    (
+        "sec_bot_directory",
+        crate::sec_bot_directory,
+        crate::sec_bot_directory::seeds,
+    ),
     (
         "sec_concealed",
         crate::sec_concealed,

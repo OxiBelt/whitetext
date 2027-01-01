@@ -28,6 +28,47 @@ published crate of the workspace (docs/Maintenance.md#releases).
   parameters `SvcParams` (RFC 9460, RFC 9461), `DomainName`, and
   `Nat64Prefix` (RFC 6052). A `Link` takes them from its peer only once
   `Link::expect_dns` says so. `IpCapsule` is now `#[non_exhaustive]`.
+- `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
+  verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
+  service which agents a request is from, or refuses requests of none
+  (`require`), asks for signatures with `Accept-Signature` and can accept each
+  one once (`unique_nonces`). `web_bot_auth::PublishedKeys` and
+  `server::PublishBotKeys` answer requests for the keys of an agent. The new
+  fuzz targets `sec_jwk`, `sec_web_bot_auth` and `sec_bot_directory` run JSON
+  Web Keys, signatures of agents and key directories with their cache.
+- Key directories of Web Bot Auth agents (feature `web-bot-auth`).
+  `security::web_bot_auth::DirectoryCache` keeps them without I/O and says
+  when to fetch one, and with `h1` and `tls` `web_bot_auth::Directories`
+  fetches them, within bounds against server-side request forgery and floods.
+- `whitetext`: `client::Builder::allow_addresses` limits the addresses that
+  the client connects to, by a function that is asked right before each
+  connection, also after redirects and for alternative services and
+  WebSocket. `client::is_public_address` tells the addresses of the public
+  Internet from those of private networks and other special purposes.
+- `whitetext`: Web Bot Auth in the client. `web_bot_auth::BotSigner` signs
+  requests as those of a crawler or another agent, and with `h1` and `tls`
+  `client::Builder::web_bot_auth` has it sign all requests over TLS. The
+  client answers `Accept-Signature`, remembers it for the origin and sends a
+  refused request once more with the signature asked for.
+  `web_bot_auth_when_asked` signs for origins that ask only.
+- `whitetext-core`: redirects to another origin drop `Signature-Agent` as
+  they do `Signature` and `Signature-Input`.
+- `whitetext-security`: Web Bot Auth
+  (draft-ietf-webbotauth-httpsig-protocol-01) in the new `web_bot_auth`
+  module (feature `web-bot-auth`, also of `whitetext`, off by default), by
+  which crawlers and other agents sign their requests. `BotSignature` signs
+  a request, on its own or for `Accept-Signature`, and can cover the
+  signature of another agent. `read` and `Claim::verify` check signatures
+  before and after their key is known, `AgentUrl` and `SignatureAgentField`
+  say whose they are, and `KeyDirectory` and `sign_directory` read, write
+  and prove the keys that a URL provides.
+- `whitetext-security`: public keys as JSON Web Keys in the new `jwk` module
+  (feature `jwk`, also of `whitetext`, off by default). `Jwk` reads and
+  writes Ed25519, ECDSA P-256 and P-384 and RSA keys (RFC 7517, RFC 7518,
+  RFC 8037), converts them from and to the keys of the crypto provider and
+  computes their SHA-256 thumbprints (RFC 7638); `JwkSet` holds several.
+  Encodings that would give a key a second thumbprint and keys with a
+  private part are refused.
 - Docker end-to-end tests: WebTransport over HTTP/2
   (`tests/e2e/webtransport.py`) between whitetext and an implementation of
   its own on the Python h2 library. `whitetext-e2e` gets the commands

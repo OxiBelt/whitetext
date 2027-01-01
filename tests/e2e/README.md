@@ -317,14 +317,15 @@ and the body. The keys are made for each run
 ## Message protection scenarios
 
 [`protection.py`](protection.py) defines the scenarios of message signatures
-(RFC 9421), encrypted content (RFC 8188) and HOBA authentication (RFC 7486).
-Their peers are the same on every suite, so they run in the jobs of the
-`nginx` suite only, over `http1-tls` and `h2`:
+(RFC 9421), encrypted content (RFC 8188), HOBA authentication (RFC 7486) and
+Web Bot Auth (draft-ietf-webbotauth-httpsig-protocol-01). Their peers are the
+same on every suite, so they run in the jobs of the `nginx` suite only, over
+`http1-tls` and `h2`:
 
 | Client | Server | Protocols |
 |---|---|---|
 | whitetext | whitetext | `http1-tls`, `h2` |
-| curl, which knows none of the three | whitetext | `http1-tls`, `h2` |
+| curl, which knows none of them | whitetext | `http1-tls`, `h2` |
 | whitetext | Python | `http1-tls` |
 | Python | whitetext | `http1-tls` |
 | Python | Python | `http1-tls` |
@@ -340,6 +341,15 @@ Each client but curl runs every case:
 | `unknown-content-key`: encrypted with the identifier of another key | 400, encrypted |
 | `plain`: content that is not encrypted | 415 |
 | `hoba`: a key that the client registers | 401 before the registration, then 200 for a challenge of a response, for one that the client asked for, and for the logout; 401 for the same signature again and for one for another origin |
+| `bot`: a signature of an agent | 200 with the URL of the agent, whose keys the server fetched from there |
+| `bot-asked`: the same, once the server asks for it | the same, after 403 with `Accept-Signature` |
+| `bot-other-key`: a signature with a key that the URL does not provide | 403 |
+| `bot-changed`: a signature for another path | 403 |
+| `bot-repeated`: the same signature a second time | 429 |
+| `bot-directory`: the keys that the server publishes | 200, with a proof that the client checks |
+
+The URL of the agent is on the server of the other implementation, so that
+whitetext reads the keys that Python publishes and the other way around.
 
 Python is [protection_peer.py](peer/protection_peer.py), a client and server
 on the packages http-message-signatures, http-ece and cryptography that
