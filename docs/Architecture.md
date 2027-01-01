@@ -1366,12 +1366,12 @@ idempotence (RFC 9110 §16.1) do not depend on the features of a build, so
 the client retries a QUERY request like any idempotent one in every build.
 ## Internet-Drafts
 
-Some HTTP extensions are implemented from Internet-Drafts of the HTTP
-working group, each pinned to one revision: when a newer revision or the
-RFC changes the protocol, the module follows it in a change of its own.
+Some HTTP extensions are implemented from Internet-Drafts of the HTTP and
+HTTPAPI working groups, each pinned to one revision: when a newer revision or
+the RFC changes the protocol, the module follows it in a change of its own.
 They follow the same split as the RFCs: a sans-I/O module behind a Cargo
-feature of the same name, off by default and passed through by
-`whitetext`, then what the client and the server do with it.
+feature of the same name, passed through by `whitetext` and off by default
+there but for `ratelimit`, then what the client and the server do with it.
 
 | Feature | Draft | Sans-I/O | Tokio (`whitetext`) | Status |
 |---|---|---|---|---|
@@ -1380,6 +1380,7 @@ feature of the same name, off by default and passed through by
 | `resumable-upload` | draft-ietf-httpbis-resumable-upload-16 (interop version 11) | `resumable_upload` in `whitetext-core` (enables `sf` and `problem-details`): `StatusCode::UPLOAD_RESUMPTION_SUPPORTED` (104, always available); `Upload-Offset`, `Upload-Complete`, `Upload-Length` and `Upload-Draft-Interop-Version` read as Items (other values ignored) and written; `Limits` of `Upload-Limit`, refused whole on an invalid member or combined range, `min-size=0` for `OPTIONS` without limits (§5.2), limit checks and changes (§5.3); `application/partial-upload`; the problem types of §14; `server::Upload` (creation, 104 interim responses, offset retrieval, append checks, deactivation past the length or `max-size`, cancellation, supersession of the transfer in progress, §10) and `client::ClientUpload` (request fields, interim and final response checks, next step with the heuristics of §11) | `server::ResumableUploads` (with `h1`): upload resources in memory at unguessable URIs (`getrandom`), 104 announcements and progress, the representation handed to the wrapped service once complete, `Upload-Limit` on `OPTIONS`, transfers ended with the resource's lifetime, completed uploads kept without data until it ends, 503 for a partial creation without room; `Client::upload`: optimistic or careful creation, resumption with the heuristics of §11, cancellation when giving up | In progress |
 | `no-vary-search` | draft-ietf-httpbis-no-vary-search-11 | `no_vary_search` in `whitetext-core` (enables `sf`): `VariationConfig` obtained from a response (anything unexpected gives the default config, §5), built by origins (`ignoring`, `only`, `ignoring_key_order`) and written in its conventional form with names percent-encoded so that "parse a key" gives them back; `equivalent` compares normalized URIs (§6: also user information) and their queries parsed as WHATWG `application/x-www-form-urlencoded` (U+FFFD for invalid UTF-8, stable sort by UTF-16 code units); `simplified_query` gives a cache an index key (§7) | `client::MemoryCache` (the feature enables `cache`): a stored response with a non-default config also serves requests for equivalent URIs with the same request content; the most recently received match wins; a new response replaces the stored ones its request matched; unsafe requests also invalidate equivalent responses (§7 allows it) | Done |
 | `pre-denied` | draft-ietf-httpbis-pre-denied-01 | `pre_denied` in `whitetext-core`: `StatusCode::PURPOSE_DECLINED` (419, always available), the `Sec-Purpose` field of WHATWG Fetch (an Item whose value is a Token, with parameters such as `prerender`), the 419 head with `Cache-Control: no-store`, which parties may send it | `server::DeclinePurpose` answers requests whose purpose a callback refuses (`DeclinePurpose::prefetch`: every prefetch) with 419, no content and `no-store`, before the service; the client discards the content of 419 responses | Done |
+| `ratelimit` | draft-ietf-httpapi-ratelimit-headers-12 | `ratelimit` in `whitetext-core` (enables `sf` and `problem-details`): `QuotaPolicy` (`RateLimit-Policy`), `ServiceLimit` (`RateLimit`) and `Partition` (`RateLimit-Partition`), read with malformed members left out and written with each policy once; policy names compared without regard to case, read from Strings and Tokens and written as Strings, the only type of the revisions before; partition keys from the declared dimensions (§4.2), opaque where a value is unknown; the problem types of §8 (`Problem`) | None yet | In progress |
 
 ## Content codings (`whitetext-compression`)
 

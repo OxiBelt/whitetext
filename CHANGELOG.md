@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: the `ratelimit` module and feature
+  (draft-ietf-httpapi-ratelimit-headers-12), on by default in `whitetext`:
+  `QuotaPolicy`, `ServiceLimit` and `Partition` read and write the
+  `RateLimit-Policy`, `RateLimit` and `RateLimit-Partition` fields, with the
+  partition keys of §4.2, and `Problem` has the problem types of §8.
 - `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
   verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
   service which agents a request is from, or refuses requests of none

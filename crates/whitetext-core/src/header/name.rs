@@ -325,6 +325,16 @@ header_names! {
     SEC_PURPOSE = "sec-purpose";
 }
 
+// The RateLimit fields (draft-ietf-httpapi-ratelimit-headers-12).
+header_names! {
+    /// `ratelimit` (draft-ietf-httpapi-ratelimit-headers-12 §3).
+    RATELIMIT = "ratelimit";
+    /// `ratelimit-partition` (draft-ietf-httpapi-ratelimit-headers-12 §4).
+    RATELIMIT_PARTITION = "ratelimit-partition";
+    /// `ratelimit-policy` (draft-ietf-httpapi-ratelimit-headers-12 §2).
+    RATELIMIT_POLICY = "ratelimit-policy";
+}
+
 // HTTP Strict Transport Security (RFC 6797).
 header_names! {
     /// `strict-transport-security` (RFC 6797 §6.1).

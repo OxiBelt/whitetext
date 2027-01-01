@@ -20,7 +20,7 @@ all-features = true
 # Each protocol is a feature that adds its low-level crate as a module
 # (docs/Architecture.md).
 [features]
-default = ["h1", "h2", "sf", "ext-value", "content-disposition", "link", "uri-template", "link-template", "client-hints", "deprecation", "sunset", "json", "problem-details", "linkset", "api-catalog", "iri", "origin", "query", "incremental", "rustcrypto"]
+default = ["h1", "h2", "sf", "ext-value", "content-disposition", "link", "uri-template", "link-template", "client-hints", "deprecation", "sunset", "json", "problem-details", "linkset", "api-catalog", "iri", "origin", "query", "incremental", "ratelimit", "rustcrypto"]
 # HTTP/1.1: `whitetext::h1` (`whitetext-h1`).
 h1 = ["dep:whitetext-h1"]
 # HTTP/2 over TLS (h2) and cleartext (h2c): `whitetext::h2` (`whitetext-h2`).
@@ -285,6 +285,10 @@ no-vary-search = ["sf", "cache", "whitetext-core/no-vary-search"]
 # `server::DeclinePurpose` and a client that discards the content of 419
 # responses; enables `sf`.
 pre-denied = ["sf", "whitetext-core/pre-denied"]
+# The `RateLimit` fields (draft-ietf-httpapi-ratelimit-headers-12):
+# `whitetext::ratelimit`; enables `sf` and `problem-details`. On by default,
+# unlike those of the other drafts.
+ratelimit = ["sf", "problem-details", "whitetext-core/ratelimit"]
 # HTTP cookies (draft-ietf-httpbis-rfc6265bis-22, obsoleting RFC 6265, RFC
 # 2965 and RFC 2109): `whitetext::cookie`, the `Set-Cookie` and `Cookie`
 # fields and a user agent's cookie store, and with `h1` `client::CookieJar`
