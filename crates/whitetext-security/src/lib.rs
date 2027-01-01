@@ -50,7 +50,10 @@
 //! - `scram` (feature `scram`): SCRAM authentication (RFC 7804), with
 //!   SCRAM-SHA-256 and SCRAM-SHA-1;
 //! - `signatures` (feature `signatures`): HTTP Message Signatures (RFC
-//!   9421), with `Signature-Input`, `Signature` and `Accept-Signature`.
+//!   9421), with `Signature-Input`, `Signature` and `Accept-Signature`;
+//! - `web_bot_auth` (feature `web-bot-auth`): Web Bot Auth, the signatures
+//!   of crawlers and other agents
+//!   (draft-ietf-webbotauth-httpsig-protocol-01).
 //!
 //! The crate needs only `alloc`.
 
@@ -91,3 +94,5 @@ pub mod signatures;
 mod test_keys;
 #[cfg(any(feature = "basic", feature = "digest-auth", feature = "scram"))]
 mod userpass;
+#[cfg(feature = "web-bot-auth")]
+pub mod web_bot_auth;

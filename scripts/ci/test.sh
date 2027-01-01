@@ -119,3 +119,4 @@ run -p whitetext-security --no-default-features --features scram --locked
 run -p whitetext-security --no-default-features --features hoba --locked
 run -p whitetext-security --no-default-features --features mutual --locked
 run -p whitetext-security --no-default-features --features jwk --locked
+run -p whitetext-security --no-default-features --features web-bot-auth --locked

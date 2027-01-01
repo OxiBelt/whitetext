@@ -8,7 +8,8 @@ interface they share, the PRECIS username and password profiles
 `Concealed` authentication schemes (`basic`, `bearer`, `digest_auth`,
 `scram`, `hoba`, `mutual`, `concealed`), the `aes128gcm` content coding
 (`ece`), Digest Fields (`digest_fields`), HTTP Message Signatures
-(`signatures`) and public keys as JSON Web Keys (`jwk`).
+(`signatures`), public keys as JSON Web Keys (`jwk`) and Web Bot Auth
+(`web_bot_auth`), by which crawlers and other agents sign their requests.
 Applications normally use it as `whitetext::security` through the
 [`whitetext`](https://crates.io/crates/whitetext) crate.
 

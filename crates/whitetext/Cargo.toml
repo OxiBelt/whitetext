@@ -386,6 +386,10 @@ scram = ["security", "auth", "dep:zeroize", "whitetext-security/scram"]
 # which signs messages and verifies them; their content is covered by
 # `Content-Digest`.
 signatures = ["security", "sf", "digest-fields", "negotiation", "whitetext-security/signatures"]
+# Web Bot Auth, signatures of automated traffic
+# (draft-ietf-webbotauth-httpsig-protocol-01):
+# `whitetext::security::web_bot_auth`.
+web-bot-auth = ["jwk", "signatures", "whitetext-security/web-bot-auth"]
 
 [dependencies]
 whitetext-core = { workspace = true }

@@ -220,6 +220,7 @@ cargo clippy -p whitetext-security --all-targets --no-default-features --feature
 cargo clippy -p whitetext-security --all-targets --no-default-features --features hoba --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features mutual --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features jwk --locked -- -D warnings
+cargo clippy -p whitetext-security --all-targets --no-default-features --features web-bot-auth --locked -- -D warnings
 cargo test --workspace --all-features --locked
 cargo test -p whitetext-h2 --no-default-features --locked
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --all-features --no-deps --locked
