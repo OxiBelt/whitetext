@@ -14,6 +14,7 @@
 //! and answers `/busy` with 503 and `Retry-After: 2`. They print `PASS
 //! <check>` or `FAIL <check>: <why>` for each check.
 
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use whitetext::client::{Client, RateLimits};
@@ -26,14 +27,33 @@ use whitetext::{
 };
 
 use crate::strict::print;
-use crate::{BODY, transport};
+use crate::{BODY, check_proxy_protocol, parse_port, report, runtime, transport};
 
 /// How long a client may take for all its checks.
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// The field that names the user, which this server takes on trust.
 const USER: HeaderName = HeaderName::from_static("x-user");
 
+/// The commands of these scenarios, each with a protocol and an argument.
+pub(crate) const COMMANDS: &[&str] = &["quota-client", "quota-server", "quota-suite-client"];
+
 type Failure = String;
+
+/// Runs the command `name`, one of [`COMMANDS`], with a base URL or, for the
+/// server, a port.
+pub(crate) fn command(name: &str, protocol: &str, argument: &str) -> ExitCode {
+    if let Err(code) = check_proxy_protocol(protocol) {
+        return code;
+    }
+    match name {
+        "quota-client" => runtime(report(client(protocol, argument))),
+        "quota-suite-client" => runtime(report(suite_client(protocol, argument))),
+        _ => match parse_port(argument) {
+            Ok(port) => runtime(report(server(protocol, port))),
+            Err(code) => code,
+        },
+    }
+}
 
 /// The rule of `path`: `quota` requests in `window` seconds.
 fn rule(name: &str, path: &'static str, quota: u64, window: u64) -> Result<QuotaRule, Failure> {
@@ -59,7 +79,7 @@ fn service() -> Result<impl Service, Failure> {
     RateLimit::new(hidden, [user, rule("burst", "/burst", 3, 2)?]).map_err(|e| e.to_string())
 }
 
-pub(crate) async fn server(protocol: &str, port: u16) -> Result<(), Failure> {
+async fn server(protocol: &str, port: u16) -> Result<(), Failure> {
     let server = transport::server(protocol)?
         .bind(("0.0.0.0", port))
         .await
@@ -203,7 +223,7 @@ async fn waits(
     too_long(&hasty, get(base, "/", None)?, 0..=2).await
 }
 
-pub(crate) async fn client(protocol: &str, base: &str) -> Result<(), Failure> {
+async fn client(protocol: &str, base: &str) -> Result<(), Failure> {
     let checks = async {
         print(vec![
             ("refused", refused(protocol, base).await),
@@ -215,7 +235,7 @@ pub(crate) async fn client(protocol: &str, base: &str) -> Result<(), Failure> {
     done.unwrap_or_else(|_| Err(format!("not done within {TIMEOUT:?}")))
 }
 
-pub(crate) async fn suite_client(protocol: &str, base: &str) -> Result<(), Failure> {
+async fn suite_client(protocol: &str, base: &str) -> Result<(), Failure> {
     let busy = StatusCode::SERVICE_UNAVAILABLE;
     let checks = async {
         print(vec![

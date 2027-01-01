@@ -74,9 +74,13 @@ class PeerTest(unittest.TestCase):
 
     def test_peer_has_the_commands(self) -> None:
         main = (PEER / "main.rs").read_text()
-        for command in ("quota-client", "quota-suite-client"):
-            self.assertIn(f'["{command}", protocol, base]', main)
-        self.assertIn('["quota-server", protocol, port]', main)
+        self.assertIn("quotas::COMMANDS.contains(name)", main)
+        source = (PEER / "quotas.rs").read_text()
+        listed = source.split("const COMMANDS: &[&str] = &[", 1)[1].split("]", 1)[0]
+        commands = ["quota-client", "quota-server", "quota-suite-client"]
+        self.assertEqual([name.strip(' "') for name in listed.split(",")], commands)
+        for command in commands:
+            self.assertIn(f"{command} <protocol>", main)
 
 
 if __name__ == "__main__":

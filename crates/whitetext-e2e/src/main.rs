@@ -576,19 +576,8 @@ fn main() -> ExitCode {
             Ok(()) => runtime(report(strict::hint_client(protocol, base, tls_base))),
             Err(code) => code,
         },
-        ["quota-client", protocol, base] => match check_proxy_protocol(protocol) {
-            Ok(()) => runtime(report(quotas::client(protocol, base))),
-            Err(code) => code,
-        },
-        ["quota-suite-client", protocol, base] => match check_proxy_protocol(protocol) {
-            Ok(()) => runtime(report(quotas::suite_client(protocol, base))),
-            Err(code) => code,
-        },
-        ["quota-server", protocol, port] => {
-            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
-                Ok(port) => runtime(report(quotas::server(protocol, port))),
-                Err(code) => code,
-            }
+        [name, protocol, argument] if quotas::COMMANDS.contains(name) => {
+            quotas::command(name, protocol, argument)
         }
         ["early-data-client", protocol, base, declining] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(early_data::client(protocol, base, declining))),
