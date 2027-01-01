@@ -70,6 +70,9 @@ pub(super) struct Config {
     /// Whether tunnels to `https` targets use HTTP/2.
     #[cfg(all(feature = "extended-connect", feature = "tls"))]
     pub(super) https_extended_connect: bool,
+    /// The settings of WebTransport sessions.
+    #[cfg(feature = "webtransport")]
+    pub(super) webtransport: Option<whitetext_core::webtransport::Config>,
     /// Answers `401` challenges.
     #[cfg(feature = "auth")]
     pub(super) authenticator: Option<auth::Shared>,
@@ -140,6 +143,8 @@ impl Default for Config {
             coalescing: tls::Coalescing::Off,
             #[cfg(all(feature = "extended-connect", feature = "tls"))]
             https_extended_connect: false,
+            #[cfg(feature = "webtransport")]
+            webtransport: None,
             #[cfg(feature = "auth")]
             authenticator: None,
             #[cfg(feature = "concealed")]
@@ -353,7 +358,10 @@ impl Builder {
     }
 
     /// The client.
-    pub fn build(self) -> Client {
+    #[cfg_attr(not(feature = "webtransport"), allow(unused_mut))]
+    pub fn build(mut self) -> Client {
+        #[cfg(feature = "webtransport")]
+        self.config.announce_webtransport();
         Client {
             inner: Arc::new(Inner {
                 pool: Pool::new(self.config.max_idle_per_host, self.config.idle_timeout),
