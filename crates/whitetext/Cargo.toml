@@ -280,6 +280,13 @@ cookie = ["whitetext-core/cookie"]
 # configuration must then enable.
 tls = ["dep:browntls", "whitetext-core/tls", "whitetext-h2?/tls"]
 tls12 = ["tls", "browntls/tls12"]
+# Secondary certificates of servers over HTTP/2
+# (draft-ietf-httpbis-secondary-server-certs-03): `whitetext::h2` gets the
+# `SERVER_CERTIFICATE` frame, and `whitetext::tls` the certificates of a
+# server and their verifier in a client; with `h1`,
+# `secondary_certificates` of `server::Builder` and `client::Builder`.
+# Enables `h2` and `tls`.
+secondary-certificates = ["h2", "tls", "whitetext-h2/secondary-certificates"]
 # HTTP Strict Transport Security (RFC 6797): `whitetext::hsts`, and with
 # `h1` `client::Hsts` for `client::Builder::hsts`, the hosts that the client
 # reaches over TLS only, and `server::StrictTransport`; enables `tls`.
