@@ -229,7 +229,8 @@
 //! a feature of the same name that turns `security` on: `basic`, `bearer`,
 //! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
 //! `precis`, `scram` and `signatures`, and `unencoded-digest`
-//! (draft-ietf-httpbis-unencoded-digest-05), which enables
+//! (draft-ietf-httpbis-unencoded-digest-05) and `digest-problem-types`
+//! (draft-ietf-httpapi-digest-fields-problem-types-06), which enable
 //! `digest-fields`. `digest-fields` adds `whitetext::integrity`, which adds
 //! the integrity fields to bodies as they are sent and checks them as they
 //! are read. `signatures` adds `whitetext::message_signatures`, which signs
@@ -249,6 +250,7 @@
 //! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
 //! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | `server::RequireSignature`, `server::SignResponses` |
 //! | `ece` | `client::Builder::decrypt` | `server::Decrypt`, `server::Encrypt` |
+//! | `digest-problem-types` | `integrity::read_problem` | `server::CheckIntegrity` |
 //!
 //! The authenticators send credentials only to their
 //! `client::ProtectionSpace` (an origin and, optionally, a realm), and
