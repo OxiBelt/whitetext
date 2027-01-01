@@ -219,6 +219,11 @@ impl TlsIo {
         self.stream.get_ref().0.peer_addr()
     }
 
+    #[cfg(feature = "webtransport")]
+    pub(super) fn connection(&self) -> &browntls::ClientConnection {
+        self.stream.get_ref().1
+    }
+
     pub(super) fn stream(&mut self) -> &mut TlsStream<TcpStream> {
         &mut self.stream
     }
