@@ -1,0 +1,9 @@
+# The Python packages of the WebTransport peer image
+# (webtransport.Dockerfile): h2, an HTTP/2 library without I/O, on which
+# webtransport_peer.py implements draft-ietf-webtrans-http2. Update
+# webtransport-requirements.txt from this file with pip-tools on Linux with
+# the Python of the image:
+#
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras \
+#     --output-file webtransport-requirements.txt webtransport-requirements.in
+h2==4.4.1

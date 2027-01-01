@@ -134,6 +134,22 @@ pub enum ErrorKind {
     /// carried it is reset with `CONNECT_ERROR`, and only for this error.
     #[cfg(feature = "connect-tcp")]
     TunnelAborted,
+    /// A WebTransport session is over, as this says.
+    #[cfg(feature = "webtransport")]
+    WebTransport(whitetext_core::webtransport::CloseReason),
+    /// A datagram of a WebTransport session was not sent.
+    #[cfg(feature = "webtransport")]
+    WebTransportDatagram(whitetext_core::webtransport::DatagramError),
+    /// The server chose an application protocol for a WebTransport session
+    /// that the client did not offer
+    /// (draft-ietf-webtrans-http3-17 §3.3): this is the server's
+    /// `WT-Protocol`. The client ended the session.
+    #[cfg(feature = "webtransport")]
+    WebTransportProtocol(String),
+    /// The name of an application protocol for a WebTransport session has
+    /// other characters than printable ASCII.
+    #[cfg(feature = "webtransport")]
+    InvalidProtocolName,
     /// A binary HTTP message (RFC 9292) cannot be encoded, or cannot be
     /// sent as a request or response.
     #[cfg(feature = "bhttp")]
@@ -403,6 +419,21 @@ impl fmt::Display for Error {
             ErrorKind::TcpStream(error) => write!(f, "CONNECT-TCP stream error: {error}"),
             #[cfg(feature = "connect-tcp")]
             ErrorKind::TunnelAborted => f.write_str("tunnel closed abruptly"),
+            #[cfg(feature = "webtransport")]
+            ErrorKind::WebTransport(reason) => write!(f, "WebTransport {reason}"),
+            #[cfg(feature = "webtransport")]
+            ErrorKind::WebTransportDatagram(error) => error.fmt(f),
+            #[cfg(feature = "webtransport")]
+            ErrorKind::WebTransportProtocol(name) => {
+                write!(
+                    f,
+                    "server chose the protocol {name:?}, which was not offered"
+                )
+            }
+            #[cfg(feature = "webtransport")]
+            ErrorKind::InvalidProtocolName => {
+                whitetext_core::webtransport::InvalidProtocolName.fmt(f)
+            }
             #[cfg(feature = "bhttp")]
             ErrorKind::BinaryMessage(error) => error.fmt(f),
             #[cfg(feature = "digest-fields")]
@@ -457,6 +488,8 @@ impl std::error::Error for Error {
             ErrorKind::IpCapsule(error) => Some(error),
             #[cfg(feature = "connect-tcp")]
             ErrorKind::TcpStream(error) => Some(error),
+            #[cfg(feature = "webtransport")]
+            ErrorKind::WebTransportDatagram(error) => Some(error),
             #[cfg(feature = "bhttp")]
             ErrorKind::BinaryMessage(error) => Some(error),
             #[cfg(feature = "digest-fields")]
