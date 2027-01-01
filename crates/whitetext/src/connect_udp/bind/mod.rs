@@ -4,7 +4,7 @@
 //! This module holds everything of `whitetext_core::connect_udp::bind` and,
 //! with `h1`, a `BoundTunnel`: a UDP tunnel to any number of hosts, which
 //! reach the client at a public address of the proxy. The client opens one
-//! with `Client::bind_udp`.
+//! with `Client::bind_udp`; `server::UdpProxy::bind` serves them.
 
 #[doc(inline)]
 pub use whitetext_core::connect_udp::bind::*;

@@ -48,7 +48,8 @@ on the version-independent semantics of RFC 9110.
   (later) HTTP/3; the version is chosen by the connection, not by the
   application's types. Interim responses, trailers and protocol upgrades
   are available on every version that has them.
-- **Extensions**: `capsule::Tunnel`, `connect_udp::UdpTunnel` and
+- **Extensions**: `capsule::Tunnel`, `connect_udp::UdpTunnel`,
+  `connect_udp::bind::BoundTunnel` and
   `Client::open_tunnel` work over HTTP/1.1 `Upgrade` and HTTP/2 extended
   `CONNECT` with the same API (RFC 9297 §3.2). Binary messages (RFC 9292)
   carry no version, and `bhttp::into_request` produces version-free heads.

@@ -145,10 +145,10 @@
 //! `h1` `client::Client::connect_udp` and `server::UdpProxy`;
 //! `connect-udp-bind` adds `whitetext::connect_udp::bind`, bound UDP
 //! proxying (draft-ietf-masque-connect-udp-listen-16), and with `h1`
-//! `client::Client::bind_udp`;
+//! `client::Client::bind_udp` and `server::UdpProxy::bind`;
 //! `connect-udp-ecn-dscp` adds `whitetext::connect_udp::ecn_dscp`, ECN and
-//! DSCP in those tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02), and
-//! with `h1` `client::Client::connect_udp_marked` and
+//! DSCP in plain UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02),
+//! and with `h1` `client::Client::connect_udp_marked` and
 //! `server::UdpProxy::ecn_dscp` (on Linux and Android); `connect-ip`
 //! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484), and with
 //! `h1` `client::Client::connect_ip` and `server::IpProxy`, whose tunnels
@@ -285,10 +285,7 @@
 //! and the
 //! [roadmap](https://github.com/OxiBelt/whitetext/blob/main/docs/Roadmap.md).
 
-#[cfg(all(
-    feature = "h1",
-    any(feature = "connect-ip", feature = "connect-udp-ecn-dscp")
-))]
+#[cfg(all(feature = "h1", any(feature = "connect-ip", feature = "connect-udp")))]
 mod activity;
 #[cfg(feature = "bhttp")]
 pub mod bhttp;
@@ -335,7 +332,10 @@ pub mod multipart;
 pub mod patch;
 #[cfg(feature = "proxy-status")]
 pub mod proxy_status;
-#[cfg(all(feature = "forwarded", feature = "h1"))]
+#[cfg(all(
+    any(feature = "forwarded", feature = "connect-udp-bind"),
+    feature = "h1"
+))]
 mod random;
 #[cfg(feature = "h1")]
 pub mod server;

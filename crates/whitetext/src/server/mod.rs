@@ -159,6 +159,8 @@ mod connect_ip;
 mod connect_tcp;
 #[cfg(feature = "connect-udp")]
 mod connect_udp;
+#[cfg(feature = "connect-udp-bind")]
+mod connect_udp_bind;
 #[cfg(feature = "credential-protection")]
 mod credentials;
 #[cfg(feature = "delta-codings")]
@@ -267,6 +269,8 @@ pub use connect_tcp::TcpProxy;
 pub use connect_udp::UdpProxy;
 #[cfg(feature = "connect-udp-ecn-dscp")]
 pub use connect_udp::{EcnDscp, UdpDirection};
+#[cfg(feature = "connect-udp-bind")]
+pub use connect_udp_bind::BindAddresses;
 #[cfg(feature = "credential-protection")]
 pub use credentials::{DEFAULT_EXPOSED_PERIOD, DEFAULT_MAX_EXPOSED, ProtectCredentials};
 #[cfg(feature = "delta-codings")]
