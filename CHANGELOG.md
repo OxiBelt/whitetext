@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: `idempotency::Ledger` keeps the idempotency keys that a
+  resource has seen, with the fingerprints and the responses of their
+  requests, and tells first requests, retries, concurrent requests and
+  reused keys apart
+  (draft-ietf-httpapi-idempotency-key-header-09 §2.3 to §2.6).
 - `whitetext-core`: `idempotency` (feature `idempotency-key`, also in
   `whitetext`), the `Idempotency-Key` request field
   (draft-ietf-httpapi-idempotency-key-header-09): keys, random UUIDs among
