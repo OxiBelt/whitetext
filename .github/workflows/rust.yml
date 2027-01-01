@@ -267,6 +267,21 @@ jobs:
           RUST_TOOLCHAIN: ${{ matrix.toolchain }}
         run: scripts/ci/install-rust.sh
 
+      # Windows never hands out port 65535, the last one of its dynamic port
+      # range: a connection whose turn it is there can fail with error 10055
+      # (WSAENOBUFS) although thousands of ports are free. This is the default
+      # range without that port.
+      - name: Keep port 65535 out of the dynamic port range
+        if: runner.os == 'Windows'
+        run: |
+          for ip in ipv4 ipv6; do
+            for protocol in tcp udp; do
+              netsh interface "${ip}" set dynamicport "${protocol}" \
+                start=49152 num=16383
+              netsh interface "${ip}" show dynamicport "${protocol}"
+            done
+          done
+
       - name: Test the workspace and the feature sets
         run: scripts/ci/test.sh
 
