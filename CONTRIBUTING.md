@@ -100,6 +100,7 @@ Rust checks (the toolchain is pinned to the MSRV by `rust-toolchain.toml`):
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo clippy -p whitetext-h2 --all-targets --no-default-features --locked -- -D warnings
+cargo clippy -p whitetext-h2 --all-targets --no-default-features --features webtransport --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1 --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h2 --locked -- -D warnings
@@ -143,6 +144,9 @@ cargo clippy -p whitetext --all-targets --no-default-features --features hoba --
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features signatures --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,web-bot-auth,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,web-bot-auth --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features web-bot-auth --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features basic --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features bearer --locked -- -D warnings
@@ -164,8 +168,11 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,clie
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,well-known --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,capsule --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-udp --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-udp-ecn-dscp --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-tcp --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,connect-ip --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features webtransport --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,webtransport --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,bhttp --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav-sync --locked -- -D warnings
@@ -217,6 +224,8 @@ cargo clippy -p whitetext-security --all-targets --no-default-features --feature
 cargo clippy -p whitetext-security --all-targets --no-default-features --features scram --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features hoba --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features mutual --locked -- -D warnings
+cargo clippy -p whitetext-security --all-targets --no-default-features --features jwk --locked -- -D warnings
+cargo clippy -p whitetext-security --all-targets --no-default-features --features web-bot-auth --locked -- -D warnings
 cargo test --workspace --all-features --locked
 cargo test -p whitetext-h2 --no-default-features --locked
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --all-features --no-deps --locked
