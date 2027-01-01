@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: `webtransport::Session`, one end of a WebTransport
+  session without I/O: streams of both kinds, datagrams, flow control with
+  bounded buffers in both directions, resets, and the end of the session
+  with a code and a message.
 - `whitetext-core`: the `webtransport` feature with the module
   `webtransport`, WebTransport over HTTP/2
   (draft-ietf-webtrans-http2-16): its capsules with an incremental decoder

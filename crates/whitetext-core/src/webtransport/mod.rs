@@ -7,6 +7,9 @@
 //! ([`crate::capsule`], RFC 9297): [`Capsule`]s modeled on the frames of
 //! QUIC (§6), stream data in `WT_STREAM` and datagrams in `DATAGRAM`.
 //!
+//! [`Session`] is one end of a session with all its streams, their flow
+//! control and datagrams. It is made of parts that can be used alone:
+//!
 //! - [`Decoder`] reads the capsules as their bytes arrive, without
 //!   buffering stream data, and [`Capsule::encode`], [`encode_stream`] and
 //!   [`encode_datagram`] write them.
@@ -47,6 +50,7 @@
 mod capsules;
 mod decode;
 mod fields;
+mod session;
 #[cfg(test)]
 mod tests;
 
@@ -63,6 +67,9 @@ pub use decode::{Decoder, Event};
 pub use fields::{
     InvalidInit, InvalidProtocolName, available_protocols, available_protocols_value,
     check_request, check_response, is_request, protocol_value, selected_protocol,
+};
+pub use session::{
+    CloseReason, Config, DatagramError, MAX_DATAGRAM_SIZE, Session, SessionEvent, StreamError,
 };
 
 /// The upgrade token of WebTransport over HTTP/2 (§11.1).
@@ -252,6 +259,10 @@ impl SessionError {
 
     pub(super) const fn general(reason: &'static str) -> Self {
         Self::new(SessionErrorKind::General, reason)
+    }
+
+    pub(super) const fn stream_state(reason: &'static str) -> Self {
+        Self::new(SessionErrorKind::StreamState, reason)
     }
 
     pub(super) const fn flow_control(reason: &'static str) -> Self {
