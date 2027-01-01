@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the targets `webtransport_capsules`, the capsules and fields of
+  WebTransport over HTTP/2, and `webtransport_session`, two sessions that
+  talk to each other or one with a peer that sends anything. The HTTP/2
+  connection targets take the settings of WebTransport.
 - `whitetext`: WebTransport sessions in the server, with the feature
   `webtransport`. `server::Builder::webtransport` announces them on HTTP/2
   connections over TLS that can carry them, and a service takes a request
