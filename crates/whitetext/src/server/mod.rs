@@ -78,6 +78,10 @@
 //! With the `ece` feature, [`Decrypt`] decrypts the content of requests, and
 //! [`Encrypt`] encrypts that of responses (RFC 8188).
 //!
+//! With the `digest-problem-types` feature, [`CheckIntegrity`] checks the
+//! integrity fields of requests (RFC 9530) and says in the response what is
+//! wrong with them (draft-ietf-httpapi-digest-fields-problem-types-06).
+//!
 //! With the `idempotency-key` feature, [`Idempotent`] processes requests with
 //! an `Idempotency-Key` once, and answers retries with the response that it
 //! kept ([`IdempotencyKeys`]).
@@ -183,6 +187,8 @@ mod hsts;
 #[cfg(feature = "idempotency-key")]
 mod idempotency;
 mod informational;
+#[cfg(feature = "digest-problem-types")]
+mod integrity;
 #[cfg(feature = "live-ranges")]
 mod live;
 #[cfg(feature = "memento")]
@@ -285,6 +291,8 @@ pub use idempotency::{
     Idempotent, KeyUse,
 };
 pub use informational::Informational;
+#[cfg(feature = "digest-problem-types")]
+pub use integrity::CheckIntegrity;
 #[cfg(feature = "live-ranges")]
 pub use live::LiveContent;
 #[cfg(feature = "memento")]
