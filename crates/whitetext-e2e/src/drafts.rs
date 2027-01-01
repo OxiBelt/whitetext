@@ -2,8 +2,9 @@
 //! (draft-ietf-httpbis-resumable-upload-16), `Unencoded-Digest`
 //! (draft-ietf-httpbis-unencoded-digest-05), `No-Vary-Search`
 //! (draft-ietf-httpbis-no-vary-search-11), 419 (Purpose Declined,
-//! draft-ietf-httpbis-pre-denied-01) and the problem types of digest fields
-//! (draft-ietf-httpapi-digest-fields-problem-types-06).
+//! draft-ietf-httpbis-pre-denied-01), the problem types of digest fields
+//! (draft-ietf-httpapi-digest-fields-problem-types-06) and `Idempotency-Key`
+//! (draft-ietf-httpapi-idempotency-key-header-09, [`idempotency`]).
 //!
 //! `drafts-server <protocol> <port>` serves, behind
 //! [`DeclinePurpose::prefetch`] and [`ResumableUploads`] (upload resources
@@ -18,12 +19,15 @@
 //!   digests that are invalid or do not match, and unsupported algorithms;
 //! - `GET /search`: a response numbered by a counter, fresh for a minute,
 //!   with `No-Vary-Search: params=("utm")`;
+//! - `POST /orders`: orders that are placed once ([`idempotency`]);
 //! - `OPTIONS`: 204; any other `GET`: [`BODY`].
 //!
-//! `drafts-client <protocol> <base> <all | upload>` checks them from the
-//! whitetext client and prints `PASS <check>` or `FAIL <check>: <why>` for
-//! each; `upload` runs the upload checks only (through a reverse proxy).
+//! `drafts-client <protocol> <base> <all | upload | idempotency>` checks
+//! them from the whitetext client and prints `PASS <check>` or `FAIL
+//! <check>: <why>` for each; `upload` and `idempotency` run only these checks
+//! (through a reverse proxy).
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -35,11 +39,11 @@ use whitetext::security::digest_fields::IntegrityField;
 use whitetext::security::digest_fields::problem::DigestProblem;
 use whitetext::server::{CheckIntegrity, DeclinePurpose, ResumableUploads, Service};
 use whitetext::{
-    Body, HeaderMap, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
-    StatusCode, Uri, pre_denied,
+    Body, HeaderMap, HeaderName, HeaderValue, Method, PathAndQuery, Request, RequestHead, Response,
+    ResponseHead, StatusCode, Uri, pre_denied,
 };
 
-use crate::{BODY, transport};
+use crate::{BODY, idempotency, transport};
 
 /// How long the client may take for all its checks.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -68,7 +72,19 @@ pub(crate) async fn server(protocol: &str, port: u16) -> Result<(), Failure> {
         .await
         .map_err(|error| format!("cannot listen on port {port}: {error}"))?;
     eprintln!("drafts server on port {port}");
-    let uploads = ResumableUploads::new(route, UPLOADS).progress_interval(64 * 1024);
+    let orders = Arc::new(idempotency::orders()?);
+    let service = move |request: Request<Body>| {
+        let orders = Arc::clone(&orders);
+        async move {
+            let path = request.head.path.as_ref().map(PathAndQuery::path);
+            if path == Some(idempotency::PATH) {
+                orders.call(request).await
+            } else {
+                route(request).await
+            }
+        }
+    };
+    let uploads = ResumableUploads::new(service, UPLOADS).progress_interval(64 * 1024);
     server
         .serve(DeclinePurpose::prefetch(uploads))
         .await
@@ -357,17 +373,20 @@ async fn search(protocol: &str, base: &str) -> Result<(), Failure> {
 }
 
 pub(crate) async fn client(protocol: &str, base: &str, set: &str) -> Result<(), Failure> {
-    let all = match set {
-        "all" => true,
-        "upload" => false,
-        _ => return Err(format!("unknown check set `{set}`")),
-    };
+    if !matches!(set, "all" | "upload" | "idempotency") {
+        return Err(format!("unknown check set `{set}`"));
+    }
+    let all = set == "all";
     let checks = async {
         let client = transport::client(protocol)?.build();
-        let mut results = vec![
-            ("upload optimistic", upload(&client, base, false, all).await),
-            ("upload careful", upload(&client, base, true, all).await),
-        ];
+        let mut results = Vec::new();
+        if all || set == "upload" {
+            results.push(("upload optimistic", upload(&client, base, false, all).await));
+            results.push(("upload careful", upload(&client, base, true, all).await));
+        }
+        if all || set == "idempotency" {
+            results.push(("idempotency-key", idempotency::client(&client, base).await));
+        }
         if all {
             results.push(("prefetch", prefetch(&client, base).await));
             results.push(("unencoded-digest", digest(&client, base).await));

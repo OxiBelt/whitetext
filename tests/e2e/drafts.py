@@ -2,20 +2,22 @@
 uploads (draft-ietf-httpbis-resumable-upload-16), `Unencoded-Digest`
 (draft-ietf-httpbis-unencoded-digest-05), `No-Vary-Search`
 (draft-ietf-httpbis-no-vary-search-11), 419 (Purpose Declined,
-draft-ietf-httpbis-pre-denied-01) and the problem types of digest fields
-(draft-ietf-httpapi-digest-fields-problem-types-06), over TCP and TLS:
+draft-ietf-httpbis-pre-denied-01), the problem types of digest fields
+(draft-ietf-httpapi-digest-fields-problem-types-06) and `Idempotency-Key`
+(draft-ietf-httpapi-idempotency-key-header-09), over TCP and TLS:
 
 - `whitetext -> whitetext`: `whitetext-e2e drafts-client ... all` against
   `whitetext-e2e drafts-server` (`crates/whitetext-e2e/src/drafts.rs`),
   reachable as `whitetext-drafts-<protocol>` on `PORT`: optimistic and careful
   uploads of 256 KiB, a prefetch declined with 419, `Unencoded-Digest` in
-  both directions, digests that the server refuses, and a cache serving an
-  equivalent URI;
+  both directions, digests that the server refuses, a cache serving an
+  equivalent URI, and an order that is placed once although the client gives
+  up its first tries;
 - `curl -> whitetext`: curl requests to the same server, one scenario per
   entry of `CURL_CHECKS`; the upload creation must show the 104 (Upload
   Resumption Supported) response with the upload resource;
 - `whitetext -> <suite> -> whitetext` and `curl -> <suite> -> whitetext`
-  (HTTP/1.1): the same uploads through the suite's reverse proxy on
+  (HTTP/1.1): the same uploads and orders through the suite's reverse proxy on
   `SUITE_PROXY_PORT` (`peer/nginx.conf`, `peer/httpd.conf`): httpd passes
   the 104 response on, nginx hides the interop version so that none is
   sent (`PROXY_INTERIM`); the uploads must complete either way. curl also
@@ -101,6 +103,46 @@ UPLOAD_FIELDS = (
     "--data-binary", BODY,
 )
 
+# The documentation that the refusals of `/orders` link to
+# (`crates/whitetext-e2e/src/idempotency.rs`).
+ORDER_DOCUMENTATION = "https://api.example.com/docs/idempotency"
+
+
+def order_checks(way: str, key: str) -> tuple[CurlCheck, ...]:
+    """The checks of `/orders`, in order: each works on what those before it
+    left behind. `way` and the UUID `key` keep the orders of the server's
+    clients apart."""
+    order = f"order {way}"
+
+    def check(
+        name: str, field: str | None, status: int, content: str = order, account: str = "curl",
+    ) -> CurlCheck:
+        args = ("--data-binary", content, "--header", f"X-Account: {account}")
+        if field is not None:
+            args += ("--header", f"Idempotency-Key: {field}")
+        name = f"idempotency-key {name}"
+        if status == 201:
+            return CurlCheck(
+                name, "/orders", args, status, f"order 1 of {content} for {account}\n",
+            )
+        return CurlCheck(
+            name, "/orders", args, status,
+            fields=(("content-type", "application/problem+json"),
+                    ("link", f'<{ORDER_DOCUMENTATION}>; rel="describedby"')),
+            contains=('"title":"Idempotency-Key is ', f'"type":"{ORDER_DOCUMENTATION}"'),
+        )
+
+    return (
+        check("missing", None, 400),
+        check("without quotes", key, 400),
+        check("not a UUID", '"order-1"', 400),
+        check("first", f'"{key}"', 201),
+        check("retry", f'"{key}"', 201),
+        check("reused", f'"{key}"', 422, content=f"another {way}"),
+        check("of another client", f'"{key}"', 201, account="other"),
+    )
+
+
 # Each curl check with the texts its whole output (interim responses
 # included, lowercase) must contain.
 CURL_CHECKS: tuple[tuple[CurlCheck, tuple[str, ...]], ...] = (
@@ -165,6 +207,7 @@ CURL_CHECKS: tuple[tuple[CurlCheck, tuple[str, ...]], ...] = (
         "no-vary-search", "/search?q=e2e&utm=x", (), 200, None,
         (("no-vary-search", 'params=("utm")'), ("cache-control", "max-age=60")),
     ), ()),
+    *((check, ()) for check in order_checks("direct", "8e03978e-40d5-43e8-bc93-6894a57f9324")),
 )
 
 # The checks through the suites' reverse proxy, with whether a 104 response
@@ -172,7 +215,13 @@ CURL_CHECKS: tuple[tuple[CurlCheck, tuple[str, ...]], ...] = (
 PROXY_CURL_CHECKS: tuple[tuple[CurlCheck, bool], ...] = (
     (CurlCheck("upload", "/files", UPLOAD_FIELDS, 201, files_answer(BODY)), True),
     (MISMATCHED, False),
+    *(
+        (check, False)
+        for check in order_checks("proxied", "5d0b2ab0-9f3c-4a49-8a1c-3f4f6b1f0c7e")
+    ),
 )
+# The checks of the whitetext client that run through the proxy too.
+PROXY_CLIENT_CHECKS = ("upload", "idempotency")
 # The texts each suite's proxy passes on from the 104 response: httpd
 # forwards interim responses; nginx forwards none but 100 and 103, so it
 # hides the interop version and the server sends no 104 (`peer/nginx.conf`).
@@ -203,7 +252,10 @@ def scenario_names(suite: str, protocols: list[str]) -> list[str]:
             f"curl -> whitetext ({protocol}, {check.name})" for check, _ in CURL_CHECKS
         )
         if protocol == "http1":
-            names.append(f"whitetext -> {suite} -> whitetext (http1, upload)")
+            names.extend(
+                f"whitetext -> {suite} -> whitetext (http1, {checks})"
+                for checks in PROXY_CLIENT_CHECKS
+            )
             names.extend(
                 f"curl -> {suite} -> whitetext (http1, {check.name})"
                 for check, _ in PROXY_CURL_CHECKS
@@ -296,11 +348,12 @@ def run(
         # Through the suite's reverse proxy, which speaks HTTP/1.1 to this
         # server.
         proxied = f"http://server:{SUITE_PROXY_PORT}"
-        client = docker(
-            "run", "--rm", *current.options, image,
-            "drafts-client", spec.capability, proxied, "upload",
-        )
-        result(next(names), client_failure(client))
+        for checks in PROXY_CLIENT_CHECKS:
+            client = docker(
+                "run", "--rm", *current.options, image,
+                "drafts-client", spec.capability, proxied, checks,
+            )
+            result(next(names), client_failure(client))
         for check, interim in PROXY_CURL_CHECKS:
             texts = PROXY_INTERIM[suite] if interim else ()
             curl_check(spec, proxied, next(names), check, texts)

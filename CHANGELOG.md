@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: `Idempotency-Key` between whitetext, and from
+  whitetext and curl through nginx and httpd: retries of an order that is
+  slower than the client's patience, and the refusals of
+  draft-ietf-httpapi-idempotency-key-header-09 §2.7.
 - Fuzzing: the target `idempotency` reads and writes `Idempotency-Key`
   fields, compares `idempotency::Ledger` with a model of its rules and
   checks the waits of `idempotency::Retries`.

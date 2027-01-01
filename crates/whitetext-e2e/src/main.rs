@@ -86,10 +86,10 @@
 //!   `data-server <protocol> <port>`: JSON and CBOR content ([`data`]);
 //! - `patch-client <protocol> <base>` and `patch-server <protocol> <port>`:
 //!   JSON Patch and JSON Merge Patch ([`patches`]);
-//! - `drafts-client <protocol> <base> <all | upload>` and
+//! - `drafts-client <protocol> <base> <all | upload | idempotency>` and
 //!   `drafts-server <protocol> <port>`: resumable uploads,
-//!   `Unencoded-Digest`, `No-Vary-Search` and 419 (Purpose Declined)
-//!   ([`drafts`]);
+//!   `Unencoded-Digest`, `No-Vary-Search`, 419 (Purpose Declined) and
+//!   `Idempotency-Key` ([`drafts`]);
 //! - `strict-client <protocol> <cleartext base> <TLS base> <file>`,
 //!   `strict-server <protocol> <cleartext port> <TLS port>`, `hsts-client
 //!   <protocol> <cleartext base> <TLS base>` and `hint-client <protocol>
@@ -129,6 +129,7 @@ mod fields;
 mod forms;
 mod groupware;
 mod hints;
+mod idempotency;
 mod identity;
 mod markings;
 mod patches;
@@ -235,7 +236,7 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      data-server <protocol> <port> | \
                      patch-client <protocol> <base> | \
                      patch-server <protocol> <port> | \
-                     drafts-client <protocol> <base> <all | upload> | \
+                     drafts-client <protocol> <base> <all | upload | idempotency> | \
                      drafts-server <protocol> <port> | \
                      strict-client <protocol> <cleartext base> <TLS base> <file> | \
                      strict-server <protocol> <cleartext port> <TLS port> | \
