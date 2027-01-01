@@ -237,6 +237,16 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_drafts::draft_fields,
     ),
     (
+        "byterange_patch",
+        crate::byterange_patch,
+        crate::seeds_drafts::byterange_patch,
+    ),
+    (
+        "byterange_upload",
+        crate::byterange_upload,
+        crate::seeds_drafts::byterange_upload,
+    ),
+    (
         "upload_state",
         crate::upload_state,
         crate::seeds_drafts::upload_state,

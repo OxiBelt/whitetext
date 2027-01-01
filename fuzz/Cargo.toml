@@ -23,6 +23,7 @@ whitetext-core = { path = "../crates/whitetext-core", features = [
   "api-catalog",
   "auth",
   "bhttp",
+  "byterange-patch",
   "cache",
   "cache-groups",
   "cache-status",
@@ -625,6 +626,20 @@ bench = false
 [[bin]]
 name = "draft_fields"
 path = "fuzz_targets/draft_fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "byterange_patch"
+path = "fuzz_targets/byterange_patch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "byterange_upload"
+path = "fuzz_targets/byterange_upload.rs"
 test = false
 doc = false
 bench = false

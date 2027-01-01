@@ -79,6 +79,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
   the Context IDs of one end of a tunnel, which maps the markings of
   packets to them and back. The draft has no capsule type numbers yet:
   `CapsuleTypes` holds experimental ones and takes others.
+- Fuzzing: the targets `byterange_patch`, byte range patches
+  (draft-ietf-httpapi-patch-byterange-05) in pieces, written again and
+  applied, and `byterange_upload`, uploads in segments to a server that
+  fails.
 - `whitetext`: with `h1` and the `byterange-patch` feature,
   `Client::upload_in_segments` uploads a file, or anything else that can be
   read and sought, in segments (draft-ietf-httpapi-patch-byterange-05 §6),
