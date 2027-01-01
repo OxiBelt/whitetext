@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: WebTransport sessions in the server, with the feature
+  `webtransport`. `server::Builder::webtransport` announces them on HTTP/2
+  connections over TLS that can carry them, and a service takes a request
+  with `webtransport::Accept`, which checks the `Origin` field against
+  `webtransport::AllowedOrigins`, chooses an application protocol and yields
+  a `webtransport::WebTransport`. The feature now enables `origin`.
 - `whitetext`: the `webtransport` feature, WebTransport over HTTP/2 on Tokio
   (draft-ietf-webtrans-http2-16), off by default. `Client::webtransport`
   and `Client::webtransport_with` open sessions on the HTTP/2 connection to

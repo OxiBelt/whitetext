@@ -153,8 +153,8 @@
 //! only (it enables `tls`); `webtransport` adds `whitetext::webtransport`,
 //! WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16) without I/O, and
 //! with `h1` its sessions on Tokio (`webtransport::WebTransport`), which
-//! `client::Client::webtransport` opens, over TLS only (it enables `tls`);
-//! `connect-tcp` adds
+//! `client::Client::webtransport` opens and `webtransport::Accept` accepts,
+//! over TLS only (it enables `tls`); `connect-tcp` adds
 //! `whitetext::connect_tcp`, template-driven TCP proxying
 //! (draft-ietf-httpbis-connect-tcp-18), and with `h1`
 //! `client::Client::connect_tcp` and `server::TcpProxy`; `bhttp` adds
