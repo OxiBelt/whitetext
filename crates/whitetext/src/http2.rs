@@ -499,7 +499,8 @@ pub(crate) fn reset_error(code: whitetext_h2::frame::ErrorCode) -> Error {
 /// The code to reset a stream with when its outgoing body failed with
 /// `error`: `CONNECT_ERROR` when this side aborted a CONNECT-TCP tunnel
 /// ([`ErrorKind::TunnelAborted`]), such as after its TCP connection was
-/// reset (RFC 9113 §8.5, draft-ietf-httpbis-connect-tcp-18 §3.5), and
+/// reset (RFC 9113 §8.5, draft-ietf-httpbis-connect-tcp-18 §3.5), that of
+/// the error with which the peer of a WebTransport session ended it, and
 /// `default` for any other failure, including a reset with
 /// `CONNECT_ERROR` that came from a peer, so that its code does not cross
 /// hops.
@@ -510,6 +511,10 @@ pub(crate) fn reset_code(
     match error.kind() {
         #[cfg(feature = "connect-tcp")]
         ErrorKind::TunnelAborted => whitetext_h2::frame::ErrorCode::CONNECT_ERROR,
+        #[cfg(feature = "webtransport")]
+        ErrorKind::WebTransport(whitetext_core::webtransport::CloseReason::Error(error)) => {
+            whitetext_h2::webtransport::error_code(error.kind())
+        }
         _ => default,
     }
 }

@@ -66,6 +66,19 @@ pub struct Config {
     /// [`Connection::peer_enables_connect_protocol`]: super::Connection::peer_enables_connect_protocol
     #[cfg(feature = "extended-connect")]
     pub enable_connect_protocol: bool,
+    /// WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16): the flow
+    /// control limits with which sessions start, sent as settings (§4.3.1)
+    /// if they are not 0. Those above 2^32 - 1 are lowered to that.
+    ///
+    /// A server with it also accepts extended `CONNECT` requests, as with
+    /// [`enable_connect_protocol`](Self::enable_connect_protocol), and sends
+    /// `SETTINGS_WT_ENABLED` 1. A client needs it only to give limits; it
+    /// may ask for sessions if
+    /// [`Connection::peer_enables_webtransport`] says so. Default `None`.
+    ///
+    /// [`Connection::peer_enables_webtransport`]: super::Connection::peer_enables_webtransport
+    #[cfg(feature = "webtransport")]
+    pub webtransport: Option<whitetext_core::webtransport::Limits>,
     /// The initial origin of a client's Origin Set (RFC 8336 §2.3), on an
     /// `h2` connection that does not go through a proxy; see
     /// [`OriginSet::new`](crate::origin::OriginSet::new). With one, the
@@ -116,6 +129,8 @@ impl Default for Config {
             max_empty_frames: 100,
             #[cfg(feature = "extended-connect")]
             enable_connect_protocol: false,
+            #[cfg(feature = "webtransport")]
+            webtransport: None,
             #[cfg(feature = "origin-frame")]
             initial_origin: None,
             #[cfg(feature = "secondary-certificates")]
@@ -136,6 +151,13 @@ impl Config {
         self.connection_window_size = self
             .connection_window_size
             .clamp(DEFAULT_INITIAL_WINDOW_SIZE, frame::MAX_WINDOW_SIZE);
+        #[cfg(feature = "webtransport")]
+        if let Some(limits) = self.webtransport {
+            self.webtransport = Some(super::webtransport::clamp(limits));
+            // §3.1: a server that supports WebTransport must allow extended
+            // `CONNECT`.
+            self.enable_connect_protocol = true;
+        }
         self
     }
 
@@ -168,6 +190,10 @@ impl Config {
         #[cfg(feature = "extended-connect")]
         if role == Role::Server && self.enable_connect_protocol {
             settings.push(Setting::new(SettingId::ENABLE_CONNECT_PROTOCOL, 1));
+        }
+        #[cfg(feature = "webtransport")]
+        if let Some(limits) = self.webtransport {
+            settings.extend(super::webtransport::settings(role, limits));
         }
         #[cfg(feature = "secondary-certificates")]
         if self.server_certificates {
