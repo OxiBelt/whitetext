@@ -228,6 +228,16 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_proxy::connect_ip_routes,
     ),
     (
+        "datagram_compression_packets",
+        crate::datagram_compression_packets,
+        crate::seeds_proxy::datagram_compression_packets,
+    ),
+    (
+        "datagram_compression_tunnel",
+        crate::datagram_compression_tunnel,
+        crate::seeds_proxy::datagram_compression_tunnel,
+    ),
+    (
         "webtransport_capsules",
         crate::webtransport_capsules,
         crate::seeds_proxy::webtransport_capsules,
