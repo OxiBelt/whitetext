@@ -213,6 +213,8 @@ mod signatures;
 mod tls;
 #[cfg(feature = "resumable-upload")]
 mod upload;
+#[cfg(feature = "webtransport")]
+mod webtransport;
 #[cfg(feature = "well-known")]
 mod well_known;
 
@@ -416,6 +418,9 @@ pub struct Config {
     /// The HTTP/2 settings, when HTTP/2 is accepted.
     #[cfg(feature = "h2")]
     pub(crate) http2: Option<whitetext_h2::Config>,
+    /// The settings of WebTransport sessions, when they are accepted.
+    #[cfg(feature = "webtransport")]
+    webtransport: Option<whitetext_core::webtransport::Config>,
     /// The alternative services advertised, and their field value.
     #[cfg(feature = "alt-svc")]
     pub(crate) alt_svc: Option<(whitetext_core::alt_svc::AltSvc, whitetext_core::HeaderValue)>,
@@ -439,6 +444,8 @@ impl Default for Config {
             date_header: true,
             #[cfg(feature = "h2")]
             http2: Some(whitetext_h2::Config::default()),
+            #[cfg(feature = "webtransport")]
+            webtransport: None,
             #[cfg(feature = "alt-svc")]
             alt_svc: None,
             #[cfg(all(feature = "origin-frame", feature = "tls"))]
@@ -461,6 +468,8 @@ impl std::fmt::Debug for Config {
             .field("date_header", &self.date_header);
         #[cfg(feature = "h2")]
         f.field("http2", &self.http2);
+        #[cfg(feature = "webtransport")]
+        f.field("webtransport", &self.webtransport);
         #[cfg(feature = "alt-svc")]
         f.field("alt_svc", &self.alt_svc.as_ref().map(|(a, _)| a));
         #[cfg(all(feature = "origin-frame", feature = "tls"))]
