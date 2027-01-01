@@ -14,14 +14,12 @@ use super::{IpEvent, IpSender, IpTunnel, PacketDevice};
 use crate::activity::Activity;
 use crate::capsule::Capsule;
 use crate::error::{Error, ErrorKind};
+use crate::relay::{End, join};
 
 /// Room for any IP packet.
 pub(crate) const MAX_PACKET: usize = 65_535;
 /// How many messages of this end wait to be written.
 pub(crate) const CONTROL_QUEUE: usize = 16;
-/// How long a tunnel that is ending waits for what it is writing, before
-/// it is aborted instead, and then for the peer's end.
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How many ICMP errors go to the peer at once, and how often another may
 /// (RFC 4443 §2.4 (f)).
 const ICMP_BURST: u32 = 10;
@@ -127,17 +125,6 @@ pub(crate) enum Outgoing {
     Capsule(Capsule),
 }
 
-/// What ends a tunnel besides its two ends.
-pub(crate) struct End<'a, F> {
-    /// The times of the tunnel's packets.
-    pub(crate) activity: &'a Activity,
-    /// How long it may go without one.
-    pub(crate) idle: Option<Duration>,
-    /// Completes when the tunnel has to end, whether or not the peer reads
-    /// what it is sent.
-    pub(crate) closed: F,
-}
-
 /// Runs a tunnel: `reader`, which handles what arrives, and a writer that
 /// sends the messages of `control` and the packets of `device`. Ends when
 /// `reader` does, `device` closes, or `end` says. The tunnel is then
@@ -149,11 +136,7 @@ pub(crate) async fn run<D: PacketDevice>(
     reader: impl Future<Output = Result<(), Error>>,
     end: End<'_, impl Future<Output = ()>>,
 ) -> Result<(), Error> {
-    let End {
-        activity,
-        idle,
-        closed,
-    } = end;
+    let activity = end.activity;
     let stop = Notify::new();
     let writer = async {
         let mut buf = vec![0; MAX_PACKET];
@@ -182,36 +165,7 @@ pub(crate) async fn run<D: PacketDevice>(
         }
         sender.finish().await
     };
-    tokio::pin!(writer, reader);
-    let ended = tokio::select! {
-        written = &mut writer => return close(written, reader).await,
-        read = &mut reader => {
-            read?;
-            true
-        }
-        () = activity.expire(idle) => false,
-        () = closed => false,
-    };
-    stop.notify_one();
-    let written = tokio::time::timeout(CLOSE_TIMEOUT, writer)
-        .await
-        .unwrap_or(Err(ErrorKind::ConnectionClosed.into()));
-    if ended {
-        return written;
-    }
-    close(written, reader).await
-}
-
-/// Once this end finished its direction, waits for the peer to finish the
-/// other, for a while: dropping the tunnel before would reset an HTTP/2
-/// stream. What goes wrong then no longer matters.
-async fn close(
-    written: Result<(), Error>,
-    reader: impl Future<Output = Result<(), Error>>,
-) -> Result<(), Error> {
-    written?;
-    let _ = tokio::time::timeout(CLOSE_TIMEOUT, reader).await;
-    Ok(())
+    join(writer, reader, &stop, end).await
 }
 
 enum Next {
@@ -258,6 +212,7 @@ mod tests {
 
     use super::*;
     use crate::capsule::{Config, Tunnel};
+    use crate::relay::CLOSE_TIMEOUT;
     use crate::tunnel::Transport;
 
     /// A device without packets.

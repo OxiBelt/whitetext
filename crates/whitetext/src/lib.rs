@@ -152,8 +152,10 @@
 //! carry the packets of the application or of its TUN interface, over TLS
 //! only (it enables `tls`); `connect-ethernet` adds
 //! `whitetext::connect_ethernet`, proxying Ethernet frames in HTTP
-//! (draft-ietf-masque-connect-ethernet-18); `webtransport` adds
-//! `whitetext::webtransport`, WebTransport over HTTP/2
+//! (draft-ietf-masque-connect-ethernet-18), and with `h1`
+//! `client::Client::connect_ethernet`, whose tunnels carry the frames of the
+//! application or of its TAP interface, over TLS only (it enables `tls`);
+//! `webtransport` adds `whitetext::webtransport`, WebTransport over HTTP/2
 //! (draft-ietf-webtrans-http2-16) without I/O, and with `h1` its sessions on
 //! Tokio (`webtransport::WebTransport`), which
 //! `client::Client::webtransport` opens and `webtransport::Accept` accepts,
@@ -283,7 +285,11 @@
 
 #[cfg(all(
     feature = "h1",
-    any(feature = "connect-ip", feature = "connect-udp-ecn-dscp")
+    any(
+        feature = "connect-ip",
+        feature = "connect-ethernet",
+        feature = "connect-udp-ecn-dscp"
+    )
 ))]
 mod activity;
 #[cfg(feature = "bhttp")]
@@ -335,6 +341,11 @@ pub mod patch;
 pub mod proxy_status;
 #[cfg(all(feature = "forwarded", feature = "h1"))]
 mod random;
+#[cfg(all(
+    feature = "h1",
+    any(feature = "connect-ip", feature = "connect-ethernet")
+))]
+mod relay;
 #[cfg(feature = "h1")]
 pub mod server;
 #[cfg(feature = "tls")]
