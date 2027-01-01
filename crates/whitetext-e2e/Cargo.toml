@@ -116,6 +116,7 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     # The TLS early data scenarios (src/early_data.rs).
     "early-data",
     # The Internet-Draft scenarios (src/drafts.rs).
+    "digest-problem-types",
     "no-vary-search",
     "pre-denied",
     "resumable-upload",
