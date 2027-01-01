@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-security`: the `digest-problem-types` feature adds
+  `digest_fields::problem` (draft-ietf-httpapi-digest-fields-problem-types-06),
+  the problem types with which a server tells that digest fields of a request
+  use unsupported algorithms, have invalid digests or do not match the
+  content. `DigestProblem` finds these problems in a header or trailer
+  section and is written to and read from `ProblemDetails`. `whitetext` has
+  the feature too.
 - Docker end-to-end tests: IP tunnels (`tests/e2e/tunnels.py`) between TUN
   interfaces of the kernel, over HTTPS, h2 and nginx or httpd.
   `whitetext-e2e` gets the commands `ip-server` and `ip-client`.
