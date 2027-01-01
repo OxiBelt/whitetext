@@ -44,12 +44,12 @@
 //!   `schedule-client <protocol> <base>` ([`schedule`]), over `http/1.1`
 //!   and `h2c`;
 //! - `proxy-server <protocol> <port>`,
-//!   `udp-client <protocol> <template> <target>` and
+//!   `udp-client <protocol> <template> <target> [compressed]` and
 //!   `tcp-client <protocol> <template> <target>`: the proxy and tunnel
 //!   scenarios ([`proxy`]), and `udp-ecn-client`, with the same arguments,
 //!   ECN and DSCP in UDP tunnels ([`markings`]);
 //! - `ip-server <protocol> <port> <stack>` and
-//!   `ip-client <protocol> <template> <stack>`: IP proxying
+//!   `ip-client <protocol> <template> <stack> [compressed]`: IP proxying
 //!   ([`tunnels`]);
 //! - `semantics-client <protocol> <base>` and
 //!   `semantics-server <protocol> <port>`: conditional requests, ranges,
@@ -207,7 +207,7 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      carddav-client <protocol> <base> <whitetext | radicale> | \
                      schedule-client <protocol> <base> | \
                      ip-server <protocol> <port> <stack> | \
-                     ip-client <protocol> <template> <stack> | \
+                     ip-client <protocol> <template> <stack> [compressed] | \
                      semantics-client <protocol> <base> | \
                      caching-client <protocol> <base> | \
                      semantics-server <protocol> <port> | \
@@ -347,10 +347,15 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
-        ["udp-client", protocol, template, target] => match check_proxy_protocol(protocol) {
-            Ok(()) => runtime(proxy::udp_client(protocol, template, target)),
-            Err(code) => code,
-        },
+        ["udp-client", protocol, template, target, compressed @ ..]
+            if matches!(compressed, [] | ["compressed"]) =>
+        {
+            let compressed = !compressed.is_empty();
+            match check_proxy_protocol(protocol) {
+                Ok(()) => runtime(proxy::udp_client(protocol, template, target, compressed)),
+                Err(code) => code,
+            }
+        }
         ["udp-ecn-client", protocol, template, target] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(markings::client(protocol, template, target)),
             Err(code) => code,
@@ -365,10 +370,15 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
-        ["ip-client", protocol, template, stack] => match check_proxy_protocol(protocol) {
-            Ok(()) => runtime(show(tunnels::client(protocol, template, stack))),
-            Err(code) => code,
-        },
+        ["ip-client", protocol, template, stack, compressed @ ..]
+            if matches!(compressed, [] | ["compressed"]) =>
+        {
+            let compressed = !compressed.is_empty();
+            match check_proxy_protocol(protocol) {
+                Ok(()) => runtime(show(tunnels::client(protocol, template, stack, compressed))),
+                Err(code) => code,
+            }
+        }
         ["semantics-client", protocol, base] => match check_protocol(protocol) {
             Ok(()) => runtime(report(semantics::client(protocol, base))),
             Err(code) => code,

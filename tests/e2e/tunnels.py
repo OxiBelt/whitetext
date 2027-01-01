@@ -30,6 +30,10 @@ requires, and over HTTP/1.1 through the suite's proxy, which ends TLS and
 passes `Upgrade: connect-ip` on in cleartext (`peer/nginx.conf`,
 `peer/httpd.conf`). Neither proxy passes on HTTP/2 extended `CONNECT`.
 
+Each tunnel runs once as it is and once with compressed datagrams
+(draft-ietf-masque-http-datagram-compression-02), where the kernels check
+the packets that the ends restored.
+
 `e2e.py run` calls `run()` after the client identity scenarios.
 """
 
@@ -60,6 +64,8 @@ SUITE_PROXY_PORT = 8445
 SUITE_PROTOCOL = "http1-tls"
 TEMPLATE_PATH = "/.well-known/masque/ip/{target}/{ipproto}/"
 REFUSAL = "502 destination_ip_prohibited"
+# What the client prints when the proxy agreed to compress.
+COMPRESSED = " compressed mtu 65535"
 # What each check gives, by IP version: the type and code of ICMP errors.
 RESULTS = {
     4: {
@@ -83,20 +89,27 @@ class Scenario:
     port: int
     # The host of the client's interface.
     source: str
+    # Whether the datagrams are compressed.
+    compressed: bool = False
 
 
 def scenarios(suite: str, protocols: list[str]) -> list[Scenario]:
     """The scenarios of the suite's `protocols`."""
-    result = [
-        Scenario(f"whitetext -> whitetext ({protocol}, connect-ip)", protocol,
-                 f"ip-{protocol}", PORT, f"ip-source-{protocol}")
-        for protocol in PROTOCOLS if protocol in protocols
-    ]
-    if SUITE_PROTOCOL in protocols:
-        result.append(Scenario(
-            f"whitetext -> {suite} -> whitetext ({SUITE_PROTOCOL}, connect-ip)",
-            SUITE_PROTOCOL, "server", SUITE_PROXY_PORT, "ip-source-suite",
-        ))
+    result = []
+    for compressed in (False, True):
+        label = "connect-ip, compressed" if compressed else "connect-ip"
+        suffix = "-compressed" if compressed else ""
+        result += [
+            Scenario(f"whitetext -> whitetext ({protocol}, {label})", protocol,
+                     f"ip-{protocol}", PORT, f"ip-source-{protocol}{suffix}", compressed)
+            for protocol in PROTOCOLS if protocol in protocols
+        ]
+        if SUITE_PROTOCOL in protocols:
+            result.append(Scenario(
+                f"whitetext -> {suite} -> whitetext ({SUITE_PROTOCOL}, {label})",
+                SUITE_PROTOCOL, "server", SUITE_PROXY_PORT, f"ip-source-suite{suffix}",
+                compressed,
+            ))
     return result
 
 
@@ -106,20 +119,23 @@ def servers(protocols: list[str]) -> list[str]:
     return used + ([BACKEND] if SUITE_PROTOCOL in protocols else [])
 
 
-def expected(version: str, ipv6: bool) -> str:
+def expected(version: str, ipv6: bool, compressed: bool = False) -> str:
     """The output of the client."""
-    lines = [REFUSAL, version]
+    lines = [REFUSAL, version + (COMPRESSED if compressed else "")]
     for ip in (4, 6) if ipv6 else (4,):
         lines += [f"{ip} {check}: {result}" for check, result in RESULTS[ip].items()]
     return "\n".join(lines) + "\n"
 
 
-def check(version: str, ipv6: bool, status: int, output: str, errors: str) -> str | None:
+def check(
+    version: str, ipv6: bool, compressed: bool, status: int, output: str, errors: str
+) -> str | None:
     """Check a client's result; the failure, or None."""
     if status != 0:
         return f"ip-client exited with {status}: {errors.strip()}"
-    if output != expected(version, ipv6):
-        return f"read {output!r}, expected {expected(version, ipv6)!r}"
+    wanted = expected(version, ipv6, compressed)
+    if output != wanted:
+        return f"read {output!r}, expected {wanted!r}"
     return None
 
 
@@ -195,8 +211,9 @@ def run(
             image, "ip-client", spec.capability,
             f"https://{scenario.host}:{scenario.port}{TEMPLATE_PATH}",
             f"{scenario.source}:{STACK_PORT}",
+            *(("compressed",) if scenario.compressed else ()),
         )
-        failure = check(spec.version, ipv6, *result)
+        failure = check(spec.version, ipv6, scenario.compressed, *result)
         if failure is None:
             log(f"PASS {scenario.name}")
         else:

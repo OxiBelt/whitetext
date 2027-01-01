@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: UDP and IP tunnels with compressed datagrams,
+  directly and through nginx or httpd. The commands `udp-client` and
+  `ip-client` of `whitetext-e2e` take `compressed`.
 - Fuzzing: the targets `datagram_compression_packets`, the parts of
   datagram compression one by one, and `datagram_compression_tunnel`, two
   ends that compress and whose capsules cross.

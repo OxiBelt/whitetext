@@ -92,6 +92,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "connect-tcp",
     "connect-udp",
     "connect-udp-ecn-dscp",
+    # The compressed tunnels.
+    "datagram-compression",
     "forwarded",
     "proxy-status",
     "well-known",

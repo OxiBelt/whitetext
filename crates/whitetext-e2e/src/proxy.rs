@@ -14,7 +14,9 @@
 //!   which sends every datagram back prefixed with `echo:`, and to that of
 //!   [`crate::markings`], as the proxy keeps ECN and DSCP for clients that
 //!   ask for it (draft-ietf-masque-connect-udp-ecn-dscp-02); other
-//!   destinations are prohibited;
+//!   destinations are prohibited. The datagrams of other clients are
+//!   compressed if they ask for that
+//!   (draft-ietf-masque-http-datagram-compression-02);
 //! - `server::TcpProxy` (draft-ietf-httpbis-connect-tcp-18) with the
 //!   default template: TCP tunnels to the echo peer of the container,
 //!   `127.0.0.1:`[`TCP_ECHO_PORT`], which sends `echo:` and then every
@@ -33,6 +35,9 @@
 //! `udp-client <protocol> <template> <target>` opens a UDP tunnel through
 //! the proxy of `template` to `target`, sends [`crate::BODY`] and prints
 //! the echo, a newline and the HTTP version of the tunnel (`1.1` or `2`).
+//! With a last argument `compressed`, it sends the body [`COMPRESSED`]
+//! times with a number before it, checks every echo, and that both ends
+//! had contexts for the datagrams.
 //!
 //! `tcp-client <protocol> <template> <target>` opens a TCP tunnel through
 //! the proxy of `template` to `target`, sends [`crate::BODY`] and
@@ -49,16 +54,20 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use whitetext::bhttp::{self, BinaryMessage, Framing};
+use whitetext::capsule::Config;
 use whitetext::cdn_loop::CdnInfo;
 use whitetext::client::Client;
 use whitetext::connect_tcp;
-use whitetext::connect_udp::{Target, Template};
+use whitetext::connect_udp::{self, Target, Template};
+use whitetext::datagram_compression::{
+    CompressedEvent, CompressedTunnel, DatagramCompression, Layout, Received,
+};
 use whitetext::forwarded::Forwarded;
 use whitetext::proxy_status::ProxyStatus;
 use whitetext::server::{DetectCdnLoop, Service, TcpProxy, UdpProxy, WellKnownRoutes};
 use whitetext::{
-    Body, ErrorKind, HeaderName, HeaderValue, Method, Request, Response, ResponseHead, StatusCode,
-    proxy_status,
+    Body, ErrorKind, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
+    StatusCode, proxy_status,
 };
 
 use crate::{markings, transport};
@@ -84,6 +93,9 @@ const UNREACHABLE: &str = "http://unreachable.invalid/";
 const MAX_MESSAGE: usize = 64 * 1024;
 /// How long the UDP and TCP clients wait for their echo.
 const UDP_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many datagrams the compressed tunnel echoes: the ends learn from
+/// the first ones.
+const COMPRESSED: usize = 20;
 
 /// Runs the proxy server of `protocol` on `port` until it fails.
 pub(crate) async fn server(protocol: &str, port: u16) -> ExitCode {
@@ -187,7 +199,8 @@ fn service(port: u16) -> Result<impl Service, String> {
         .ecn_dscp(markings::config())
         .allow(|addr: SocketAddr| {
             addr.ip().is_loopback() && [UDP_ECHO_PORT, markings::ECHO_PORT].contains(&addr.port())
-        });
+        })
+        .datagram_compression(DatagramCompression::new());
     let routes = WellKnownRoutes::new(udp)
         .document(WELL_KNOWN, "text/plain", WELL_KNOWN_BODY)
         .map_err(|error| error.to_string())?;
@@ -324,7 +337,12 @@ async fn gateway(request: Request<Body>) -> Response<Body> {
 
 /// Opens a UDP tunnel, sends [`crate::BODY`] and prints the echo and the
 /// HTTP version.
-pub(crate) async fn udp_client(protocol: &str, template: &str, target: &str) -> ExitCode {
+pub(crate) async fn udp_client(
+    protocol: &str,
+    template: &str,
+    target: &str,
+    compressed: bool,
+) -> ExitCode {
     let (template, target) = match (Template::parse(template), target.parse::<Target>()) {
         (Ok(template), Ok(target)) => (template, target),
         _ => {
@@ -340,6 +358,9 @@ pub(crate) async fn udp_client(protocol: &str, template: &str, target: &str) -> 
         }
     };
     let exchange = async {
+        if compressed {
+            return compressed_echo(&client, &template, &target).await;
+        }
         let mut tunnel = client
             .connect_udp(&template, &target)
             .await
@@ -374,6 +395,51 @@ pub(crate) async fn udp_client(protocol: &str, template: &str, target: &str) -> 
             ExitCode::SUCCESS
         }
     }
+}
+
+/// Sends [`crate::BODY`] over and over with the low-level tunnel, and
+/// returns the echo without the number. Fails if an echo is wrong or an end
+/// used no contexts.
+async fn compressed_echo(
+    client: &Client,
+    template: &Template,
+    target: &Target,
+) -> Result<Vec<u8>, String> {
+    let text = |error: whitetext::Error| format!("compressed tunnel: {error}");
+    let compression = DatagramCompression::new();
+    let uri = template.expand(target).map_err(|error| error.to_string())?;
+    let mut head = RequestHead::from_uri(Method::GET, uri);
+    compression.offer(Layout::Opaque, &mut head.headers);
+    let opened = client.open_tunnel(head, connect_udp::UPGRADE_TOKEN, Config::default());
+    let (tunnel, response) = opened.await.map_err(text)?;
+    let compressor = compression.client(Layout::Opaque, &response.headers);
+    let mut tunnel = CompressedTunnel::new(tunnel, compressor);
+    let (mut assigned, mut acknowledged) = (0, 0);
+    for n in 0..COMPRESSED {
+        let sent = format!("{n:02}{}", crate::BODY);
+        tunnel.send(sent.as_bytes()).await.map_err(text)?;
+        loop {
+            match tunnel.recv().await.ok_or("the tunnel closed")? {
+                Ok(CompressedEvent::Datagram { payload, .. }) => {
+                    if payload != format!("echo:{sent}").as_bytes() {
+                        return Err(format!("echo {n} is {payload:?}"));
+                    }
+                    break;
+                }
+                Ok(CompressedEvent::Context(Received::Assigned { .. })) => assigned += 1,
+                Ok(CompressedEvent::Context(Received::Acknowledged { .. })) => acknowledged += 1,
+                Ok(other) => return Err(format!("unexpected {other:?}")),
+                Err(error) => return Err(text(error)),
+            }
+        }
+    }
+    tunnel.finish().await.map_err(text)?;
+    if assigned == 0 || acknowledged == 0 {
+        return Err(format!(
+            "the proxy assigned {assigned} contexts and acknowledged {acknowledged}"
+        ));
+    }
+    Ok(format!("echo:{}", crate::BODY).into_bytes())
 }
 
 /// Opens a TCP tunnel, sends [`crate::BODY`] and `FINAL_DATA`, reads until

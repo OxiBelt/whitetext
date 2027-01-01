@@ -811,7 +811,7 @@ def check_proxy(scenario: Scenario, status: int, output: str, errors: str) -> st
         return proxy.check_status_fields(extension, version, status, output, errors)
     if extension == "bhttp":
         return proxy.check_bhttp(version, status, output, errors, BODY)
-    if extension == "connect-udp":
+    if extension in ("connect-udp", "connect-udp-compressed"):
         return proxy.check_udp(version, status, output, errors, BODY)
     if extension == "udp-ecn-dscp":
         return proxy.check_markings(version, status, output, errors)
@@ -967,9 +967,11 @@ def run_proxy(
         base = f"{spec.scheme}://{host}:{proxy.WHITETEXT_PORT}"
     image = whitetext_image(current.arch)
     extension = scenario.extension
-    if extension == "connect-udp":
+    if extension in ("connect-udp", "connect-udp-compressed"):
+        compressed = ("compressed",) if extension == "connect-udp-compressed" else ()
         return current.client(
-            image, "udp-client", capability, base + proxy.TEMPLATE_PATH, proxy.UDP_TARGET
+            image, "udp-client", capability, base + proxy.TEMPLATE_PATH, proxy.UDP_TARGET,
+            *compressed,
         )
     if extension == "udp-ecn-dscp":
         return current.client(

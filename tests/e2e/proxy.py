@@ -20,6 +20,9 @@ reachable as `whitetext-proxy-<protocol>` on port `WHITETEXT_PORT`:
   response, decoded here, which must be 200 with `BODY`;
 - `connect-udp`: `whitetext-e2e udp-client` opens a UDP tunnel through
   the peer to its own UDP echo and gets `echo:` and `BODY` back;
+- `connect-udp-compressed`: the same with 20 datagrams, which both ends
+  compress (draft-ietf-masque-http-datagram-compression-02); the client
+  checks every echo, and that both ends defined contexts;
 - `udp-ecn-dscp`: `whitetext-e2e udp-ecn-client` opens a UDP tunnel that
   keeps the ECN and DSCP bits to the peer's marked echo, which reads them
   from its packets and answers ECT(1) with CE; the bits that were sent,
@@ -34,7 +37,7 @@ reachable as `whitetext-proxy-<protocol>` on port `WHITETEXT_PORT`:
   `peer/httpd.conf`), to `/forwarded`, which the peer answers with the
   field as it parsed it.
 
-`connect-udp`, `udp-ecn-dscp` and `connect-tcp` also run through the suite's proxy with
+These tunnels also run through the suite's proxy with
 HTTP/1.1, over TCP and over TLS that the proxy ends, which passes the
 `Upgrade` on (nginx with `$http_upgrade`, httpd with
 `upgrade=connect-udp` and `upgrade=connect-tcp` on the templates' paths),
@@ -54,8 +57,8 @@ import re
 import subprocess
 
 PROXY_EXTENSIONS = (
-    "well-known", "cdn-loop", "proxy-status", "bhttp", "connect-udp", "udp-ecn-dscp",
-    "connect-tcp", "forwarded",
+    "well-known", "cdn-loop", "proxy-status", "bhttp", "connect-udp", "connect-udp-compressed",
+    "udp-ecn-dscp", "connect-tcp", "forwarded",
 )
 
 # The protocols of the scenarios.
@@ -102,7 +105,8 @@ def scenarios(suite: str, protocols: list[str]) -> list[tuple[str, str, str, str
         for client, extension in (
             ("curl", "well-known"), ("whitetext", "well-known"), ("curl", "cdn-loop"),
             ("curl", "proxy-status"), ("curl", "bhttp"), ("whitetext", "connect-udp"),
-            ("whitetext", "udp-ecn-dscp"), ("whitetext", "connect-tcp"),
+            ("whitetext", "connect-udp-compressed"), ("whitetext", "udp-ecn-dscp"),
+            ("whitetext", "connect-tcp"),
         ):
             result.append((
                 f"{client} -> whitetext ({protocol}, {extension})",
@@ -112,7 +116,8 @@ def scenarios(suite: str, protocols: list[str]) -> list[tuple[str, str, str, str
         if protocol not in SUITE_PROXY_PORTS:
             continue
         for client, extension in (
-            ("curl", "forwarded"), ("whitetext", "connect-udp"), ("whitetext", "udp-ecn-dscp"),
+            ("curl", "forwarded"), ("whitetext", "connect-udp"),
+            ("whitetext", "connect-udp-compressed"), ("whitetext", "udp-ecn-dscp"),
             ("whitetext", "connect-tcp"),
         ):
             result.append((
