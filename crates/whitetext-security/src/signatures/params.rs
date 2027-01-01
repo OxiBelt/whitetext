@@ -229,6 +229,13 @@ impl SignatureRequest {
         self
     }
 
+    /// Asks for no nonce. One is good for a single signature, but the rest of
+    /// a request can hold for others.
+    pub fn without_nonce(mut self) -> Self {
+        self.params.remove("nonce");
+        self
+    }
+
     /// Asks for the algorithm `alg`.
     pub fn with_alg(mut self, alg: Algorithm) -> Self {
         insert(&mut self.params, "alg", BareItem::String(alg.name().into()));
