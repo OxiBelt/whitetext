@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-security`: public keys as JSON Web Keys in the new `jwk` module
+  (feature `jwk`, also of `whitetext`, off by default). `Jwk` reads and
+  writes Ed25519, ECDSA P-256 and P-384 and RSA keys (RFC 7517, RFC 7518,
+  RFC 8037), converts them from and to the keys of the crypto provider and
+  computes their SHA-256 thumbprints (RFC 7638); `JwkSet` holds several.
+  Encodings that would give a key a second thumbprint and keys with a
+  private part are refused.
 - Docker end-to-end tests: WebTransport over HTTP/2
   (`tests/e2e/webtransport.py`) between whitetext and an implementation of
   its own on the Python h2 library. `whitetext-e2e` gets the commands

@@ -7,8 +7,8 @@ interface they share, the PRECIS username and password profiles
 (`precis`), the `Basic`, `Bearer`, `Digest`, SCRAM, HOBA, Mutual and
 `Concealed` authentication schemes (`basic`, `bearer`, `digest_auth`,
 `scram`, `hoba`, `mutual`, `concealed`), the `aes128gcm` content coding
-(`ece`), Digest Fields (`digest_fields`) and HTTP Message Signatures
-(`signatures`).
+(`ece`), Digest Fields (`digest_fields`), HTTP Message Signatures
+(`signatures`) and public keys as JSON Web Keys (`jwk`).
 Applications normally use it as `whitetext::security` through the
 [`whitetext`](https://crates.io/crates/whitetext) crate.
 

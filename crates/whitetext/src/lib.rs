@@ -232,8 +232,8 @@
 //! `whitetext-security` as `whitetext::security`, with the cryptography
 //! provider of the `rustcrypto` feature (on by default). Each mechanism is
 //! a feature of the same name that turns `security` on: `basic`, `bearer`,
-//! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
-//! `precis`, `scram` and `signatures`, and `unencoded-digest`
+//! `concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `jwk`,
+//! `mutual`, `precis`, `scram` and `signatures`, and `unencoded-digest`
 //! (draft-ietf-httpbis-unencoded-digest-05) and `digest-problem-types`
 //! (draft-ietf-httpapi-digest-fields-problem-types-06), which enable
 //! `digest-fields`. `digest-fields` adds `whitetext::integrity`, which adds
