@@ -276,10 +276,11 @@ impl Builder {
     /// tunnels and WebSocket handshakes. One that fails counts unless the
     /// server refused the connection, or the request as unprocessed. A request
     /// within the limits can still get a 429 (Too Many Requests) response,
-    /// which is returned: the client does not send it again. Only a 429 that
+    /// which is returned: the client does not send it again. Only a response that
     /// asks for another signature of the client as an agent
-    /// (`Builder::web_bot_auth`) is answered with a second request, which
-    /// keeps to the limits too and fails if it would wait for too long.
+    /// (`Builder::web_bot_auth`) is answered with a second request. That one
+    /// keeps to the limits too, and if it would wait for too long, the error
+    /// takes the place of the response.
     pub fn rate_limits(mut self, limits: RateLimits) -> Self {
         self.config.rate_limits = Some(limits);
         self
