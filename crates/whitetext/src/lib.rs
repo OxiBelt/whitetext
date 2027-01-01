@@ -160,7 +160,9 @@
 //! `client::Client::connect_tcp` and `server::TcpProxy`;
 //! `datagram-compression` adds `whitetext::datagram_compression`,
 //! compressing the HTTP Datagrams of tunnels
-//! (draft-ietf-masque-http-datagram-compression-02); `bhttp` adds
+//! (draft-ietf-masque-http-datagram-compression-02), and with `h1`
+//! `datagram_compression::CompressedTunnel` for capsule tunnels of any
+//! protocol; `bhttp` adds
 //! `whitetext::bhttp`, binary HTTP messages (RFC 9292) and their
 //! conversions from and to requests and responses, and with `h1`
 //! `client::Client::send_binary`;
@@ -312,6 +314,8 @@ pub mod connect_tcp;
 pub mod connect_udp;
 #[cfg(any(feature = "json", feature = "cbor"))]
 pub mod content;
+#[cfg(feature = "datagram-compression")]
+pub mod datagram_compression;
 #[cfg(feature = "ece")]
 pub mod encryption;
 mod error;

@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `h1` and the `datagram-compression` feature,
+  `datagram_compression::CompressedTunnel` compresses the datagrams of any
+  capsule tunnel over HTTP/1.1 and HTTP/2, with contexts that it sets up by
+  itself or that the application defines. `ErrorKind::DatagramContext`,
+  `DatagramContextRefused` and `PacketTooLong`.
 - `whitetext-core`: compressing HTTP Datagrams
   (draft-ietf-masque-http-datagram-compression-02) in the
   `datagram_compression` module and the `datagram-compression` feature
