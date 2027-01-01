@@ -66,10 +66,11 @@
 //! - `protection-server <protocol> <port> <host>` and
 //!   `protection-client <protocol> <base> <case>`: message signatures,
 //!   encrypted content, HOBA and Web Bot Auth ([`protection`], [`bots`]);
-//! - `connections-server <protocol> <port> <name> <any | strict | none>
-//!   <alternative> <origin>...` and `connections-client <protocol>
-//!   <off | address | origins> <on | off> <url>...`: alternative services
-//!   and connections that origins share ([`connections`]);
+//! - `connections-server <protocol> <port> <name>
+//!   <any | strict | none | certified> <alternative> <origin>...` and
+//!   `connections-client <protocol> <off | address | origins | certified>
+//!   <on | off> <url>...`: alternative services and connections that
+//!   origins share ([`connections`]);
 //! - `cookie-client <protocol> <base>` and
 //!   `cookie-server <protocol> <port>`: cookies ([`cookies`]);
 //! - `compression-client <protocol> <base> <codings>` and
@@ -213,8 +214,9 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      protection-client <protocol> <base> <case> | \
                      concealed-client <protocol> <url> <algorithm> <key ID> | \
                      connections-server <protocol> <port> <name> \
-                     <any | strict | none> <alternative> <origin>... | \
-                     connections-client <protocol> <off | address | origins> \
+                     <any | strict | none | certified> <alternative> <origin>... | \
+                     connections-client <protocol> \
+                     <off | address | origins | certified> \
                      <on | off> <url>... | \
                      cookie-client <protocol> <base> | \
                      cookie-server <protocol> <port> | \
