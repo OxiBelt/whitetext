@@ -6,6 +6,8 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Fuzzing: the target `connect_ip_dns`, the DNS and NAT64 configuration of
+  IP tunnels (draft-ietf-masque-connect-ip-dns-07).
 - `whitetext`: with `connect-ip-dns`, `connect_ip::IpNetwork` tells the
   clients of `server::IpProxy` their nameservers and NAT64 prefixes
   (draft-ietf-masque-connect-ip-dns-07), which `IpNetworkBuilder::dns` and

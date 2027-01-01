@@ -1,8 +1,8 @@
 //! Seeds of the proxy and tunnel targets (`proxy_fields`,
 //! `capsule_stream`, `connect_tcp_stream`, `masque_templates`,
 //! `udp_ecn_dscp`, `connect_ip_packets`, `connect_ip_link`,
-//! `connect_ip_routes`, `webtransport_capsules`, `webtransport_session`,
-//! `bhttp_message`).
+//! `connect_ip_routes`, `connect_ip_dns`, `webtransport_capsules`,
+//! `webtransport_session`, `bhttp_message`).
 
 use whitetext_core::webtransport::{Capsule, Direction, StreamId, encode_datagram, encode_stream};
 
@@ -262,6 +262,56 @@ pub(crate) fn connect_ip_link() -> Vec<Vec<u8>> {
         [&assign[..], &advertise, &udp, &forged].concat(),
         [&request[..], &assign, &probed].concat(),
         [&advertise[..], &site, &udp].concat(),
+    ]
+}
+
+pub(crate) fn connect_ip_dns() -> Vec<Vec<u8>> {
+    // The examples of the draft (§3.6, §4.3).
+    let full_tunnel = [
+        &[1, 0, 1, 0, 0, 18][..],
+        b"masque.example.org",
+        &[34, 0, 1, 0, 6, 2],
+        b"h2\x02h3",
+        &[0, 2, 0, 0, 0, 7, 0, 16],
+        b"/dns-query{?dns}",
+        &[1, 0, 0],
+    ]
+    .concat();
+    let split_tunnel = [
+        &[1, 0, 1, 1, 192, 0, 2, 33, 0, 0, 0, 1, 21][..],
+        b"internal.corp.example",
+        &[1, 12],
+        b"corp.example",
+    ]
+    .concat();
+    // A template that cuts the query off.
+    let mut cut = vec![1, 0, 1, 1, 192, 0, 2, 33, 0, 9];
+    cut.extend_from_slice(b"a.example\x14\x00\x01\x00\x03\x02h2");
+    cut.extend_from_slice(b"\x00\x07\x00\x09/{?dns:3}\x00\x00");
+    // An IPv4 address, an IPv6 one, then 64:ff9b::/96 and 2001:db8::/32.
+    let nat64 = [
+        &[192, 0, 2, 33][..],
+        &[0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0, 192, 0, 2, 1],
+        &[96, 0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0],
+        &[32, 0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0],
+    ]
+    .concat();
+    // One configuration with one nameserver without addresses, with alpn h2,
+    // no-default-alpn and dohpath, priority 1 and the name a.example, for
+    // corp.example.
+    let made = [
+        &[1, 1, 0, 3, 0, 1, 0, 1, 3, 8][..],
+        b"/q{?dns}",
+        &[1, 2, 0, 3, 1, 2, 2, 3, 0],
+    ]
+    .concat();
+    vec![
+        with(0, &full_tunnel),
+        with(0, &split_tunnel),
+        with(0, &[full_tunnel, split_tunnel].concat()),
+        with(0, &cut),
+        with(2, &nat64),
+        with(3, &made),
     ]
 }
 
