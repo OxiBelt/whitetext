@@ -1,8 +1,9 @@
 //! The Internet-Draft scenarios: resumable uploads
 //! (draft-ietf-httpbis-resumable-upload-16), `Unencoded-Digest`
 //! (draft-ietf-httpbis-unencoded-digest-05), `No-Vary-Search`
-//! (draft-ietf-httpbis-no-vary-search-11) and 419 (Purpose Declined,
-//! draft-ietf-httpbis-pre-denied-01).
+//! (draft-ietf-httpbis-no-vary-search-11), 419 (Purpose Declined,
+//! draft-ietf-httpbis-pre-denied-01) and the problem types of digest fields
+//! (draft-ietf-httpapi-digest-fields-problem-types-06).
 //!
 //! `drafts-server <protocol> <port>` serves, behind
 //! [`DeclinePurpose::prefetch`] and [`ResumableUploads`] (upload resources
@@ -13,6 +14,8 @@
 //! - `GET /digest`: [`BODY`] with the integrity fields that
 //!   `Want-*-Digest` ask for; `POST /digest`: checks the request's
 //!   integrity fields and answers `verified` or 400;
+//! - `POST /problems`: `intact`, behind [`CheckIntegrity`], which refuses
+//!   digests that are invalid or do not match, and unsupported algorithms;
 //! - `GET /search`: a response numbered by a counter, fresh for a minute,
 //!   with `No-Vary-Search: params=("utm")`;
 //! - `OPTIONS`: 204; any other `GET`: [`BODY`].
@@ -25,13 +28,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use whitetext::client::{Client, MemoryCache, UploadOptions};
-use whitetext::integrity::Integrity;
+use whitetext::integrity::{Integrity, read_problem};
 use whitetext::resumable_upload::upload_complete;
 use whitetext::security::crypto::rustcrypto::provider;
 use whitetext::security::digest_fields::IntegrityField;
-use whitetext::server::{DeclinePurpose, ResumableUploads};
+use whitetext::security::digest_fields::problem::DigestProblem;
+use whitetext::server::{CheckIntegrity, DeclinePurpose, ResumableUploads, Service};
 use whitetext::{
-    Body, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
+    Body, HeaderMap, HeaderName, HeaderValue, Method, Request, RequestHead, Response, ResponseHead,
     StatusCode, Uri, pre_denied,
 };
 
@@ -125,6 +129,13 @@ async fn route(request: Request<Body>) -> Response<Body> {
                 Err(error) => text(StatusCode::BAD_REQUEST, format!("{error}\n")),
             }
         }
+        (&Method::POST, "/problems") => {
+            CheckIntegrity::new(integrity(), intact)
+                .refuse_unsupported()
+                .refuse_unsupported_preferences()
+                .call(request)
+                .await
+        }
         (&Method::GET, "/search") => {
             let n = SEARCHES.fetch_add(1, Ordering::Relaxed);
             let mut response = text(StatusCode::OK, format!("search {n}\n"));
@@ -142,6 +153,12 @@ async fn route(request: Request<Body>) -> Response<Body> {
         (&Method::GET | &Method::HEAD, _) => text(StatusCode::OK, BODY),
         _ => text(StatusCode::METHOD_NOT_ALLOWED, ""),
     }
+}
+
+/// Answers once the content was read, whatever came of it.
+async fn intact(request: Request<Body>) -> Response<Body> {
+    let _ = request.body.collect_limited(UPLOAD_SIZE).await;
+    text(StatusCode::OK, "intact\n")
 }
 
 fn uri(base: &str, path: &str) -> Result<Uri, Failure> {
@@ -244,6 +261,68 @@ async fn digest(client: &Client, base: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Requests to `/problems` with a digest of an algorithm that the server
+/// lacks, then with one that it asked for, and with a digest in the trailer
+/// section of other content.
+async fn problems(client: &Client, base: &str) -> Result<(), Failure> {
+    let field = IntegrityField::Representation;
+    let send = async |headers: HeaderMap, body: Body| {
+        let mut head = RequestHead::from_uri(Method::POST, uri(base, "/problems")?);
+        head.headers = headers;
+        client
+            .request(Request::new(head, body))
+            .await
+            .map_err(|error| format!("request failed: {error}"))
+    };
+    let problem = async |response: Response<Body>| {
+        if response.status() != StatusCode::BAD_REQUEST {
+            return Err(format!("{}, expected 400", response.status()));
+        }
+        read_problem(&response.head.headers, response.body, UPLOAD_SIZE)
+            .await
+            .map_err(|error| format!("cannot read the problem: {error}"))
+    };
+
+    let mut headers = HeaderMap::new();
+    headers.insert(field.name(), HeaderValue::from_static("md5=:AAAA:"));
+    let response = send(headers, Body::full(BODY)).await?;
+    let again = integrity()
+        .accepted_by(response.headers(), field)
+        .ok_or("the response accepts no algorithm")?;
+    match problem(response).await? {
+        Some(DigestProblem::UnsupportedAlgorithms(entries))
+            if entries.len() == 1 && entries[0].algorithm.as_deref() == Some("md5") => {}
+        other => return Err(format!("{other:?}, expected md5 to be unsupported")),
+    }
+    let head = RequestHead::from_uri(Method::POST, uri(base, "/problems")?);
+    let request = again.add_to_request(Request::new(head, Body::full(BODY)), &[field]);
+    let digest = request.headers().get(field.name()).cloned();
+    let digest = digest.ok_or("the request has no digest")?;
+    let response = client
+        .request(request)
+        .await
+        .map_err(|error| format!("request failed: {error}"))?;
+    let (status, _, body) = read(response).await?;
+    if status != StatusCode::OK || body != "intact\n" {
+        return Err(format!("{status} {body:?}, expected 200 \"intact\\n\""));
+    }
+
+    let mut trailers = HeaderMap::new();
+    trailers.insert(field.name(), digest);
+    let (mut sender, body) = Body::channel(2);
+    let sending = async move {
+        // An error shows in the response too.
+        if sender.send_data(b"changed".to_vec()).await.is_ok() {
+            let _ = sender.send_trailers(trailers).await;
+        }
+    };
+    let (response, ()) = tokio::join!(send(HeaderMap::new(), body), sending);
+    match problem(response?).await? {
+        Some(DigestProblem::MismatchedValues(entries)) if entries.len() == 1 => Ok(()),
+        other => Err(format!("{other:?}, expected a mismatch")),
+    }
+}
+
 async fn search(protocol: &str, base: &str) -> Result<(), Failure> {
     let client = transport::client(protocol)?
         .cache(MemoryCache::new(1 << 20))
@@ -292,6 +371,7 @@ pub(crate) async fn client(protocol: &str, base: &str, set: &str) -> Result<(), 
         if all {
             results.push(("prefetch", prefetch(&client, base).await));
             results.push(("unencoded-digest", digest(&client, base).await));
+            results.push(("digest problems", problems(&client, base).await));
             results.push(("no-vary-search", search(protocol, base).await));
         }
         let mut failed = Vec::new();
