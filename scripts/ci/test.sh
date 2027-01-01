@@ -50,6 +50,7 @@ run -p whitetext --no-default-features --features h1,well-known --locked
 run -p whitetext --no-default-features --features h1,capsule --locked
 run -p whitetext --no-default-features --features h1,connect-udp --locked
 run -p whitetext --no-default-features --features h1,connect-udp-bind --locked
+run -p whitetext --no-default-features --features h1,connect-udp-ecn-dscp --locked
 run -p whitetext --no-default-features --features h1,connect-tcp --locked
 run -p whitetext --no-default-features --features h1,connect-ip --locked
 run -p whitetext --no-default-features --features h1,bhttp --locked
