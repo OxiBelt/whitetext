@@ -130,6 +130,8 @@ cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutu
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,mutual,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,unencoded-digest,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features unencoded-digest --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features digest-problem-types --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,digest-problem-types,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,digest-fields,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features digest-fields --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,ece,rustcrypto --locked -- -D warnings
@@ -205,6 +207,7 @@ cargo clippy -p whitetext-security --all-targets --no-default-features --feature
 cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-auth --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-fields --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features unencoded-digest --locked -- -D warnings
+cargo clippy -p whitetext-security --all-targets --no-default-features --features digest-problem-types --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features ece --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features precis --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features signatures --locked -- -D warnings
