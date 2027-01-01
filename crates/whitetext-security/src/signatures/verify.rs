@@ -150,7 +150,10 @@ impl VerifyPolicy {
 
     /// The checks of the parameters alone (§3.2 step 4), before any key or
     /// cryptography.
-    fn check_params(&self, params: &SignatureParams) -> Result<Option<Algorithm>, Error> {
+    pub(crate) fn check_params(
+        &self,
+        params: &SignatureParams,
+    ) -> Result<Option<Algorithm>, Error> {
         for required in &self.required {
             if !params.components().contains(required) {
                 return Err(Error::MissingRequiredComponent(required.describe()));
