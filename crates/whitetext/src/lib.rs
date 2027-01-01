@@ -157,7 +157,10 @@
 //! over TLS only (it enables `tls`); `connect-tcp` adds
 //! `whitetext::connect_tcp`, template-driven TCP proxying
 //! (draft-ietf-httpbis-connect-tcp-18), and with `h1`
-//! `client::Client::connect_tcp` and `server::TcpProxy`; `bhttp` adds
+//! `client::Client::connect_tcp` and `server::TcpProxy`;
+//! `datagram-compression` adds `whitetext::datagram_compression`,
+//! compressing the HTTP Datagrams of tunnels
+//! (draft-ietf-masque-http-datagram-compression-02); `bhttp` adds
 //! `whitetext::bhttp`, binary HTTP messages (RFC 9292) and their
 //! conversions from and to requests and responses, and with `h1`
 //! `client::Client::send_binary`;

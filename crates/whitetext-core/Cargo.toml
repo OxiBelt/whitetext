@@ -191,6 +191,10 @@ connect-ip = ["capsule", "uri-template"]
 # `whitetext_core::connect_tcp`, URI templates of TCP proxies, targets and
 # TCP payloads in the `DATA` and `FINAL_DATA` capsules.
 connect-tcp = ["capsule", "uri-template"]
+# Compressing HTTP Datagrams (draft-ietf-masque-http-datagram-compression-02):
+# `whitetext_core::datagram_compression`, templates, derived header fields
+# and checksum offload for the datagrams of tunnels.
+datagram-compression = ["capsule"]
 # WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16):
 # `whitetext_core::webtransport`, sessions with their streams and datagrams,
 # and what they consist of: capsules, header fields, stream IDs and the TLS

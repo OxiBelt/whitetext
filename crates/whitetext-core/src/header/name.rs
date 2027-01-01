@@ -240,8 +240,9 @@ header_names! {
     IF_SCHEDULE_TAG_MATCH = "if-schedule-tag-match";
 }
 
-// Proxies and tunnels: RFC 7239, RFC 8586, RFC 9297, RFC 9440 and
-// draft-ietf-masque-connect-udp-ecn-dscp.
+// Proxies and tunnels: RFC 7239, RFC 8586, RFC 9297, RFC 9440,
+// draft-ietf-masque-connect-udp-ecn-dscp and
+// draft-ietf-masque-http-datagram-compression.
 header_names! {
     /// `forwarded` (RFC 7239 §4).
     FORWARDED = "forwarded";
@@ -256,6 +257,9 @@ header_names! {
     /// `ecn-dscp-context-id` (draft-ietf-masque-connect-udp-ecn-dscp-02
     /// §4.2).
     ECN_DSCP_CONTEXT_ID = "ecn-dscp-context-id";
+    /// `http-datagram-contexts`
+    /// (draft-ietf-masque-http-datagram-compression-02 §3).
+    HTTP_DATAGRAM_CONTEXTS = "http-datagram-contexts";
 }
 
 // WebTransport: draft-ietf-webtrans-http2-16 and

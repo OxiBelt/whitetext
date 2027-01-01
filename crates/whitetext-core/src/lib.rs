@@ -99,6 +99,7 @@
 //! | `connect-tcp` | [`connect_tcp`] | Template-driven TCP proxying (draft-ietf-httpbis-connect-tcp-18); enables `capsule` and `uri-template` |
 //! | `connect-udp` | [`connect_udp`] | Proxying UDP in HTTP (RFC 9298); enables `capsule` and `uri-template` |
 //! | `connect-udp-ecn-dscp` | [`connect_udp::ecn_dscp`] | ECN and DSCP in UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02); enables `connect-udp` |
+//! | `datagram-compression` | [`datagram_compression`] | Compressing HTTP Datagrams (draft-ietf-masque-http-datagram-compression-02); enables `capsule` |
 //! | `webtransport` | [`webtransport`] | WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16); enables `capsule` |
 //! | `proxy-status` | [`proxy_status`] | The `Proxy-Status` field (RFC 9209, RFC 9532); enables `sf` |
 //! | `resumable-upload` | [`resumable_upload`] | Resumable uploads (draft-ietf-httpbis-resumable-upload-16); enables `sf` and `problem-details` |
@@ -205,6 +206,8 @@ mod content_line;
 pub mod cookie;
 #[cfg(feature = "credential-protection")]
 pub mod credential_protection;
+#[cfg(feature = "datagram-compression")]
+pub mod datagram_compression;
 pub mod date;
 #[cfg(feature = "delta")]
 pub mod delta;

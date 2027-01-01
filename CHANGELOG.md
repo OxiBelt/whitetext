@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-core`: compressing HTTP Datagrams
+  (draft-ietf-masque-http-datagram-compression-02) in the
+  `datagram_compression` module and the `datagram-compression` feature
+  (needs `capsule`; passed on by `whitetext`, off by default):
+  `Capabilities`, the `HTTP-Datagram-Contexts` field, and
+  `ContextCapsule`, the capsules that assign, acknowledge and close
+  template, derived field and checksum offload contexts.
+  `HeaderName::HTTP_DATAGRAM_CONTEXTS`.
 - `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
   verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
   service which agents a request is from, or refuses requests of none
