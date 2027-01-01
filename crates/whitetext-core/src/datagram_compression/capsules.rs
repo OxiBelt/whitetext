@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{ContextError, DerivedField, DerivedFields};
+use super::{ContextError, DerivedField, DerivedFields, Unprocessable};
 use crate::capsule::{Capsule, varint};
 
 /// The capsule type `TEMPLATE_ASSIGN` (§4.2.1).
@@ -90,6 +90,48 @@ impl Template {
     /// How many bytes the template takes out of a packet.
     pub fn static_len(&self) -> usize {
         self.segments.iter().map(|s| s.bytes.len()).sum()
+    }
+
+    /// Takes the static bytes out of `packet` (§5.1.1), which must have
+    /// every one of them. Derived fields must be out already.
+    pub fn remove(&self, packet: &[u8]) -> Result<Vec<u8>, Unprocessable> {
+        let left = packet.len().checked_sub(self.static_len());
+        let mut out = Vec::with_capacity(left.ok_or(Unprocessable)?);
+        let mut from = 0;
+        for StaticSegment { offset, bytes } in &self.segments {
+            let at = usize::try_from(*offset).map_err(|_| Unprocessable)?;
+            let rest = packet.get(at..).ok_or(Unprocessable)?;
+            if !rest.starts_with(bytes) {
+                return Err(Unprocessable);
+            }
+            out.extend_from_slice(&packet[from..at]);
+            from = at + bytes.len();
+        }
+        out.extend_from_slice(&packet[from..]);
+        Ok(out)
+    }
+
+    /// Puts the static bytes back into `payload` (§5.2.1). Fails if the
+    /// payload does not fill the gaps between them, or the packet would be
+    /// longer than `max_len`: the datagram must then be dropped.
+    pub fn restore(&self, payload: &[u8], max_len: usize) -> Result<Vec<u8>, Unprocessable> {
+        // Both are the lengths of slices, which are at most `isize::MAX`.
+        let len = payload.len() + self.static_len();
+        if len > max_len || u64::try_from(len).is_ok_and(|len| len < self.end) {
+            return Err(Unprocessable);
+        }
+        let mut out = Vec::with_capacity(len);
+        let mut rest = payload;
+        for StaticSegment { offset, bytes } in &self.segments {
+            let at = usize::try_from(*offset).map_err(|_| Unprocessable)?;
+            let gap = at.checked_sub(out.len()).ok_or(Unprocessable)?;
+            let (filling, after) = rest.split_at_checked(gap).ok_or(Unprocessable)?;
+            out.extend_from_slice(filling);
+            out.extend_from_slice(bytes);
+            rest = after;
+        }
+        out.extend_from_slice(rest);
+        Ok(out)
     }
 }
 

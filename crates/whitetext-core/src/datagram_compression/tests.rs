@@ -16,7 +16,7 @@ pub(super) fn hex(s: &str) -> Vec<u8> {
 }
 
 /// The template of §7.1 (figure 18).
-fn ipv6_template() -> Template {
+pub(super) fn ipv6_template() -> Template {
     Template::new(vec![
         StaticSegment::new(
             0,

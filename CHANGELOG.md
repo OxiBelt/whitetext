@@ -13,7 +13,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `Capabilities`, the `HTTP-Datagram-Contexts` field, and
   `ContextCapsule`, the capsules that assign, acknowledge and close
   template, derived field and checksum offload contexts.
-  `HeaderName::HTTP_DATAGRAM_CONTEXTS`.
+  `HeaderName::HTTP_DATAGRAM_CONTEXTS`. `Template`, `DerivedFields` and
+  `ChecksumOffload` take bytes out of the packets of a `Layout` (IP
+  packets, Ethernet frames or any payload) and put them back.
 - `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
   verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
   service which agents a request is from, or refuses requests of none
