@@ -296,7 +296,7 @@ as RFC 9113 alone says.
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
-| Secondary certificates of servers (draft-ietf-httpbis-secondary-server-certs-03) | `secondary-certificates` | `whitetext-h2` | `whitetext` | Sans-I/O done, with browntls too; HTTP/3 waits for QUIC |
+| Secondary certificates of servers (draft-ietf-httpbis-secondary-server-certs-03) | `secondary-certificates` | `whitetext-h2` | `whitetext` | Sans-I/O and the Tokio server done; HTTP/3 waits for QUIC |
 
 #### Extended CONNECT (RFC 8441)
 
@@ -579,6 +579,14 @@ give its verifier away, so `install` replaces it: the application passes the
 one for all certificates. browntls refuses authenticators whose certificates
 carry an OCSP response or other extensions; the client then does not use the
 certificate and goes on.
+
+The Tokio server sends the authenticators of
+`server::Builder::secondary_certificates` as soon as the settings of a
+client agree, once on each connection. A certificate too large for the
+frames of the client is left out. The server does not check which hosts
+requests are for, as without secondary certificates.
+`Config::server_certificates` has no effect there: the server announces
+the setting over TLS and with certificates only, never in cleartext.
 
 The draft has no code points yet. The crate uses experimental ones (RFC
 9113 §11): 0xf5 for the frame, 0xf5ce for the setting and the error code.
