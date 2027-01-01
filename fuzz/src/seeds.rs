@@ -139,6 +139,11 @@ pub const TARGETS: &[Target] = &[
         crate::sec_digest_fields::seeds,
     ),
     (
+        "sec_digest_problems",
+        crate::sec_digest_problems,
+        crate::sec_digest_problems::seeds,
+    ),
+    (
         "sec_signatures",
         crate::sec_signatures,
         crate::sec_signatures::seeds,
