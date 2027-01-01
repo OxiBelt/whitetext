@@ -15,7 +15,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
   template, derived field and checksum offload contexts.
   `HeaderName::HTTP_DATAGRAM_CONTEXTS`. `Template`, `DerivedFields` and
   `ChecksumOffload` take bytes out of the packets of a `Layout` (IP
-  packets, Ethernet frames or any payload) and put them back.
+  packets, Ethernet frames or any payload) and put them back. `Contexts`
+  keeps the processing contexts of both ends of a tunnel within the
+  capabilities of each, makes and reads their capsules, and compresses and
+  decompresses datagrams.
 - `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
   verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
   service which agents a request is from, or refuses requests of none

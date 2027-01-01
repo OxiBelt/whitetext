@@ -47,14 +47,19 @@
 //! [`Template`], [`DerivedFields`] and [`ChecksumOffload`] also do the work
 //! on a packet: `remove` or `begin` at the sender, `restore` or `complete`
 //! at the receiver. A sender takes out only what the receiver puts back
-//! unchanged.
+//! unchanged. [`Contexts`] keeps the contexts of both ends of a tunnel and
+//! takes datagrams through their chains.
 //!
 //! This is an Internet-Draft: its capsule types are provisional and may
 //! change before it becomes an RFC.
 
+mod bounds;
 mod capabilities;
 mod capsules;
 mod checksum;
+mod contexts;
+#[cfg(test)]
+mod contexts_tests;
 mod fields;
 mod packet;
 #[cfg(test)]
@@ -70,6 +75,7 @@ pub use capsules::{
     DERIVED_ACK, DERIVED_ASSIGN, DERIVED_CLOSE, Definition, StaticSegment, TEMPLATE_ACK,
     TEMPLATE_ASSIGN, TEMPLATE_CLOSE, Template, is_context_capsule,
 };
+pub use contexts::{AssignError, Contexts, Received, Undeliverable};
 pub use fields::{DerivedField, DerivedFields};
 pub use packet::Layout;
 
