@@ -19,6 +19,8 @@ mod encode;
 mod origin;
 #[cfg(feature = "priority")]
 mod priority_update;
+#[cfg(feature = "secondary-certificates")]
+mod server_certificate;
 mod settings;
 
 #[cfg(test)]
@@ -41,6 +43,8 @@ pub use encode::{
 pub use origin::{OriginEntries, OriginFrame, encode_origin};
 #[cfg(feature = "priority")]
 pub use priority_update::{PriorityUpdate, encode_priority_update};
+#[cfg(feature = "secondary-certificates")]
+pub use server_certificate::{ServerCertificateFrame, encode_server_certificate};
 pub use settings::{Setting, SettingId, SettingsFrame, SettingsIter};
 
 /// The client connection preface (RFC 9113 §3.4), which a client sends
@@ -159,6 +163,12 @@ impl FrameType {
     /// `PRIORITY_UPDATE` (0x10, RFC 9218 §7.1), an extension frame that
     /// the decoder returns as unknown.
     pub const PRIORITY_UPDATE: Self = Self(0x10);
+    /// `SERVER_CERTIFICATE` (draft-ietf-httpbis-secondary-server-certs-03
+    /// §5.1), an extension frame that the decoder returns as unknown. The
+    /// draft has no number yet: 0xf5 is one of those for experimental use
+    /// (RFC 9113 §11.2) and will change.
+    #[cfg(feature = "secondary-certificates")]
+    pub const SERVER_CERTIFICATE: Self = Self(0xf5);
 
     const fn name(self) -> Option<&'static str> {
         Some(match self.0 {
@@ -175,6 +185,8 @@ impl FrameType {
             0xa => "ALTSVC",
             0xc => "ORIGIN",
             0x10 => "PRIORITY_UPDATE",
+            #[cfg(feature = "secondary-certificates")]
+            0xf5 => "SERVER_CERTIFICATE",
             _ => return None,
         })
     }
@@ -290,6 +302,11 @@ impl ErrorCode {
     pub const INADEQUATE_SECURITY: Self = Self(0xc);
     /// HTTP/1.1 must be used instead of HTTP/2.
     pub const HTTP_1_1_REQUIRED: Self = Self(0xd);
+    /// An exported authenticator could not be validated
+    /// (draft-ietf-httpbis-secondary-server-certs-03 §6.1). The draft has
+    /// no number yet, so 0xf5ce will change.
+    #[cfg(feature = "secondary-certificates")]
+    pub const SERVER_CERTIFICATE_INVALID: Self = Self(0xf5ce);
 
     const fn name(self) -> Option<&'static str> {
         Some(match self.0 {
@@ -307,6 +324,8 @@ impl ErrorCode {
             0xb => "ENHANCE_YOUR_CALM",
             0xc => "INADEQUATE_SECURITY",
             0xd => "HTTP_1_1_REQUIRED",
+            #[cfg(feature = "secondary-certificates")]
+            0xf5ce => "SERVER_CERTIFICATE_INVALID",
             _ => return None,
         })
     }
