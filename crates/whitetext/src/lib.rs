@@ -142,11 +142,19 @@
 //! Datagrams (RFC 9297), and with `h1` tunnels that carry capsules
 //! (`capsule::Accept`, `client::Client::open_tunnel`); `connect-udp` adds
 //! `whitetext::connect_udp`, proxying UDP in HTTP (RFC 9298), and with
-//! `h1` `client::Client::connect_udp` and `server::UdpProxy`; `connect-ip`
+//! `h1` `client::Client::connect_udp` and `server::UdpProxy`;
+//! `connect-udp-ecn-dscp` adds `whitetext::connect_udp::ecn_dscp`, ECN and
+//! DSCP in those tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02), and
+//! with `h1` `client::Client::connect_udp_marked` and
+//! `server::UdpProxy::ecn_dscp` (on Linux and Android); `connect-ip`
 //! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484), and with
 //! `h1` `client::Client::connect_ip` and `server::IpProxy`, whose tunnels
 //! carry the packets of the application or of its TUN interface, over TLS
-//! only (it enables `tls`); `connect-tcp` adds
+//! only (it enables `tls`); `webtransport` adds `whitetext::webtransport`,
+//! WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16) without I/O, and
+//! with `h1` its sessions on Tokio (`webtransport::WebTransport`), which
+//! `client::Client::webtransport` opens and `webtransport::Accept` accepts,
+//! over TLS only (it enables `tls`); `connect-tcp` adds
 //! `whitetext::connect_tcp`, template-driven TCP proxying
 //! (draft-ietf-httpbis-connect-tcp-18), and with `h1`
 //! `client::Client::connect_tcp` and `server::TcpProxy`; `bhttp` adds
@@ -274,6 +282,11 @@
 //! and the
 //! [roadmap](https://github.com/OxiBelt/whitetext/blob/main/docs/Roadmap.md).
 
+#[cfg(all(
+    feature = "h1",
+    any(feature = "connect-ip", feature = "connect-udp-ecn-dscp")
+))]
+mod activity;
 #[cfg(feature = "bhttp")]
 pub mod bhttp;
 mod body;
@@ -333,6 +346,8 @@ pub mod web_bot_auth;
 pub mod webdav;
 #[cfg(all(feature = "ws", feature = "h1"))]
 pub mod websocket;
+#[cfg(feature = "webtransport")]
+pub mod webtransport;
 
 pub use body::{Body, BodySender, Frame};
 pub use error::{Error, ErrorKind};
@@ -359,3 +374,11 @@ pub use whitetext_ws as ws;
 // `resumable-upload`, which draws upload resource identifiers from it.
 #[cfg(all(any(feature = "ws", feature = "resumable-upload"), not(feature = "h1")))]
 use getrandom as _;
+
+// `connect-udp-ecn-dscp` without `h1` has no proxy that reads sockets.
+#[cfg(all(
+    feature = "connect-udp-ecn-dscp",
+    not(feature = "h1"),
+    any(target_os = "linux", target_os = "android")
+))]
+use nix as _;
