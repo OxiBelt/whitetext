@@ -1,10 +1,16 @@
 //! Opening UDP tunnels through proxies (RFC 9298).
 
+#[cfg(feature = "connect-udp-ecn-dscp")]
+use whitetext_core::HeaderName;
+#[cfg(feature = "connect-udp-ecn-dscp")]
+use whitetext_core::connect_udp::ecn_dscp::Contexts;
 use whitetext_core::connect_udp::{Target, Template, UPGRADE_TOKEN};
 use whitetext_core::{Method, RequestHead};
 
 use super::Client;
 use crate::capsule::Config;
+#[cfg(feature = "connect-udp-ecn-dscp")]
+use crate::connect_udp::MarkedUdpTunnel;
 use crate::connect_udp::UdpTunnel;
 #[cfg(feature = "datagram-compression")]
 use crate::datagram_compression::Layout;
@@ -45,5 +51,38 @@ impl Client {
             .open_tunnel(head, UPGRADE_TOKEN, Config::default())
             .await?;
         Ok(UdpTunnel::new(tunnel))
+    }
+
+    /// Opens a UDP tunnel as [`connect_udp`](Self::connect_udp) does, whose
+    /// payloads keep the ECN and DSCP bits of their IP packets
+    /// (draft-ietf-masque-connect-udp-ecn-dscp-02). `contexts` are those of
+    /// a [client](Contexts::client), which the request offers.
+    ///
+    /// If the proxy does not support the extension, the tunnel opens
+    /// without it: see
+    /// [`MarkedUdpTunnel::is_enabled`]. If it answers with an invalid
+    /// `ECN-DSCP-Context-ID` field, the call fails with
+    /// [`ErrorKind::EcnDscp`].
+    ///
+    /// The datagrams of these tunnels are not compressed, whatever
+    /// `Builder::datagram_compression` says.
+    #[cfg(feature = "connect-udp-ecn-dscp")]
+    pub async fn connect_udp_marked(
+        &self,
+        template: &Template,
+        target: &Target,
+        mut contexts: Contexts,
+    ) -> Result<MarkedUdpTunnel, Error> {
+        let uri = template
+            .expand(target)
+            .map_err(|_| Error::new(ErrorKind::InvalidUri))?;
+        let mut head = RequestHead::from_uri(Method::GET, uri);
+        head.headers
+            .append(HeaderName::ECN_DSCP_CONTEXT_ID, contexts.field_value());
+        let (tunnel, response) = self
+            .open_tunnel(head, UPGRADE_TOKEN, Config::default())
+            .await?;
+        contexts.accept(&response.headers)?;
+        Ok(MarkedUdpTunnel::new(tunnel, contexts))
     }
 }
