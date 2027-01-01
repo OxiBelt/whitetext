@@ -48,6 +48,8 @@ use crate::encryption::Decryption;
 pub(super) struct Config {
     pub(super) limits: Limits,
     pub(super) connect_timeout: Option<Duration>,
+    /// Opens TCP connections.
+    pub(super) dial: super::dial::Dial,
     pub(super) idle_timeout: Duration,
     pub(super) max_idle_per_host: usize,
     pub(super) user_agent: Option<HeaderValue>,
@@ -68,6 +70,9 @@ pub(super) struct Config {
     /// Whether tunnels to `https` targets use HTTP/2.
     #[cfg(all(feature = "extended-connect", feature = "tls"))]
     pub(super) https_extended_connect: bool,
+    /// The settings of WebTransport sessions.
+    #[cfg(feature = "webtransport")]
+    pub(super) webtransport: Option<whitetext_core::webtransport::Config>,
     /// Answers `401` challenges.
     #[cfg(feature = "auth")]
     pub(super) authenticator: Option<auth::Shared>,
@@ -77,6 +82,9 @@ pub(super) struct Config {
     /// Signs requests and verifies responses.
     #[cfg(feature = "signatures")]
     pub(super) signatures: Signatures,
+    /// Signs requests as those of an agent.
+    #[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+    pub(super) bot: super::web_bot_auth::Bot,
     /// The most redirects a request follows; 0 follows none.
     #[cfg(feature = "redirect")]
     pub(super) max_redirects: usize,
@@ -117,6 +125,7 @@ impl Default for Config {
         Self {
             limits: Limits::DEFAULT,
             connect_timeout: Some(Duration::from_secs(10)),
+            dial: Default::default(),
             idle_timeout: Duration::from_secs(90),
             max_idle_per_host: 8,
             user_agent: Some(HeaderValue::from_static(concat!(
@@ -134,12 +143,16 @@ impl Default for Config {
             coalescing: tls::Coalescing::Off,
             #[cfg(all(feature = "extended-connect", feature = "tls"))]
             https_extended_connect: false,
+            #[cfg(feature = "webtransport")]
+            webtransport: None,
             #[cfg(feature = "auth")]
             authenticator: None,
             #[cfg(feature = "concealed")]
             concealed: ConcealedKeys::new(),
             #[cfg(feature = "signatures")]
             signatures: Signatures::default(),
+            #[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+            bot: Default::default(),
             #[cfg(feature = "redirect")]
             max_redirects: 0,
             #[cfg(feature = "redirect")]
@@ -345,7 +358,10 @@ impl Builder {
     }
 
     /// The client.
-    pub fn build(self) -> Client {
+    #[cfg_attr(not(feature = "webtransport"), allow(unused_mut))]
+    pub fn build(mut self) -> Client {
+        #[cfg(feature = "webtransport")]
+        self.config.announce_webtransport();
         Client {
             inner: Arc::new(Inner {
                 pool: Pool::new(self.config.max_idle_per_host, self.config.idle_timeout),

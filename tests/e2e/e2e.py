@@ -33,8 +33,9 @@ the groupware scenarios (`groupware.py`: CalDAV, CardDAV, collection
 synchronization and scheduling against Radicale and a Python client) run
 next, in the jobs of the same suite, and so do the WebSocket compression
 scenarios (`wsinterop.py`: permessage-deflate against the websockets
-library) and those of delta encoding (`deltas.py`: against xdelta3, diff
-and ed), which run last.
+library), those of delta encoding (`deltas.py`: against xdelta3, diff
+and ed) and those of WebTransport (`webtransport.py`: against a Python
+implementation of its own), which run last.
 Scenarios of HTTP extensions (WebDAV and Early Hints) run the same way as
 the plain ones, for the HTTP protocols whitetext has; `extensions.py`
 defines their requests and checks. The proxy and tunnel scenarios
@@ -98,6 +99,7 @@ import security
 import semantics
 import strict
 import tunnels
+import webtransport
 import wsinterop
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -213,6 +215,7 @@ ALIASES = (
     "semantics-{}", "cookies-{}", "auth-{}", "compression-{}", "data-{}", "strict-{}",
     "identity-{}", "frontend-{}", "frontend-nginx-{}", "patch-{}", "protection-{}",
     "websockets-{}", "ip-{}", "delta-{}", "delta-python-{}",
+    "webtransport-{}", "webtransport-python-{}",
 )
 
 
@@ -494,8 +497,8 @@ def peer_images(suite: str) -> list[tuple[str, str]]:
     """The tags and Dockerfiles of the peer images a suite's run needs:
     its server, the reference client, the hosts of the IP proxying
     scenarios and the images of the groupware, client identity, message
-    protection, connection, WebSocket compression and delta encoding
-    scenarios for the suites that run them."""
+    protection, connection, WebSocket compression, WebTransport and delta
+    encoding scenarios for the suites that run them."""
     images = [(peer_image(suite), SUITES[suite].dockerfile), (CLIENT_IMAGE, CLIENT_DOCKERFILE),
               (tunnels.IMAGE, tunnels.DOCKERFILE)]
     if suite == groupware.SUITE:
@@ -511,6 +514,8 @@ def peer_images(suite: str) -> list[tuple[str, str]]:
         ]
     if suite == wsinterop.SUITE:
         images.append((wsinterop.IMAGE, wsinterop.DOCKERFILE))
+    if suite == webtransport.SUITE:
+        images.append((webtransport.IMAGE, webtransport.DOCKERFILE))
     if suite == deltas.SUITE:
         images.append((deltas.IMAGE, deltas.DOCKERFILE))
     return images
@@ -809,6 +814,8 @@ def check_proxy(scenario: Scenario, status: int, output: str, errors: str) -> st
         return proxy.check_bhttp(version, status, output, errors, BODY)
     if extension == "connect-udp":
         return proxy.check_udp(version, status, output, errors, BODY)
+    if extension == "udp-ecn-dscp":
+        return proxy.check_markings(version, status, output, errors)
     if extension == "connect-tcp":
         return proxy.check_tcp(version, status, output, errors, BODY)
     suite = scenario.name.split(" -> ")[1]
@@ -964,6 +971,11 @@ def run_proxy(
     if extension == "connect-udp":
         return current.client(
             image, "udp-client", capability, base + proxy.TEMPLATE_PATH, proxy.UDP_TARGET
+        )
+    if extension == "udp-ecn-dscp":
+        return current.client(
+            image, "udp-ecn-client", capability, base + proxy.TEMPLATE_PATH,
+            proxy.MARKED_UDP_TARGET,
         )
     if extension == "connect-tcp":
         return current.client(
@@ -1134,6 +1146,10 @@ def run(arch: str, suite_name: str, skip_build: bool, artifact_dir: Path | None)
                 whitetext_image(arch), log, websocket_url,
             )
             failures += deltas.run(
+                current, suite_name, suite.ports, capabilities, PROTOCOLS,
+                whitetext_image(arch), log,
+            )
+            failures += webtransport.run(
                 current, suite_name, suite.ports, capabilities, PROTOCOLS,
                 whitetext_image(arch), log,
             )

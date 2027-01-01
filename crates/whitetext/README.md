@@ -31,20 +31,28 @@ With `ws` and `h1`, `whitetext::websocket` adds WebSocket connections to the
 client and the server, over HTTP/1.1 and, with `extended-connect`, over
 HTTP/2 (RFC 8441); `wss://` needs `tls`.
 
+`webtransport` adds `whitetext::webtransport`, WebTransport over HTTP/2
+(draft-ietf-webtrans-http2-16) without I/O, and with `h1` its sessions on
+Tokio, `webtransport::WebTransport`, which `client::Client::webtransport`
+opens over TLS and `webtransport::Accept` accepts in the server.
+
 The `security` feature adds the HTTP security mechanisms of
 `whitetext-security` as `whitetext::security`, with the cryptography provider
 of the `rustcrypto` feature (on by default). Each mechanism is a feature
 of the same name that turns `security` on: `basic`, `bearer`,
-`concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `mutual`,
-`precis`, `scram` and `signatures`. `digest-fields` also adds
+`concealed`, `digest-auth`, `digest-fields`, `ece`, `hoba`, `jwk`, `mutual`,
+`precis`, `scram`, `signatures` and `web-bot-auth`. `digest-fields` also adds
 `whitetext::integrity`, which adds the integrity fields (RFC 9530) to bodies
 and checks them, and `signatures` `whitetext::message_signatures`, which signs
-and verifies messages (RFC 9421), and `ece` `whitetext::encryption`, which
-encrypts and decrypts content (RFC 8188). With `h1`, the client and the server
-do both, and with `digest-problem-types`, `server::CheckIntegrity` checks the
-integrity fields of requests and says what is wrong with them. `basic`,
-`bearer`, `digest-auth`, `scram`, `mutual` and `hoba` then add authenticators
-to the client (`client::BasicAuthenticator`, `client::BearerAuthenticator`,
+and verifies messages (RFC 9421), `web-bot-auth` `whitetext::web_bot_auth`,
+by which crawlers and other agents identify themselves
+(draft-ietf-webbotauth-httpsig-protocol-01), and `ece`
+`whitetext::encryption`, which encrypts and decrypts content (RFC 8188). With
+`h1`, the client and the server use them, and with `digest-problem-types`,
+`server::CheckIntegrity` checks the integrity fields of requests and says what
+is wrong with them. `basic`, `bearer`, `digest-auth`, `scram`, `mutual` and
+`hoba` then add authenticators to the client
+(`client::BasicAuthenticator`, `client::BearerAuthenticator`,
 `client::DigestAuthenticator`, `client::ScramAuthenticator`,
 `client::MutualAuthenticator`, `client::HobaAuthenticator`) and wrappers that
 require the scheme to the server (`server::RequireBasic`,

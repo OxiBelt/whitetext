@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import e2e  # noqa: E402
 import protection  # noqa: E402
 
-RUST_SOURCE = (e2e.ROOT / "crates" / "whitetext-e2e" / "src" / "protection.rs").read_text()
+RUST_DIR = e2e.ROOT / "crates" / "whitetext-e2e" / "src"
+RUST_SOURCE = "".join((RUST_DIR / name).read_text() for name in ("protection.rs", "bots.rs"))
 PYTHON_SOURCE = (e2e.PEER_DIR / "protection_peer.py").read_text()
 
 PORTS = list(e2e.SUITES[protection.SUITE].ports)
@@ -54,6 +55,12 @@ class ScenarioTest(unittest.TestCase):
                 self.assertEqual(find(name).status, status)
         body = find("python -> whitetext (http1-tls, hoba)").body or ""
         self.assertTrue(body.endswith("\nhello python\n"), body)
+        for name, agent in (
+            ("whitetext -> whitetext (h2, bot)", "protection-peer"),
+            ("whitetext -> python (http1-tls, bot)", "protection-http1-tls"),
+        ):
+            url = f"https://{agent}:8095{protection.DIRECTORY_PATH}"
+            self.assertEqual(find(name).body, f"from {url}\n")
 
     def test_every_server_starts_and_has_a_name(self) -> None:
         commands = protection.server_commands(PORTS, e2e.PROTOCOLS)
@@ -104,7 +111,8 @@ class ScenarioTest(unittest.TestCase):
 
 class PeerTest(unittest.TestCase):
     def test_names_agree(self) -> None:
-        for name in ("SIGNED_PATH", "ENCRYPTED_PATH", "HOBA_PATH", "CLIENT_KEY", "SERVER_KEY"):
+        for name in ("SIGNED_PATH", "ENCRYPTED_PATH", "HOBA_PATH", "CLIENT_KEY", "SERVER_KEY",
+                     "BOTS_PATH", "PYTHON_HOST", "OWN_HOST"):
             with self.subTest(name=name):
                 value = re.search(rf'const {name}: &str = "(.*)";', RUST_SOURCE)
                 assert value is not None
