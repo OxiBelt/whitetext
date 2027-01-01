@@ -78,6 +78,10 @@
 //! With the `ece` feature, [`Decrypt`] decrypts the content of requests, and
 //! [`Encrypt`] encrypts that of responses (RFC 8188).
 //!
+//! With the `digest-problem-types` feature, [`CheckIntegrity`] checks the
+//! integrity fields of requests (RFC 9530) and says in the response what is
+//! wrong with them (draft-ietf-httpapi-digest-fields-problem-types-06).
+//!
 //! Request and response bodies are never buffered whole: a service reads
 //! the request content as it arrives and can send its response, and
 //! stream it, before the request ends, which is how a message marked
@@ -178,6 +182,8 @@ mod hoba_endpoints;
 #[cfg(feature = "hsts")]
 mod hsts;
 mod informational;
+#[cfg(feature = "digest-problem-types")]
+mod integrity;
 #[cfg(feature = "live-ranges")]
 mod live;
 #[cfg(feature = "memento")]
@@ -276,6 +282,8 @@ pub use hoba_endpoints::{HobaEndpoints, HobaRegistration};
 #[cfg(feature = "hsts")]
 pub use hsts::StrictTransport;
 pub use informational::Informational;
+#[cfg(feature = "digest-problem-types")]
+pub use integrity::CheckIntegrity;
 #[cfg(feature = "live-ranges")]
 pub use live::LiveContent;
 #[cfg(feature = "memento")]
