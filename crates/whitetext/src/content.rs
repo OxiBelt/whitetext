@@ -7,6 +7,7 @@ use whitetext_core::media_type::MediaType;
 use whitetext_core::{HeaderMap, HeaderName, HeaderValue, Response, ResponseHead, StatusCode};
 
 use crate::body::Body;
+use crate::coding::is_encoded;
 use crate::error::{Error, ErrorKind};
 
 /// A data format: its media type and structured syntax suffix.
@@ -184,14 +185,4 @@ pub(crate) async fn collect<E>(
         return Err(ReadError::Body(Error::new(ErrorKind::BodyTooLarge)));
     }
     body.collect_limited(limit).await.map_err(ReadError::Body)
-}
-
-/// Whether `Content-Encoding` has anything but `identity`, which means no
-/// coding although it should not be sent (RFC 9110 §8.4.1).
-fn is_encoded(headers: &HeaderMap) -> bool {
-    headers
-        .get_all(HeaderName::CONTENT_ENCODING)
-        .flat_map(|field| field.as_bytes().split(|&b| b == b','))
-        .map(<[u8]>::trim_ascii)
-        .any(|coding| !coding.is_empty() && !coding.eq_ignore_ascii_case(b"identity"))
 }

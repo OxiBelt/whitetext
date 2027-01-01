@@ -67,6 +67,7 @@
 //! | `json-pointer` | `whitetext::json_pointer` | JSON Pointer (RFC 6901) |
 //! | `json-patch` | `whitetext::json_patch` | JSON Patch (RFC 6902), and `PATCH` requests that carry it; enables `patch` |
 //! | `json-merge-patch` | `whitetext::json_merge_patch` | JSON Merge Patch (RFC 7396), and `PATCH` requests that carry it; with `json-patch`, `whitetext::patch::read_json` takes either |
+//! | `byterange-patch` | `whitetext::byterange_patch` | Byte range patches (draft-ietf-httpapi-patch-byterange-05), and `PATCH` requests that carry them; enables `multipart`, `patch`, `prefer`, `range` and `sf` |
 //! | `cbor` | `whitetext::cbor` | CBOR (RFC 8949, obsoleting RFC 7049), and reading and writing it as message content |
 //! | `problem-details` (default) | `whitetext::problem_details` | Problem Details for HTTP APIs (RFC 9457) |
 //! | `linkset` (default) | `whitetext::linkset` | Link sets (RFC 9264) |
@@ -164,6 +165,8 @@
 //! `resumable-upload` adds `whitetext::resumable_upload`, resumable uploads
 //! (draft-ietf-httpbis-resumable-upload-16), and with `h1`
 //! `server::ResumableUploads` and `client::Client::upload`;
+//! `byterange-patch` adds `whitetext::byterange_patch`, `PATCH` requests
+//! that write ranges of bytes (draft-ietf-httpapi-patch-byterange-05);
 //! `no-vary-search` adds `whitetext::no_vary_search`, the `No-Vary-Search`
 //! field (draft-ietf-httpbis-no-vary-search-11), and with `h1` the client's
 //! `client::MemoryCache` serves stored responses for equivalent URIs;
@@ -286,6 +289,8 @@ mod activity;
 #[cfg(feature = "bhttp")]
 pub mod bhttp;
 mod body;
+#[cfg(feature = "byterange-patch")]
+pub mod byterange_patch;
 #[cfg(feature = "caldav")]
 pub mod caldav;
 #[cfg(feature = "capsule")]
@@ -295,6 +300,8 @@ pub mod cbor;
 #[cfg(feature = "h1")]
 pub mod client;
 pub mod clock;
+#[cfg(any(feature = "json", feature = "cbor", feature = "byterange-patch"))]
+mod coding;
 #[cfg(feature = "compression")]
 pub mod compression;
 #[cfg(feature = "connect-ip")]

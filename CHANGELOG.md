@@ -79,6 +79,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
   the Context IDs of one end of a tunnel, which maps the markings of
   packets to them and back. The draft has no capsule type numbers yet:
   `CapsuleTypes` holds experimental ones and takes others.
+- `whitetext`: byte range patches
+  (draft-ietf-httpapi-patch-byterange-05) in requests, with the feature
+  `byterange-patch` (off by default). `byterange_patch::request` and
+  `channel` make them, at once or streamed; `Reader` reads the parts as
+  they arrive, `apply` writes them to a `Store` (bytes in memory or a
+  `tokio::fs::File`), and `PatchError::response` refuses a request, with
+  `Accept-Patch` where it helps. Writing an invalid one fails with the new
+  `ErrorKind::ByterangePatch`.
 - `whitetext-core`: `byterange_patch::Writer` writes byte range patches
   around data that the caller sends, and `Patch` reads, writes and applies
   one in memory. `Resource` decides what a server does with each part, so

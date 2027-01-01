@@ -132,6 +132,18 @@ json-patch = ["json-pointer", "patch", "whitetext-core/json-patch"]
 # whose content is one, and with `json-patch` `whitetext::patch::read_json`,
 # which takes either.
 json-merge-patch = ["json", "patch", "whitetext-core/json-merge-patch"]
+# Byte range patches (draft-ietf-httpapi-patch-byterange-05):
+# `whitetext::byterange_patch`, with requests whose content is one, and
+# files as documents that they change.
+byterange-patch = [
+    "multipart",
+    "patch",
+    "prefer",
+    "range",
+    "sf",
+    "whitetext-core/byterange-patch",
+    "tokio/fs",
+]
 # CBOR (RFC 8949): `whitetext::cbor`, with requests and responses whose
 # content is CBOR.
 cbor = ["whitetext-core/cbor"]
