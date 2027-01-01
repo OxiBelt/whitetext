@@ -112,6 +112,11 @@ pub enum ErrorKind {
     /// extension, and the tunnel must be aborted (§3).
     #[cfg(feature = "connect-udp-bind")]
     BindViolation(whitetext_core::connect_udp::bind::BindViolation),
+    /// The peer's assignment of Context IDs to ECN and DSCP values
+    /// (draft-ietf-masque-connect-udp-ecn-dscp-02) is invalid: the UDP
+    /// tunnel was not opened, or must be aborted.
+    #[cfg(feature = "connect-udp-ecn-dscp")]
+    EcnDscp(whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp),
     /// A packet may not pass through an IP tunnel (RFC 9484): it was not
     /// sent, and the tunnel goes on.
     #[cfg(feature = "connect-ip")]
@@ -300,6 +305,13 @@ impl From<whitetext_core::connect_udp::bind::BindViolation> for Error {
     }
 }
 
+#[cfg(feature = "connect-udp-ecn-dscp")]
+impl From<whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp> for Error {
+    fn from(error: whitetext_core::connect_udp::ecn_dscp::InvalidEcnDscp) -> Self {
+        Self::new(ErrorKind::EcnDscp(error))
+    }
+}
+
 #[cfg(feature = "connect-ip")]
 impl From<whitetext_core::connect_ip::Rejection> for Error {
     fn from(rejection: whitetext_core::connect_ip::Rejection) -> Self {
@@ -393,6 +405,8 @@ impl fmt::Display for Error {
             ErrorKind::Bind(error) => write!(f, "bound UDP tunnel: {error}"),
             #[cfg(feature = "connect-udp-bind")]
             ErrorKind::BindViolation(error) => error.fmt(f),
+            #[cfg(feature = "connect-udp-ecn-dscp")]
+            ErrorKind::EcnDscp(error) => error.fmt(f),
             #[cfg(feature = "connect-ip")]
             ErrorKind::IpPacket(error) => write!(f, "IP packet refused: {error}"),
             #[cfg(feature = "connect-ip")]
@@ -449,6 +463,8 @@ impl std::error::Error for Error {
             ErrorKind::Bind(error) => Some(error),
             #[cfg(feature = "connect-udp-bind")]
             ErrorKind::BindViolation(error) => Some(error),
+            #[cfg(feature = "connect-udp-ecn-dscp")]
+            ErrorKind::EcnDscp(error) => Some(error),
             #[cfg(feature = "connect-ip")]
             ErrorKind::IpPacket(error) => Some(error),
             #[cfg(feature = "connect-ip")]
