@@ -168,6 +168,12 @@ fn extension(u: &frame::Unknown<'_>) {
         };
         assert!(u.header.stream_id.is_zero() && !f.prioritized_stream_id.is_zero());
         frame::encode_priority_update(&mut out, f.prioritized_stream_id, f.field_value).unwrap();
+    } else if let Some(result) = frame::ServerCertificateFrame::decode(u) {
+        let Ok(f) = result else {
+            assert!(!u.header.stream_id.is_zero());
+            return;
+        };
+        frame::encode_server_certificate(&mut out, f.authenticator).unwrap();
     } else {
         return;
     }
