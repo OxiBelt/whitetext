@@ -17,13 +17,14 @@ use whitetext_core::{HeaderName, Request, Response, StatusCode};
 
 use super::Service;
 use super::refusal::{failure, refuse};
+use crate::activity::Activity;
 use crate::body::Body;
 use crate::capsule::{Accept, Config, Upgrade};
 use crate::connect_ip::driver::{self, CONTROL_QUEUE, Outgoing, RateLimit, to_link};
 use crate::connect_ip::network::{AttachError, Attachment};
 use crate::connect_ip::{IpEvent, IpNetwork, IpReceiver, IpTunnel};
 use crate::error::{Error, ErrorKind};
-use crate::relay::{Activity, End};
+use crate::relay::End;
 use crate::tls::TlsInfo;
 
 /// How long resolving a target's name may take.

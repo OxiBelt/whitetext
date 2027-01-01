@@ -11,7 +11,9 @@
 //!   405;
 //! - `server::UdpProxy` (RFC 9298) with the default template: UDP tunnels
 //!   to the echo peer of the container, `127.0.0.1:`[`UDP_ECHO_PORT`],
-//!   which sends every datagram back prefixed with `echo:`; other
+//!   which sends every datagram back prefixed with `echo:`, and to that of
+//!   [`crate::markings`], as the proxy keeps ECN and DSCP for clients that
+//!   ask for it (draft-ietf-masque-connect-udp-ecn-dscp-02); other
 //!   destinations are prohibited;
 //! - `server::TcpProxy` (draft-ietf-httpbis-connect-tcp-18) with the
 //!   default template: TCP tunnels to the echo peer of the container,
@@ -59,7 +61,7 @@ use whitetext::{
     proxy_status,
 };
 
-use crate::transport;
+use crate::{markings, transport};
 
 /// The CDN and proxy identifier of the peer, in `CDN-Loop` and
 /// `Proxy-Status`.
@@ -93,6 +95,18 @@ pub(crate) async fn server(protocol: &str, port: u16) -> ExitCode {
         }
     };
     tokio::spawn(udp_echo(echo));
+    let marked_echo = match UdpSocket::bind(("127.0.0.1", markings::ECHO_PORT)).await {
+        Ok(socket) => socket,
+        Err(error) => {
+            eprintln!("cannot bind the marked UDP echo peer: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    tokio::spawn(async move {
+        if let Err(error) = markings::echo(marked_echo).await {
+            eprintln!("the marked UDP echo peer failed: {error}");
+        }
+    });
     let tcp_echo_listener = match TcpListener::bind(("127.0.0.1", TCP_ECHO_PORT)).await {
         Ok(listener) => listener,
         Err(error) => {
@@ -170,7 +184,10 @@ fn service(port: u16) -> Result<impl Service, String> {
     };
     let udp = UdpProxy::new(template, tcp)
         .name(ID)
-        .allow(|addr: SocketAddr| addr.ip().is_loopback() && addr.port() == UDP_ECHO_PORT);
+        .ecn_dscp(markings::config())
+        .allow(|addr: SocketAddr| {
+            addr.ip().is_loopback() && [UDP_ECHO_PORT, markings::ECHO_PORT].contains(&addr.port())
+        });
     let routes = WellKnownRoutes::new(udp)
         .document(WELL_KNOWN, "text/plain", WELL_KNOWN_BODY)
         .map_err(|error| error.to_string())?;
