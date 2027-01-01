@@ -81,6 +81,7 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     # The connection scenarios (src/connections.rs).
     "alt-svc",
     "origin-frame",
+    "secondary-certificates",
     # The proxy and tunnel scenarios (src/binds.rs, src/proxy.rs,
     # src/tunnels.rs).
     "bhttp",

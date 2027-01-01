@@ -507,7 +507,10 @@ def peer_images(suite: str) -> list[tuple[str, str]]:
     if suite == protection.SUITE:
         images.append((protection.IMAGE, protection.DOCKERFILE))
     if suite == connections.SUITE:
-        images.append((connections.IMAGE, connections.DOCKERFILE))
+        images += [
+            (connections.IMAGE, connections.DOCKERFILE),
+            (connections.CERTIFICATES_IMAGE, connections.CERTIFICATES_DOCKERFILE),
+        ]
     if suite == wsinterop.SUITE:
         images.append((wsinterop.IMAGE, wsinterop.DOCKERFILE))
     if suite == deltas.SUITE:
