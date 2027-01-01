@@ -77,6 +77,8 @@ then in the high-level API
 | Encrypted content coding | RFC 8188 | Done |
 | Digest Fields | RFC 9530 | Done |
 | Message Signatures | RFC 9421 | Done |
+| JSON Web Keys | RFC 7517, RFC 7638 and the keys of RFC 7518 and RFC 8037 that sign: public keys, their sets and thumbprints, sans-I/O | Done |
+| Web Bot Auth | draft-ietf-webbotauth-httpsig-protocol-01: signatures of agents and key directories, sans-I/O; `whitetext::web_bot_auth` signs and verifies requests, fetches and publishes keys, for the client (`client::Builder::web_bot_auth`) and the server (`server::VerifyBots`, `server::PublishBotKeys`) | Done |
 | High-level API | Client and server integration: `Basic`, `Bearer`, `Digest`, SCRAM, Mutual and HOBA authenticators and server wrappers, message signatures, encrypted content and `Concealed` authentication bound to the TLS connection done; the Docker end-to-end matrix runs them, `Basic` with nginx and httpd and `Digest` with httpd too, and `Concealed` in both directions with an independent client and server on pyOpenSSL | In progress |
 
 ## Content codings
@@ -205,11 +207,18 @@ run in cleartext and over TLS.
 | Capsule Protocol tunnels | RFC 9297: `capsule::Tunnel` over HTTP/1.1 `Upgrade` and HTTP/2 extended `CONNECT`, `capsule::Accept`, `Client::open_tunnel` | Done |
 | UDP proxying | RFC 9298: URI templates, targets, request and response rules, UDP payloads in HTTP Datagrams, `connect_udp` module (sans-I/O) | Done |
 | UDP proxying in the client and server | RFC 9298: `Client::connect_udp`, `connect_udp::UdpTunnel`, `server::UdpProxy`; setting the IPv4 don't-fragment bit explicitly needs a socket option outside Tokio | Done |
+| ECN and DSCP in UDP tunnels | draft-ietf-masque-connect-udp-ecn-dscp-02: the `ECN-DSCP-Context-ID` field, the capsules and the Context IDs of both ends, `connect_udp::ecn_dscp` module (sans-I/O); the capsule types are experimental until the draft has numbers | Done |
+| ECN and DSCP in UDP tunnels in the client | draft-ietf-masque-connect-udp-ecn-dscp-02: `Client::connect_udp_marked`, `connect_udp::MarkedUdpTunnel` | Done |
+| ECN and DSCP in UDP tunnels in the server | draft-ietf-masque-connect-udp-ecn-dscp-02: `server::UdpProxy::ecn_dscp` with `server::EcnDscp`, on Linux and Android; active queue management in the proxy (§5.3) is not done | Done |
 | IP proxying | RFC 9484: URI templates, scopes, address and route capsules, IP packet checks, the link state of both ends, route sets, address pools, ICMP errors, `connect_ip` module (sans-I/O) | Done |
 | IP proxying in the client | RFC 9484: `Client::connect_ip` over TLS, `connect_ip::IpTunnel` with `relay` to a TUN interface or another `PacketDevice` of the application | Done |
 | IP proxying in the server | RFC 9484: `server::IpProxy` over TLS, on a `connect_ip::IpNetwork` that joins the tunnels to a TUN interface or another `PacketDevice` of the application | Done |
 | TCP proxying (CONNECT-TCP) | draft-ietf-httpbis-connect-tcp-18: URI templates, targets, request and response rules, `DATA` and `FINAL_DATA` capsules, clean and abrupt ends, refusals of classic `CONNECT`, `connect_tcp` module (sans-I/O) | Done |
 | TCP proxying in the client and server | draft-ietf-httpbis-connect-tcp-18: `Client::connect_tcp`, `connect_tcp::TcpTunnel` with `relay`, `server::TcpProxy` (Happy Eyeballs, 100 (Continue), `Proxy-Status`), clean and abrupt closures as `FINAL_DATA`, TCP RST and `CONNECT_ERROR`; not in TLS early data | Done |
+| WebTransport over HTTP/2 | draft-ietf-webtrans-http2-16: capsules, stream IDs, flow control limits, negotiation fields, exporter context, a session with its streams, datagrams and flow control, `webtransport` module (sans-I/O); settings and session limits in `whitetext-h2` | Done |
+| WebTransport over HTTP/2 in the client | draft-ietf-webtrans-http2-16: `Client::webtransport` over TLS, `webtransport::WebTransport` with streams on `AsyncRead` and `AsyncWrite`, datagrams, keying material and `GOAWAY`, also over a transport of the application | Done |
+| WebTransport over HTTP/2 in the server | draft-ietf-webtrans-http2-16: `server::Builder::webtransport` over TLS, `webtransport::Accept` with the check of `Origin` and the choice of an application protocol | Done |
+| Fuzzing and end-to-end tests of WebTransport | Fuzz targets for the capsules, fields and sessions, and Docker scenarios against an implementation of its own on the Python h2 library | Done |
 | Binary HTTP messages | RFC 9292: known- and indeterminate-length encoding, strict decoding, `bhttp` module (sans-I/O) | Done |
 | Binary HTTP messages in the client and server | RFC 9292: conversions from and to requests and responses with trailers and interim responses, `Client::send_binary`; Oblivious HTTP (RFC 9458) needs HPKE and is not planned here | Done |
 | Building protocols with HTTP | RFC 9205 (BCP 56): a review of the library and its extensions against the guidance, with gaps, in [Building on HTTP](BuildingOnHttp.md) | Done |

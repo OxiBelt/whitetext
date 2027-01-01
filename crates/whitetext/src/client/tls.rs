@@ -23,6 +23,7 @@ use tokio::io::AsyncWrite;
 use tokio::net::TcpStream;
 use whitetext_core::{Authority, RequestHead, Response};
 
+use super::dial::Dial;
 use super::pool::{Key, Pooled};
 use super::stream::Stream;
 use super::{Builder, Client, Config, Inner, OnInformational};
@@ -219,6 +220,11 @@ impl TlsIo {
         self.stream.get_ref().0.peer_addr()
     }
 
+    #[cfg(feature = "webtransport")]
+    pub(super) fn connection(&self) -> &browntls::ClientConnection {
+        self.stream.get_ref().1
+    }
+
     pub(super) fn stream(&mut self) -> &mut TlsStream<TcpStream> {
         &mut self.stream
     }
@@ -296,7 +302,7 @@ impl Inner {
         let connect = async {
             // Before anything goes to the network.
             server_name(key)?;
-            let tcp = connect_tcp(key, addresses).await?;
+            let tcp = connect_tcp(&self.config.dial, key, addresses).await?;
             self.handshake(key, tcp, false).await
         };
         self.within_connect_timeout(key, connect).await
@@ -376,11 +382,15 @@ impl Inner {
 
 /// Connects to the server at `key`, whose host has `addresses` if it was
 /// looked up before.
-async fn connect_tcp(key: &Key, addresses: &[SocketAddr]) -> std::io::Result<TcpStream> {
+async fn connect_tcp(
+    dial: &Dial,
+    key: &Key,
+    addresses: &[SocketAddr],
+) -> std::io::Result<TcpStream> {
     if addresses.is_empty() {
-        return TcpStream::connect(key.address()).await;
+        return dial.connect(key.address()).await;
     }
-    TcpStream::connect(addresses).await
+    dial.connect_to(addresses).await
 }
 
 /// Starts TLS with `connector` for `key` over `tcp`, and completes the
@@ -470,7 +480,7 @@ impl Client {
         let connect = async {
             // Before anything goes to the network.
             server_name(key)?;
-            let tcp = TcpStream::connect(key.address()).await?;
+            let tcp = self.inner.config.dial.connect(key.address()).await?;
             self.secure(key, tcp).await
         };
         self.inner.within_connect_timeout(key, connect).await
