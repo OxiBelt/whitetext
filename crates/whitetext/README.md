@@ -43,9 +43,11 @@ and verifies messages (RFC 9421), `web-bot-auth` `whitetext::web_bot_auth`,
 by which crawlers and other agents identify themselves
 (draft-ietf-webbotauth-httpsig-protocol-01), and `ece`
 `whitetext::encryption`, which encrypts and decrypts content (RFC 8188). With
-`h1`, the client and the server use them. `basic`, `bearer`,
-`digest-auth`, `scram`, `mutual` and `hoba` then add authenticators to the
-client (`client::BasicAuthenticator`, `client::BearerAuthenticator`,
+`h1`, the client and the server use them, and with `digest-problem-types`,
+`server::CheckIntegrity` checks the integrity fields of requests and says what
+is wrong with them. `basic`, `bearer`, `digest-auth`, `scram`, `mutual` and
+`hoba` then add authenticators to the client
+(`client::BasicAuthenticator`, `client::BearerAuthenticator`,
 `client::DigestAuthenticator`, `client::ScramAuthenticator`,
 `client::MutualAuthenticator`, `client::HobaAuthenticator`) and wrappers that
 require the scheme to the server (`server::RequireBasic`,
