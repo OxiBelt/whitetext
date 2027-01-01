@@ -22,6 +22,10 @@ all-features = true
 # `SETTINGS_ENABLE_CONNECT_PROTOCOL` setting and the `:protocol`
 # pseudo-header field, which bootstraps WebSockets over HTTP/2.
 extended-connect = []
+# WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16):
+# `Config::webtransport`, its settings and the limits with which sessions
+# start. The sessions are `whitetext_core::webtransport`.
+webtransport = ["extended-connect", "whitetext-core/webtransport"]
 # Extensible priorities (RFC 9218): `SETTINGS_NO_RFC7540_PRIORITIES`, the
 # `PRIORITY_UPDATE` frame, the priority of each stream and a scheduler.
 priority = ["whitetext-core/priority"]
