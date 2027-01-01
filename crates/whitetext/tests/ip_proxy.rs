@@ -438,7 +438,10 @@ async fn cleartext_needs_permission() {
 #[tokio::test]
 async fn idle_tunnels_end() {
     let (proxy, into, _out) = proxy(builder());
-    let port = start(proxy.idle_timeout(Some(Duration::from_millis(500)))).await;
+    // Long next to the time between packets, so that a busy machine that
+    // stops the test for a while does not end the tunnel early.
+    let idle = Duration::from_secs(2);
+    let port = start(proxy.idle_timeout(Some(idle))).await;
     for client in clients() {
         let scope = Scope {
             target: ScopeTarget::Prefix(prefix("203.0.113.0/24")),
@@ -450,16 +453,16 @@ async fn idle_tunnels_end() {
         begin(&mut tunnel).await;
         let own = tunnel.link().local_addresses()[0].prefix.addr().to_string();
         let start = tokio::time::Instant::now();
-        // Packets keep it open.
-        for _ in 0..4 {
-            tokio::time::sleep(Duration::from_millis(250)).await;
+        // Packets keep it open for longer than that.
+        for _ in 0..5 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
             into.send(packet("203.0.113.1", &own, 6, b""))
                 .await
                 .unwrap();
             assert!(matches!(event(&mut tunnel).await, IpEvent::Packet(_)));
         }
         assert!(next(&mut tunnel).await.is_none());
-        assert!(start.elapsed() >= Duration::from_millis(1400));
+        assert!(start.elapsed() >= Duration::from_millis(4400));
     }
 }
 
