@@ -57,6 +57,7 @@
 //! | `json-pointer` | [`json_pointer`] | JSON Pointer (RFC 6901); enables `json` |
 //! | `json-patch` | [`json_patch`] | JSON Patch (RFC 6902); enables `json-pointer` and `patch` |
 //! | `json-merge-patch` | [`json_merge_patch`] | JSON Merge Patch (RFC 7396); enables `json` and `patch` |
+//! | `byterange-patch` | [`byterange_patch`] | Byte range patches (draft-ietf-httpapi-patch-byterange-05); enables `patch`, `range`, `sf`, `multipart` and `prefer` |
 //! | `cbor` | [`cbor`] | CBOR (RFC 8949, obsoleting RFC 7049) |
 //! | `problem-details` | [`problem_details`] | Problem Details for HTTP APIs (RFC 9457); enables `json` |
 //! | `linkset` | [`linkset`] | Link sets (RFC 9264); enables `link` and `json` |
@@ -169,6 +170,8 @@ pub mod auth;
 pub mod bhttp;
 #[cfg(any(feature = "range", feature = "multipart"))]
 mod boundary;
+#[cfg(feature = "byterange-patch")]
+pub mod byterange_patch;
 #[cfg(feature = "cache")]
 pub mod cache;
 #[cfg(feature = "cache-status")]

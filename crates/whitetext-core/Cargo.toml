@@ -83,6 +83,10 @@ json-pointer = ["json"]
 json-patch = ["json-pointer", "patch"]
 # JSON Merge Patch (RFC 7396): `whitetext_core::json_merge_patch`.
 json-merge-patch = ["json", "patch"]
+# Byte range patches (draft-ietf-httpapi-patch-byterange-05):
+# `whitetext_core::byterange_patch`, and the `transaction` preference in
+# `whitetext_core::prefer`.
+byterange-patch = ["patch", "range", "sf", "multipart", "prefer"]
 # CBOR (RFC 8949): `whitetext_core::cbor`.
 cbor = []
 # Problem Details for HTTP APIs (RFC 9457):

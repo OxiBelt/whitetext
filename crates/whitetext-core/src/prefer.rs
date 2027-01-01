@@ -36,6 +36,11 @@ pub const WAIT: &str = "wait";
 /// `handling` (RFC 7240 §4.4), with the value `strict` or `lenient`.
 pub const HANDLING: &str = "handling";
 
+/// `transaction` (draft-ietf-httpapi-patch-byterange-05 §4), with the value
+/// `atomic` or `persist`.
+#[cfg(feature = "byterange-patch")]
+pub const TRANSACTION: &str = "transaction";
+
 /// The most preferences [`Prefer::parse`] keeps; later ones are ignored,
 /// as a server may ignore any preference.
 pub const MAX_PREFERENCES: usize = 64;
@@ -175,6 +180,30 @@ pub enum Handling {
     Lenient,
 }
 
+/// The `transaction` preference (draft-ietf-httpapi-patch-byterange-05
+/// §4), for any request with content.
+#[cfg(feature = "byterange-patch")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transaction {
+    /// `transaction=atomic`: store the content only when the request
+    /// succeeds.
+    Atomic,
+    /// `transaction=persist`: store the content as it arrives, so that an
+    /// interrupted upload can go on from where it stopped.
+    Persist,
+}
+
+#[cfg(feature = "byterange-patch")]
+impl Transaction {
+    /// The preference value.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Atomic => "atomic",
+            Self::Persist => "persist",
+        }
+    }
+}
+
 /// The preferences of a request: the `Prefer` field (RFC 7240 §2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefer(pub Vec<Preference>);
@@ -242,6 +271,16 @@ impl Prefer {
         match self.get(HANDLING)?.value.as_deref()? {
             b"strict" => Some(Handling::Strict),
             b"lenient" => Some(Handling::Lenient),
+            _ => None,
+        }
+    }
+
+    /// `transaction`, if stated with a known value.
+    #[cfg(feature = "byterange-patch")]
+    pub fn transaction(&self) -> Option<Transaction> {
+        match self.get(TRANSACTION)?.value.as_deref()? {
+            b"atomic" => Some(Transaction::Atomic),
+            b"persist" => Some(Transaction::Persist),
             _ => None,
         }
     }

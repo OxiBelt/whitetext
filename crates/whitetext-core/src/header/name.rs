@@ -311,6 +311,13 @@ header_names! {
     UPLOAD_DRAFT_INTEROP_VERSION = "upload-draft-interop-version";
 }
 
+// Byte range patches (draft-ietf-httpapi-patch-byterange-05).
+header_names! {
+    /// `content-offset` (draft-ietf-httpapi-patch-byterange-05 §2.3), a
+    /// field of the parts of a byte range patch.
+    CONTENT_OFFSET = "content-offset";
+}
+
 // No-Vary-Search (draft-ietf-httpbis-no-vary-search-11).
 header_names! {
     /// `no-vary-search` (draft-ietf-httpbis-no-vary-search-11 §3).

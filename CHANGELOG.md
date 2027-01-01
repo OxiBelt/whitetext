@@ -79,6 +79,15 @@ published crate of the workspace (docs/Maintenance.md#releases).
   the Context IDs of one end of a tunnel, which maps the markings of
   packets to them and back. The draft has no capsule type numbers yet:
   `CapsuleTypes` holds experimental ones and takes others.
+- `whitetext-core`: byte range patches
+  (draft-ietf-httpapi-patch-byterange-05), `PATCH` requests that write at
+  given positions of a resource, in the `byterange_patch` module behind the
+  new feature `byterange-patch` (off by default). `Parser` reads
+  `message/byterange`, `multipart/byteranges` and `application/byteranges`
+  from pieces of any size and checks the length of the data; `Target` and
+  `ContentOffset` are the header fields that say where the data goes. New
+  are also `HeaderName::CONTENT_OFFSET` and, in `prefer`, the preference
+  `transaction`.
 - `whitetext`: feature `secondary-certificates`, off by default, for
   secondary certificates of servers
   (draft-ietf-httpbis-secondary-server-certs-03). Without I/O,
