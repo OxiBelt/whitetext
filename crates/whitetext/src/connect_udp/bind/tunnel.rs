@@ -118,7 +118,7 @@ impl BoundTunnel {
                 backlog: VecDeque::new(),
                 full_since: None,
                 closed: false,
-                failed: false,
+                finished: false,
                 error: None,
             }),
             wake: Notify::new(),
@@ -221,9 +221,9 @@ struct State {
     full_since: Option<Instant>,
     /// Whether nothing can be sent any more.
     closed: bool,
-    /// Whether that is for an error, rather than as asked.
-    failed: bool,
-    /// Which one, until the application learns it.
+    /// Whether that is since everything was written and the stream ended.
+    finished: bool,
+    /// The error that it is for, until the application learns it.
     error: Option<Error>,
 }
 
@@ -300,24 +300,24 @@ impl Shared {
         }
     }
 
-    /// Ends the sending side, as asked.
+    /// Ends the sending side, without an error to tell.
     fn close(&self) {
         self.end(|_| {});
     }
 
-    /// Ends the sending side for an error: `error`, unless the application
-    /// has it already.
-    fn fail(&self, error: Option<Error>) {
-        self.end(|state| {
-            state.failed = true;
-            state.error = error.or(state.error.take());
-        });
+    /// Ends the sending side for `error`.
+    fn fail(&self, error: Error) {
+        self.end(|state| state.error = Some(error));
     }
 
-    /// Ends the sending side for an error of the receiving one, unless it
-    /// ended before.
-    fn abort(&self) {
-        self.end(|state| state.failed |= !state.closed);
+    /// How the sending side ended, for [`BoundSender::finish`].
+    fn outcome(&self) -> Result<(), Error> {
+        let mut state = self.lock();
+        if state.finished {
+            Ok(())
+        } else {
+            Err(state.failure())
+        }
     }
 
     fn end(&self, how: impl FnOnce(&mut State)) {
@@ -394,18 +394,16 @@ async fn write(mut sender: Sender, shared: Arc<Shared>, mut queue: mpsc::Receive
         if let Err(error) = result {
             return match finish {
                 Some(done) => {
-                    shared.fail(None);
+                    shared.close();
                     let _ = done.send(Err(error));
                 }
-                None => shared.fail(Some(error)),
+                None => shared.fail(error),
             };
         }
         if let Some(done) = finish {
             shared.close();
             let finished = sender.finish().await;
-            if finished.is_err() {
-                shared.fail(None);
-            }
+            shared.lock().finished = finished.is_ok();
             let _ = done.send(finished);
             return;
         }
@@ -506,16 +504,9 @@ impl BoundSender {
         let (done, finished) = oneshot::channel();
         if self.queue.send(Outgoing::Finish(done)).await.is_err() {
             // It ended before: finished, or with an error.
-            let mut state = self.shared.lock();
-            return if state.failed {
-                Err(state.failure())
-            } else {
-                Ok(())
-            };
+            return self.shared.outcome();
         }
-        finished
-            .await
-            .unwrap_or_else(|_| Err(self.shared.lock().failure()))
+        finished.await.unwrap_or_else(|_| self.shared.outcome())
     }
 }
 
@@ -572,7 +563,7 @@ impl BoundReceiver {
                 Ok(Some(event)) => return Some(Ok(event)),
                 Err(error) => {
                     self.failed = true;
-                    self.shared.abort();
+                    self.shared.close();
                     // It drops its half of the stream, unfinished.
                     self.writer.abort();
                     return Some(Err(error));
@@ -702,5 +693,39 @@ mod tests {
         assert!(sender.send(peer(1), b"x").await.is_err());
         let finish = tokio::time::timeout(limit, sender.finish()).await;
         assert!(finish.unwrap().is_err());
+    }
+
+    /// A capsule that no client takes: a context with an ID of its own.
+    fn violation() -> Vec<u8> {
+        let assign = BindCapsule::Assign(Context {
+            id: 2,
+            peer: Some(peer(2)),
+        });
+        let mut out = Vec::new();
+        assign.to_capsule().unwrap().encode(&mut out).unwrap();
+        out
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn finish_tells_whether_everything_was_written() {
+        let limit = Duration::from_secs(1);
+        // The other end takes everything, or 64 bytes and no more.
+        for (room, written) in [(4096, true), (64, false)] {
+            let (io, mut other) = tokio::io::duplex(room);
+            let transport = Transport::Io(Box::new(io), Vec::new());
+            let contexts = Contexts::new(Role::Client, &BindScope::Any, 8);
+            let tunnel = BoundTunnel::new(Tunnel::new(transport, Config::default()), contexts);
+            let (mut sender, mut receiver) = tunnel.split();
+            sender.open(Some(peer(1))).await.unwrap();
+            sender.send(peer(1), &[0; 100]).await.unwrap();
+            let finish = tokio::time::timeout(limit, sender.finish()).await;
+            assert_eq!(finish.is_ok_and(|finish| finish.is_ok()), written);
+            other.write_all(&violation()).await.unwrap();
+            assert!(receiver.recv().await.unwrap().is_err());
+            for _ in 0..2 {
+                let finish = tokio::time::timeout(limit, sender.finish()).await;
+                assert_eq!(finish.unwrap().is_ok(), written);
+            }
+        }
     }
 }
