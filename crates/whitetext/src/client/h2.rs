@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, Sleep, sleep_until};
 use whitetext_core::{HeaderMap, HeaderName, Method, RequestHead, Response, ResponseHead};
@@ -112,6 +111,7 @@ pub(super) enum Outcome {
 #[derive(Clone, Debug)]
 pub(super) struct Connector {
     pub(super) connect_timeout: Option<Duration>,
+    pub(super) dial: super::dial::Dial,
     pub(super) config: whitetext_h2::Config,
     pub(super) idle_timeout: Duration,
     /// Where alternative services that `ALTSVC` frames advertise go.
@@ -324,7 +324,7 @@ struct Others;
 /// Connects, then drives the connection; requests that came meanwhile
 /// fail with the connection error.
 async fn start(key: Key, connector: Connector, mut commands: mpsc::Receiver<Command>) {
-    let connect = TcpStream::connect(key.address());
+    let connect = connector.dial.connect(key.address());
     let io = match connector.connect_timeout {
         Some(timeout) => match tokio::time::timeout(timeout, connect).await {
             Ok(io) => io.map_err(Error::from),

@@ -66,7 +66,7 @@
 //!   ([`identity`]);
 //! - `protection-server <protocol> <port> <host>` and
 //!   `protection-client <protocol> <base> <case>`: message signatures,
-//!   encrypted content and HOBA ([`protection`]);
+//!   encrypted content, HOBA and Web Bot Auth ([`protection`], [`bots`]);
 //! - `connections-server <protocol> <port> <name>
 //!   <any | strict | none | certified> <alternative> <origin>...` and
 //!   `connections-client <protocol> <off | address | origins | certified>
@@ -114,6 +114,7 @@
 //! other requests like the `http/1.1` or `h2c` server.
 
 mod auth;
+mod bots;
 mod caching;
 mod caldav;
 mod carddav;
