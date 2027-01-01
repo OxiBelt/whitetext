@@ -23,6 +23,14 @@ use crate::connect_udp::UdpTunnel;
 use crate::datagram_compression::{Compressor, DatagramCompression, Layout};
 use crate::error::Error;
 
+#[cfg(feature = "connect-udp-ecn-dscp")]
+mod marked;
+#[cfg(feature = "connect-udp-ecn-dscp")]
+mod socket;
+
+#[cfg(feature = "connect-udp-ecn-dscp")]
+pub use marked::{EcnDscp, UdpDirection};
+
 /// The largest UDP payload a proxy reads from its target.
 const MAX_PAYLOAD: usize = connect_udp::MAX_UDP_PAYLOAD;
 /// How long resolving a target's name may take.
@@ -63,7 +71,9 @@ type Allow = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 /// from the target while the client has not read the earlier ones and the
 /// socket's buffer is full. The socket's
 /// don't-fragment bit is the operating system's default, which on Linux is
-/// set for UDP when path MTU discovery is on.
+/// set for UDP when path MTU discovery is on. The ECN and DSCP bits of the
+/// packets are lost, unless the `connect-udp-ecn-dscp` feature and its
+/// method `ecn_dscp` keep them.
 ///
 /// An open UDP proxy lets anyone reach whatever the server reaches. By
 /// default it refuses the server's own loopback and link-local addresses
@@ -96,6 +106,8 @@ pub struct UdpProxy<S> {
     allow: Allow,
     idle_timeout: Option<Duration>,
     config: Config,
+    #[cfg(feature = "connect-udp-ecn-dscp")]
+    ecn_dscp: Option<EcnDscp>,
     #[cfg(feature = "datagram-compression")]
     compression: Option<DatagramCompression>,
     inner: S,
@@ -131,6 +143,8 @@ impl<S> UdpProxy<S> {
             allow: Arc::new(|address: SocketAddr| !is_local(address.ip())),
             idle_timeout: None,
             config: Config::default(),
+            #[cfg(feature = "connect-udp-ecn-dscp")]
+            ecn_dscp: None,
             #[cfg(feature = "datagram-compression")]
             compression: None,
             inner,
@@ -166,6 +180,20 @@ impl<S> UdpProxy<S> {
         self
     }
 
+    /// Keeps the ECN and DSCP bits of the packets in both directions for
+    /// clients that offer to
+    /// (draft-ietf-masque-connect-udp-ecn-dscp-02), as `config` says. Other
+    /// clients get tunnels without them.
+    ///
+    /// The proxy reads the bits of the packets on Linux and Android only.
+    /// On other systems this has no effect, since a proxy that cannot read
+    /// them must not take up the extension (§5.1).
+    #[cfg(feature = "connect-udp-ecn-dscp")]
+    pub fn ecn_dscp(mut self, config: EcnDscp) -> Self {
+        self.ecn_dscp = Some(config);
+        self
+    }
+
     /// Takes compressed datagrams of clients that ask for it, and
     /// compresses the ones to them
     /// (draft-ietf-masque-http-datagram-compression-02), which is off by
@@ -178,6 +206,10 @@ impl<S> UdpProxy<S> {
     /// in memory, or of what
     /// [`accept`](DatagramCompression::accept) says: with the former, up to
     /// 256 KiB of templates.
+    ///
+    /// The tunnel of a client that offers to keep the ECN and DSCP bits is
+    /// not compressed if the proxy takes that up (method `ecn_dscp` of the
+    /// `connect-udp-ecn-dscp` feature): a tunnel uses one of the two.
     #[cfg(feature = "datagram-compression")]
     pub fn datagram_compression(mut self, compression: DatagramCompression) -> Self {
         self.compression = Some(compression);
@@ -200,80 +232,78 @@ impl<S: Service> Service for UdpProxy<S> {
         let template = Arc::clone(&self.template);
         let name = self.name.clone();
         let allow = Arc::clone(&self.allow);
-        let settings = Settings {
-            idle: self.idle_timeout,
-            config: self.config,
-            #[cfg(feature = "datagram-compression")]
-            compression: self.compression,
-        };
+        let idle = self.idle_timeout;
+        let config = self.config;
+        #[cfg(feature = "connect-udp-ecn-dscp")]
+        let ecn_dscp = self.ecn_dscp.clone();
+        #[cfg(feature = "datagram-compression")]
+        let compression = self.compression;
         async move {
-            match route {
-                Ok(answer) => answer.await,
-                Err(request) => proxy(request, &template, &name, &allow, settings).await,
+            let request = match route {
+                Ok(answer) => return answer.await,
+                Err(request) => request,
+            };
+            let (accept, socket) = match open(request, &template, &name, &allow).await {
+                Ok((accept, socket)) => (accept.config(config), socket),
+                Err(refusal) => return refusal,
+            };
+            #[cfg(feature = "connect-udp-ecn-dscp")]
+            let socket = match ecn_dscp {
+                Some(ecn_dscp) => match ecn_dscp.negotiate(accept.head(), socket) {
+                    Ok(relay) => return relay.start(accept, idle),
+                    Err(socket) => socket,
+                },
+                None => socket,
+            };
+            #[cfg(feature = "datagram-compression")]
+            let compressor = compression.map(|c| c.proxy(Layout::Opaque, &accept.head().headers));
+            #[cfg_attr(not(feature = "datagram-compression"), expect(unused_mut))]
+            let (mut response, upgrade) = accept.accept();
+            #[cfg(feature = "datagram-compression")]
+            if let Some(compression) = compression {
+                compression.offer(Layout::Opaque, &mut response.head.headers);
             }
+            let pending = Pending {
+                upgrade,
+                #[cfg(feature = "datagram-compression")]
+                compressor,
+            };
+            tokio::spawn(relay(pending, socket, idle));
+            response
         }
     }
 }
 
-/// What applies to every tunnel.
-#[derive(Clone, Copy)]
-struct Settings {
-    idle: Option<Duration>,
-    config: Config,
-    #[cfg(feature = "datagram-compression")]
-    compression: Option<DatagramCompression>,
-}
-
-/// Answers a `connect-udp` request and starts its relay.
-async fn proxy(
+/// Checks a `connect-udp` request and opens the socket to its target, or
+/// refuses it.
+async fn open(
     request: Request<Body>,
     template: &Template,
     name: &str,
     allow: &Allow,
-    settings: Settings,
-) -> Response<Body> {
+) -> Result<(Accept, UdpSocket), Response<Body>> {
     let version = request.head.version;
     let target = match connect_udp::check_request(&request.head, template) {
         Ok(target) => target,
-        Err(error) => return refuse(error.status(), version),
+        Err(error) => return Err(refuse(error.status(), version)),
     };
     let addresses = match tokio::time::timeout(DNS_TIMEOUT, resolve(&target)).await {
         Ok(Ok(addresses)) if !addresses.is_empty() => addresses,
-        Ok(_) => return failure(name, ErrorType::DnsError, version),
-        Err(_) => return failure(name, ErrorType::DnsTimeout, version),
+        Ok(_) => return Err(failure(name, ErrorType::DnsError, version)),
+        Err(_) => return Err(failure(name, ErrorType::DnsTimeout, version)),
     };
     let Some(address) = addresses
         .into_iter()
         .map(|a| SocketAddr::new(a.ip().to_canonical(), a.port()))
         .find(|a| is_unicast(a) && allow(*a))
     else {
-        return failure(name, ErrorType::DestinationIpProhibited, version);
+        return Err(failure(name, ErrorType::DestinationIpProhibited, version));
     };
-    let socket = match open(address).await {
+    let socket = match connect(address).await {
         Ok(socket) => socket,
-        Err(_) => return failure(name, ErrorType::DestinationIpUnroutable, version),
+        Err(_) => return Err(failure(name, ErrorType::DestinationIpUnroutable, version)),
     };
-    let accept = match Accept::read(request, UPGRADE_TOKEN) {
-        Ok(accept) => accept.config(settings.config),
-        Err(refusal) => return refusal,
-    };
-    #[cfg(feature = "datagram-compression")]
-    let compressor = settings
-        .compression
-        .map(|compression| compression.proxy(Layout::Opaque, &accept.head().headers));
-    #[cfg_attr(not(feature = "datagram-compression"), expect(unused_mut))]
-    let (mut response, upgrade) = accept.accept();
-    #[cfg(feature = "datagram-compression")]
-    if let Some(compression) = settings.compression {
-        compression.offer(Layout::Opaque, &mut response.head.headers);
-    }
-    let pending = Pending {
-        upgrade,
-        #[cfg(feature = "datagram-compression")]
-        compressor,
-    };
-    tokio::spawn(relay(pending, socket, settings.idle));
-    response
+    Ok((Accept::read(request, UPGRADE_TOKEN)?, socket))
 }
 
 /// The tunnel of a client, once the response is sent.
@@ -326,7 +356,7 @@ fn is_unicast(address: &SocketAddr) -> bool {
 }
 
 /// A UDP socket connected to `address`.
-async fn open(address: SocketAddr) -> io::Result<UdpSocket> {
+async fn connect(address: SocketAddr) -> io::Result<UdpSocket> {
     let local = match address {
         SocketAddr::V4(_) => SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)),
         SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)),

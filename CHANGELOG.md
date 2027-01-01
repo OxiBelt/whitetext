@@ -44,6 +44,37 @@ published crate of the workspace (docs/Maintenance.md#releases).
   and `Capabilities::recommended` is what to offer.
   `DatagramCompression` sets the field and makes the compressor of each
   end from the other's.
+- Docker end-to-end tests: UDP tunnels with ECN and DSCP
+  (`tests/e2e/proxy.py`, draft-ietf-masque-connect-udp-ecn-dscp-02), to the
+  proxy directly and through nginx or httpd. `whitetext-e2e` gets the
+  command `udp-ecn-client`.
+- Fuzzing: the target `udp_ecn_dscp`, the field, the capsules and both ends
+  of UDP tunnels with ECN and DSCP
+  (draft-ietf-masque-connect-udp-ecn-dscp-02).
+- `whitetext`: with `h1` and the `connect-udp-ecn-dscp` feature,
+  `server::UdpProxy::ecn_dscp` keeps the ECN and DSCP bits of the packets
+  in both directions (draft-ietf-masque-connect-udp-ecn-dscp-02) for
+  clients that offer it. `server::EcnDscp` says what becomes of DSCPs,
+  which differ between networks: `ecn_only` drops them, `with_dscp` maps
+  them. It works on Linux and Android; elsewhere the proxy does not take up
+  the extension, since it cannot read the bits. The feature adds a
+  dependency on `nix` on these two systems.
+- `whitetext`: the `connect-udp-ecn-dscp` feature (off by default) passes
+  `connect_udp::ecn_dscp` on, and with `h1` UDP tunnels in the client keep
+  the ECN and DSCP bits of the packets
+  (draft-ietf-masque-connect-udp-ecn-dscp-02): `Client::connect_udp_marked`
+  offers the extension and opens a `connect_udp::MarkedUdpTunnel`, which
+  sends and receives each UDP payload with a `Marking`. Without the
+  extension in the proxy, the tunnel carries the payloads unmarked. An
+  invalid assignment of the peer fails with the new `ErrorKind::EcnDscp`.
+- `whitetext-core`: ECN and DSCP in UDP tunnels
+  (draft-ietf-masque-connect-udp-ecn-dscp-02) in the
+  `connect_udp::ecn_dscp` module and the `connect-udp-ecn-dscp` feature
+  (off by default; needs `connect-udp`): the `ECN-DSCP-Context-ID` field,
+  the capsules that assign, confirm and close Context IDs, and `Contexts`,
+  the Context IDs of one end of a tunnel, which maps the markings of
+  packets to them and back. The draft has no capsule type numbers yet:
+  `CapsuleTypes` holds experimental ones and takes others.
 - `whitetext`: feature `secondary-certificates`, off by default, for
   secondary certificates of servers
   (draft-ietf-httpbis-secondary-server-certs-03). Without I/O,
