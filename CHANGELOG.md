@@ -6,6 +6,79 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: WebTransport over HTTP/2
+  (`tests/e2e/webtransport.py`) between whitetext and an implementation of
+  its own on the Python h2 library. `whitetext-e2e` gets the commands
+  `webtransport-server` and `webtransport-client`.
+- Fuzzing: the targets `webtransport_capsules`, the capsules and fields of
+  WebTransport over HTTP/2, and `webtransport_session`, two sessions that
+  talk to each other or one with a peer that sends anything. The HTTP/2
+  connection targets take the settings of WebTransport.
+- `whitetext`: WebTransport sessions in the server, with the feature
+  `webtransport`. `server::Builder::webtransport` announces them on HTTP/2
+  connections over TLS that can carry them, and a service takes a request
+  with `webtransport::Accept`, which checks the `Origin` field against
+  `webtransport::AllowedOrigins`, chooses an application protocol and yields
+  a `webtransport::WebTransport`. The feature now enables `origin`.
+- `whitetext`: the `webtransport` feature, WebTransport over HTTP/2 on Tokio
+  (draft-ietf-webtrans-http2-16), off by default. `Client::webtransport`
+  and `Client::webtransport_with` open sessions on the HTTP/2 connection to
+  an `https` host, with application protocols to choose from, and
+  `client::Builder::webtransport` sets their windows. A
+  `webtransport::WebTransport` opens and accepts streams, which implement
+  `AsyncRead` and `AsyncWrite`, carries datagrams, exports keying material
+  of its TLS connection and ends with a code and a message;
+  `WebTransport::new` runs a `webtransport::Session` over any other
+  transport. `ErrorKind::WebTransport` tells how a session ended.
+- `whitetext-h2`: the `webtransport` feature (WebTransport over HTTP/2,
+  draft-ietf-webtrans-http2-16). `Config::webtransport` sends the settings,
+  `Connection::peer_enables_webtransport` tells a client whether it may ask
+  for sessions (`SendError::WebTransportDisabled` otherwise), and
+  `Connection::webtransport_limits` gives the flow control limits with which
+  a session starts.
+- `whitetext-core`: `webtransport::Session`, one end of a WebTransport
+  session without I/O: streams of both kinds, datagrams, flow control with
+  bounded buffers in both directions, resets, and the end of the session
+  with a code and a message.
+- `whitetext-core`: the `webtransport` feature with the module
+  `webtransport`, WebTransport over HTTP/2
+  (draft-ietf-webtrans-http2-16): its capsules with an incremental decoder
+  that does not buffer stream data, stream IDs, flow control limits, the
+  `WebTransport-Init`, `WT-Available-Protocols` and `WT-Protocol` fields,
+  the rules for the request and response, and the TLS exporter context of a
+  session. New are `Protocol::WEBTRANSPORT` and the names of the three
+  fields.
+- Docker end-to-end tests: UDP tunnels with ECN and DSCP
+  (`tests/e2e/proxy.py`, draft-ietf-masque-connect-udp-ecn-dscp-02), to the
+  proxy directly and through nginx or httpd. `whitetext-e2e` gets the
+  command `udp-ecn-client`.
+- Fuzzing: the target `udp_ecn_dscp`, the field, the capsules and both ends
+  of UDP tunnels with ECN and DSCP
+  (draft-ietf-masque-connect-udp-ecn-dscp-02).
+- `whitetext`: with `h1` and the `connect-udp-ecn-dscp` feature,
+  `server::UdpProxy::ecn_dscp` keeps the ECN and DSCP bits of the packets
+  in both directions (draft-ietf-masque-connect-udp-ecn-dscp-02) for
+  clients that offer it. `server::EcnDscp` says what becomes of DSCPs,
+  which differ between networks: `ecn_only` drops them, `with_dscp` maps
+  them. It works on Linux and Android; elsewhere the proxy does not take up
+  the extension, since it cannot read the bits. The feature adds a
+  dependency on `nix` on these two systems.
+- `whitetext`: the `connect-udp-ecn-dscp` feature (off by default) passes
+  `connect_udp::ecn_dscp` on, and with `h1` UDP tunnels in the client keep
+  the ECN and DSCP bits of the packets
+  (draft-ietf-masque-connect-udp-ecn-dscp-02): `Client::connect_udp_marked`
+  offers the extension and opens a `connect_udp::MarkedUdpTunnel`, which
+  sends and receives each UDP payload with a `Marking`. Without the
+  extension in the proxy, the tunnel carries the payloads unmarked. An
+  invalid assignment of the peer fails with the new `ErrorKind::EcnDscp`.
+- `whitetext-core`: ECN and DSCP in UDP tunnels
+  (draft-ietf-masque-connect-udp-ecn-dscp-02) in the
+  `connect_udp::ecn_dscp` module and the `connect-udp-ecn-dscp` feature
+  (off by default; needs `connect-udp`): the `ECN-DSCP-Context-ID` field,
+  the capsules that assign, confirm and close Context IDs, and `Contexts`,
+  the Context IDs of one end of a tunnel, which maps the markings of
+  packets to them and back. The draft has no capsule type numbers yet:
+  `CapsuleTypes` holds experimental ones and takes others.
 - `whitetext`: byte range patches
   (draft-ietf-httpapi-patch-byterange-05) in requests, with the feature
   `byterange-patch` (off by default). `byterange_patch::request` and
