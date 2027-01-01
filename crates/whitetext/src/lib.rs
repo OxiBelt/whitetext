@@ -142,7 +142,11 @@
 //! Datagrams (RFC 9297), and with `h1` tunnels that carry capsules
 //! (`capsule::Accept`, `client::Client::open_tunnel`); `connect-udp` adds
 //! `whitetext::connect_udp`, proxying UDP in HTTP (RFC 9298), and with
-//! `h1` `client::Client::connect_udp` and `server::UdpProxy`; `connect-ip`
+//! `h1` `client::Client::connect_udp` and `server::UdpProxy`;
+//! `connect-udp-ecn-dscp` adds `whitetext::connect_udp::ecn_dscp`, ECN and
+//! DSCP in those tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02), and
+//! with `h1` `client::Client::connect_udp_marked` and
+//! `server::UdpProxy::ecn_dscp` (on Linux and Android); `connect-ip`
 //! adds `whitetext::connect_ip`, proxying IP in HTTP (RFC 9484), and with
 //! `h1` `client::Client::connect_ip` and `server::IpProxy`, whose tunnels
 //! carry the packets of the application or of its TUN interface, over TLS
@@ -276,6 +280,11 @@
 //! and the
 //! [roadmap](https://github.com/OxiBelt/whitetext/blob/main/docs/Roadmap.md).
 
+#[cfg(all(
+    feature = "h1",
+    any(feature = "connect-ip", feature = "connect-udp-ecn-dscp")
+))]
+mod activity;
 #[cfg(feature = "bhttp")]
 pub mod bhttp;
 mod body;
@@ -361,3 +370,11 @@ pub use whitetext_ws as ws;
 // `resumable-upload`, which draws upload resource identifiers from it.
 #[cfg(all(any(feature = "ws", feature = "resumable-upload"), not(feature = "h1")))]
 use getrandom as _;
+
+// `connect-udp-ecn-dscp` without `h1` has no proxy that reads sockets.
+#[cfg(all(
+    feature = "connect-udp-ecn-dscp",
+    not(feature = "h1"),
+    any(target_os = "linux", target_os = "android")
+))]
+use nix as _;
