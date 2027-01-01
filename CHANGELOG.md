@@ -79,6 +79,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
   the Context IDs of one end of a tunnel, which maps the markings of
   packets to them and back. The draft has no capsule type numbers yet:
   `CapsuleTypes` holds experimental ones and takes others.
+- `whitetext-core`: `byterange_patch::Writer` writes byte range patches
+  around data that the caller sends, and `Patch` reads, writes and applies
+  one in memory. `Resource` decides what a server does with each part, so
+  that a patch leaves no gap in the document and does not make it longer
+  than `ApplyLimits` allow.
 - `whitetext-core`: byte range patches
   (draft-ietf-httpapi-patch-byterange-05), `PATCH` requests that write at
   given positions of a resource, in the `byterange_patch` module behind the

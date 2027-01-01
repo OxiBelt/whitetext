@@ -12,7 +12,10 @@
 //!   string (§3.3).
 //!
 //! [`Parser`] takes a patch in pieces of any size and gives its parts back
-//! as [`Event`]s, without holding their data.
+//! as [`Event`]s, without holding their data, and [`Writer`] writes what
+//! goes around the data. [`Resource`] says what a server does with each
+//! part, within [`ApplyLimits`]. [`Patch`] does all of this for a patch and
+//! a document in memory.
 //!
 //! ```
 //! use whitetext_core::byterange_patch::{Event, Format, Limits, Parser, Target};
@@ -35,11 +38,16 @@
 //!
 //! This is an Internet-Draft: the formats can still change.
 
+mod apply;
 mod binary;
 mod message;
 mod parser;
+mod patch;
 mod target;
+mod writer;
 
+#[cfg(test)]
+mod apply_tests;
 #[cfg(test)]
 mod parser_tests;
 #[cfg(test)]
@@ -59,8 +67,11 @@ use crate::media_type::MediaType;
 use crate::multipart::Boundary;
 
 pub use crate::multipart::Limits;
+pub use apply::{ApplyError, ApplyLimits, Resource, Step};
 pub use parser::{Error, Event, Parser, Part};
+pub use patch::{Patch, PatchPart};
 pub use target::{ContentOffset, InvalidContentOffset, Target, TargetError};
+pub use writer::{WriteError, Writer};
 
 /// The media type of a patch with one part (§3.2).
 pub const MESSAGE_BYTERANGE: &str = "message/byterange";
