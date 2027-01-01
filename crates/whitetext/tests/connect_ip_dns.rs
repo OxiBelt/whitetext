@@ -1,6 +1,6 @@
 //! DNS and PREF64 configuration of IP tunnels
 //! (draft-ietf-masque-connect-ip-dns-07) between the high-level client and
-//! a server that accepts the tunnels itself.
+//! a server that accepts the tunnels itself, or `IpProxy`.
 
 #![cfg(all(feature = "h1", feature = "connect-ip-dns"))]
 // Test helpers outside `#[test]` functions fail loudly too.
@@ -16,9 +16,11 @@ use tokio::sync::mpsc;
 use whitetext::capsule::{Accept, Capsule, Tunnel};
 use whitetext::client::Client;
 use whitetext::connect_ip::{
-    DNS_ASSIGN, DnsConfiguration, InvalidIpCapsule, IpEvent, IpTunnel, Nameserver, Nat64Prefix,
-    PREF64, Role, RouteSet, Scope, UPGRADE_TOKEN,
+    AddressPool, DNS_ASSIGN, DnsConfiguration, InvalidIpCapsule, IpEvent, IpNetwork,
+    IpNetworkBuilder, IpTunnel, Nameserver, Nat64Prefix, PREF64, Role, RouteSet, Scope,
+    ScopeTarget, UPGRADE_TOKEN,
 };
+use whitetext::server::IpProxy;
 use whitetext::{Body, ErrorKind, Request, Response, ResponseHead, StatusCode};
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -244,4 +246,116 @@ async fn dns_over_https_shares_the_connection() {
     let body = within(answer.body.collect()).await.unwrap();
     assert_eq!(body, b"/dns-query?dns=AAABAAABAAAAAAAA");
     assert_eq!(count.load(Ordering::SeqCst), 1);
+}
+
+/// A network of IPv4 that routes 192.0.2.0/24.
+fn network() -> IpNetworkBuilder {
+    IpNetwork::builder()
+        .pool(AddressPool::new(prefix("198.51.100.0/24")))
+        .unwrap()
+        .routes([prefix("192.0.2.0/24")])
+}
+
+/// Serves the network of `builder`, and returns it with the port.
+async fn proxy(builder: IpNetworkBuilder) -> (IpNetwork, u16) {
+    let (device, into, _) = Memory::new();
+    let (network, driver) = builder.build(device);
+    tokio::spawn(async move {
+        // Closes the device when dropped.
+        let _into = into;
+        driver.await
+    });
+    let not_found = |_: Request<Body>| async {
+        Response::new(ResponseHead::new(StatusCode::NOT_FOUND), Body::empty())
+    };
+    let port = start(IpProxy::new(template(1), network.clone(), not_found)).await;
+    (network, port)
+}
+
+/// Opens a tunnel that expects DNS configurations, and reads the addresses
+/// and routes, which come first.
+async fn begin(client: &Client, port: u16, scope: &Scope) -> IpTunnel {
+    let tunnel = within(client.connect_ip(&template(port), scope)).await;
+    let mut tunnel = tunnel.unwrap();
+    tunnel.expect_dns(true);
+    assert!(matches!(next(&mut tunnel).await, IpEvent::Addresses(_)));
+    assert!(matches!(next(&mut tunnel).await, IpEvent::Routes(_)));
+    tunnel
+}
+
+/// Ends a tunnel over which nothing more came.
+async fn end(mut tunnel: IpTunnel) {
+    tunnel.finish().await.unwrap();
+    assert!(within(tunnel.recv()).await.is_none());
+}
+
+/// `IpProxy` tells its clients, and those whose tunnels are open when the
+/// configuration changes.
+#[tokio::test]
+async fn proxies_announce_their_configuration() {
+    let nat64 = Nat64Prefix::WELL_KNOWN;
+    let invalid = DnsConfiguration::default();
+    let builder = network();
+    assert!(builder.clone().dns([invalid.clone()]).is_err());
+    let builder = builder.dns([split()]).unwrap().nat64([nat64]).unwrap();
+    let (network, port) = proxy(builder).await;
+    for client in clients() {
+        let mut tunnel = begin(&client, port, &Scope::any()).await;
+        assert_eq!(next(&mut tunnel).await, IpEvent::Dns(vec![split()]));
+        assert_eq!(next(&mut tunnel).await, IpEvent::Nat64(vec![nat64]));
+
+        assert!(network.set_dns([invalid.clone()]).is_err());
+        network.set_nat64([nat64]).unwrap();
+        network.set_dns([split(), split()]).unwrap();
+        // Only what changed.
+        assert_eq!(
+            next(&mut tunnel).await,
+            IpEvent::Dns(vec![split(), split()])
+        );
+        network.set_dns([]).unwrap();
+        assert_eq!(next(&mut tunnel).await, IpEvent::Dns(Vec::new()));
+        network.set_nat64([]).unwrap();
+        assert_eq!(next(&mut tunnel).await, IpEvent::Nat64(Vec::new()));
+
+        // Another client is told of nothing to withdraw.
+        let mut other = begin(&client, port, &Scope::any()).await;
+        network.set_dns([split()]).unwrap();
+        for tunnel in [&mut tunnel, &mut other] {
+            assert_eq!(next(tunnel).await, IpEvent::Dns(vec![split()]));
+        }
+        network.set_nat64([nat64]).unwrap();
+        for tunnel in [&mut tunnel, &mut other] {
+            assert_eq!(next(tunnel).await, IpEvent::Nat64(vec![nat64]));
+        }
+
+        // The proxy does not mind what a client sends.
+        tunnel.advertise_routes(RouteSet::new()).await.unwrap();
+        tunnel.assign_dns(&[split()]).await.unwrap();
+        for tunnel in [tunnel, other] {
+            end(tunnel).await;
+        }
+    }
+}
+
+/// The draft is not for tunnels of a flow of packets (§1).
+#[tokio::test]
+async fn flows_get_no_configuration() {
+    let builder = network();
+    let (_network, port) = proxy(builder.dns([split()]).unwrap()).await;
+    let client = clients().remove(0);
+    let to = |target: &str| ScopeTarget::Prefix(prefix(target));
+    for (target, ipproto, expected) in [
+        (ScopeTarget::Any, None, true),
+        (to("192.0.2.0/25"), None, true),
+        (ScopeTarget::Any, Some(17), false),
+        (to("192.0.2.0/25"), Some(17), false),
+        (to("192.0.2.33/32"), None, false),
+    ] {
+        let scope = Scope { target, ipproto };
+        let mut tunnel = begin(&client, port, &scope).await;
+        if expected {
+            assert_eq!(next(&mut tunnel).await, IpEvent::Dns(vec![split()]));
+        }
+        end(tunnel).await;
+    }
 }
