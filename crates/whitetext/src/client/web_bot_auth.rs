@@ -1,0 +1,246 @@
+//! Requests that the client signs as those of an agent
+//! (draft-ietf-webbotauth-httpsig-protocol-01).
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use whitetext_core::{HeaderName, Method, Request, RequestHead, Response, Scheme, StatusCode};
+use whitetext_security::signatures::SignatureParams;
+
+use super::{Builder, Client, OnInformational};
+use crate::body::Body;
+use crate::error::Error;
+use crate::message_signatures::MessageSignatureError;
+use crate::web_bot_auth::{Asked, BotSigner};
+
+/// How many origins the client remembers the `Accept-Signature` of.
+const MAX_ORIGINS: usize = 1024;
+
+/// The agent that the client is, if it is one.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Bot {
+    signer: Option<BotSigner>,
+    only_when_asked: bool,
+    asked: Arc<Mutex<Origins>>,
+}
+
+/// What origins asked for, the oldest first.
+#[derive(Debug, Default)]
+struct Origins {
+    asked: HashMap<String, Asked>,
+    order: VecDeque<String>,
+}
+
+impl Origins {
+    fn insert(&mut self, origin: String, asked: Asked) {
+        if self.asked.insert(origin.clone(), asked).is_none() {
+            self.order.push_back(origin);
+        }
+        if self.order.len() > MAX_ORIGINS
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.asked.remove(&oldest);
+        }
+    }
+
+    /// What `origin` asked for. A nonce is given out once.
+    fn take(&mut self, origin: &str) -> Asked {
+        let Some(asked) = self.asked.get_mut(origin) else {
+            return Asked::default();
+        };
+        let lasting = asked.lasting();
+        std::mem::replace(asked, lasting)
+    }
+}
+
+impl Builder {
+    /// Signs all requests over TLS as those of the agent of `signer`
+    /// (draft-ietf-webbotauth-httpsig-protocol-01), so that servers can tell
+    /// it from other clients and know it again.
+    ///
+    /// A request is signed when it goes out, as
+    /// [`sign_requests`](Self::sign_requests) does, whose signature it can
+    /// have too: each hop of a redirect and each attempt after a challenge
+    /// gets a signature of its own, and one that cannot be signed fails with
+    /// [`ErrorKind::Signature`](crate::ErrorKind). Requests in cleartext,
+    /// `CONNECT` requests and WebSocket handshakes are not signed.
+    ///
+    /// A server can ask for a signature with `Accept-Signature`: one with its
+    /// nonce, or that covers more. The client remembers this for the origin,
+    /// and signs its next requests to it in that way, the first of them with
+    /// the nonce. A request that the server refused with 401, 403 or 429 and
+    /// that field is sent once more, if its method is idempotent, its body in
+    /// memory, and the signer can make a signature that is asked for and that
+    /// the request did not have. After a 401 to a request with credentials,
+    /// it is up to the `Authenticator` what comes next.
+    ///
+    /// Signatures tell servers that requests are from the same agent, also
+    /// different servers. A shared `MemoryCache` neither stores nor answers
+    /// requests that could be signed, which are all over TLS.
+    ///
+    /// ```no_run
+    /// # fn run(
+    /// #     tls: whitetext::tls::browntls::ClientConfig,
+    /// #     signer: whitetext::web_bot_auth::BotSigner,
+    /// # ) {
+    /// use whitetext::client::Client;
+    ///
+    /// let client = Client::builder().tls(tls).web_bot_auth(signer).build();
+    /// # }
+    /// ```
+    pub fn web_bot_auth(mut self, signer: BotSigner) -> Self {
+        self.config.bot.signer = Some(signer);
+        self
+    }
+
+    /// Whether [`web_bot_auth`](Self::web_bot_auth) signs only requests to
+    /// origins that asked for it with `Accept-Signature` (default no). The
+    /// others do not learn which agent the requests are from. The first
+    /// request to an origin is then sent twice if it needs a signature.
+    pub fn web_bot_auth_when_asked(mut self, only_when_asked: bool) -> Self {
+        self.config.bot.only_when_asked = only_when_asked;
+        self
+    }
+}
+
+/// The host and port of an `https` request.
+fn origin_of(head: &RequestHead) -> Option<String> {
+    let authority = head.authority.as_ref()?;
+    let host = authority.host().to_ascii_lowercase();
+    Some(format!("{host}:{}", authority.port().unwrap_or(443)))
+}
+
+impl Bot {
+    /// The agent, if the request with `head` can be one of its.
+    pub(super) fn for_request(&self, head: &RequestHead) -> Option<Agent<'_>> {
+        let signer = self.signer.as_ref()?;
+        let is_signed = head.scheme == Some(Scheme::HTTPS) && head.method != Method::CONNECT;
+        is_signed.then_some(Agent { bot: self, signer })
+    }
+}
+
+/// The agent that a request is from.
+pub(super) struct Agent<'a> {
+    bot: &'a Bot,
+    signer: &'a BotSigner,
+}
+
+/// The signature of one request.
+pub(super) struct Attempt<'a> {
+    signer: &'a BotSigner,
+    only_when_asked: bool,
+    asked: Asked,
+    sent: Option<SignatureParams>,
+    /// The head as it was signed, with the fields that the client adds.
+    unsigned: Option<RequestHead>,
+}
+
+impl Attempt<'_> {
+    /// Signs the request with `head` and `body`.
+    pub(super) fn sign(
+        &mut self,
+        head: &mut RequestHead,
+        body: &Body,
+    ) -> Result<(), MessageSignatureError> {
+        self.unsigned = Some(head.clone());
+        self.sent = self.signer.answer_head(head, body, &self.asked)?;
+        if self.sent.is_none() && !self.only_when_asked {
+            self.sent = Some(self.signer.sign_head(head, body)?);
+        }
+        Ok(())
+    }
+}
+
+impl Agent<'_> {
+    /// Sends `request` with a signature, and once more if the server wants
+    /// another one.
+    pub(super) async fn exchange(
+        self,
+        client: &Client,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
+        let origins = || {
+            self.bot
+                .asked
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let origin = origin_of(&request.head);
+        let asked = origin.as_ref().map(|origin| origins().take(origin));
+        let mut attempt = Attempt {
+            signer: self.signer,
+            only_when_asked: self.bot.only_when_asked,
+            asked: asked.unwrap_or_default(),
+            sent: None,
+            unsigned: None,
+        };
+        // Any other method needs the caller (RFC 9110 §9.2.2).
+        let replay = request
+            .body
+            .try_clone()
+            .filter(|_| request.head.method.is_idempotent())
+            .map(|body| Request::new(request.head.clone(), body));
+        let response = client
+            .transmit_once(request, on_informational, Some(&mut attempt))
+            .await?;
+        let asked = Asked::from_headers(&response.head.headers, self.signer);
+        if asked.is_empty() {
+            return Ok(response);
+        }
+        let sent = attempt.sent.take();
+        let mut head = attempt.unsigned.take();
+        let is_refused = match response.head.status {
+            // Credentials can be good for one request.
+            StatusCode::UNAUTHORIZED => head
+                .as_ref()
+                .is_some_and(|head| !head.headers.contains(HeaderName::AUTHORIZATION)),
+            StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => true,
+            _ => false,
+        };
+        let wants_another = is_refused && !sent.is_some_and(|sent| asked.has(&sent));
+        let replay = replay.filter(|request| {
+            let can_answer = |head: &mut RequestHead| {
+                let answer = self.signer.answer_head(head, &request.body, &asked);
+                answer.is_ok_and(|answer| answer.is_some())
+            };
+            wants_another && head.as_mut().is_some_and(can_answer)
+        });
+        let Some(request) = replay else {
+            if let Some(origin) = origin {
+                origins().insert(origin, asked);
+            }
+            return Ok(response);
+        };
+        drop(response);
+        if let Some(origin) = &origin {
+            origins().insert(origin.clone(), asked.lasting());
+        }
+        let mut attempt = Attempt { asked, ..attempt };
+        let response = client
+            .transmit_once(request, on_informational, Some(&mut attempt))
+            .await?;
+        let asked = Asked::from_headers(&response.head.headers, self.signer);
+        if let Some(origin) = origin.filter(|_| !asked.is_empty()) {
+            origins().insert(origin, asked);
+        }
+        Ok(response)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origins_are_bounded() {
+        let mut origins = Origins::default();
+        for n in 0..=MAX_ORIGINS {
+            origins.insert(n.to_string(), Asked::default());
+        }
+        origins.insert("1".into(), Asked::default());
+        assert_eq!(origins.asked.len(), MAX_ORIGINS);
+        assert_eq!(origins.order.len(), MAX_ORIGINS);
+        assert!(!origins.asked.contains_key("0"));
+    }
+}
