@@ -5,7 +5,8 @@
 //! This module holds everything of `whitetext_core::connect_ethernet` and,
 //! with `h1`, an `EthernetTunnel`: Ethernet frames in HTTP Datagrams over a
 //! `connect-ethernet` tunnel. The client opens one with
-//! `Client::connect_ethernet`.
+//! `Client::connect_ethernet`; a server proxies Ethernet with
+//! `server::EthernetProxy` on a `server::EthernetSegment`.
 //!
 //! The frames come from and go to the application: its own network stack,
 //! or a TAP interface of the operating system, which
@@ -23,7 +24,7 @@ pub use whitetext_core::connect_ethernet::*;
 #[cfg(feature = "h1")]
 mod device;
 #[cfg(feature = "h1")]
-mod driver;
+pub(crate) mod driver;
 #[cfg(feature = "h1")]
 mod tunnel;
 

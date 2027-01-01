@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: with `h1` and the `connect-ethernet` feature, which now
+  enables `proxy-status` too, Ethernet tunnels
+  (draft-ietf-masque-connect-ethernet-18) in the server.
+  `server::EthernetProxy` serves `connect-ethernet` requests that come over
+  TLS on a `server::EthernetSegment` of the application, which gives each
+  `server::EthernetClient` a `FrameDevice` and a `Link`, or refuses it with
+  an error that `Proxy-Status` reports. It joins no tunnels to each other:
+  that is for a bridge behind the devices.
 - `whitetext`: with `h1` and the `connect-ethernet` feature, which enables
   `tls`, Ethernet tunnels (draft-ietf-masque-connect-ethernet-18) in the
   client. `Client::connect_ethernet` (and `connect_ethernet_with`, for the
