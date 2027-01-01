@@ -109,6 +109,14 @@ class ChecksTest(unittest.TestCase):
         self.assertIsNotNone(proxy.check_udp("2", 0, f"{e2e.BODY}\n2", "", e2e.BODY))
         self.assertIsNotNone(proxy.check_udp("1.1", 1, "", "refused", e2e.BODY))
 
+    def test_markings(self) -> None:
+        good = "b9 b9 bb\n8a 92 8a\n03 03 03\n00 00 00\n2"
+        self.assertIsNone(proxy.check_markings("2", 0, good, ""))
+        self.assertIsNotNone(proxy.check_markings("1.1", 0, good, ""))
+        bleached = "b9 00 00\n8a 00 00\n03 00 00\n00 00 00\n2"
+        self.assertIsNotNone(proxy.check_markings("2", 0, bleached, ""))
+        self.assertIsNotNone(proxy.check_markings("2", 1, "", "refused"))
+
     def test_tcp(self) -> None:
         good = f"echo:{e2e.BODY}\n{proxy.TCP_REFUSAL}\n2"
         self.assertIsNone(proxy.check_tcp("2", 0, good, "", e2e.BODY))
@@ -164,7 +172,8 @@ class ScenarioTest(unittest.TestCase):
             self.assertEqual({s.protocol for s in scenarios}, set(proxy.PROTOCOLS))
             through = {(s.client, s.extension) for s in scenarios if s.server == "peer"}
             self.assertEqual(through, {
-                ("curl", "forwarded"), ("whitetext", "connect-udp"), ("whitetext", "connect-tcp"),
+                ("curl", "forwarded"), ("whitetext", "connect-udp"),
+                ("whitetext", "udp-ecn-dscp"), ("whitetext", "connect-tcp"),
             })
             for scenario in scenarios:
                 needed = {e2e.PROTOCOLS[scenario.protocol].capability}
@@ -219,6 +228,14 @@ class ScenarioTest(unittest.TestCase):
              proxy.TCP_TARGET),
             fake.calls,
         )
+        for protocol, base in (
+            ("h2", "https://whitetext-proxy-h2:8080"), ("http/1.1", "http://server:8083"),
+        ):
+            self.assertIn(
+                ("client", "udp-ecn-client", protocol, base + proxy.TEMPLATE_PATH,
+                 proxy.MARKED_UDP_TARGET),
+                fake.calls,
+            )
         urls = {call[2] for call in fake.calls if call[0] == "curl"}
         self.assertLessEqual({
             "http://server:8083/forwarded",
@@ -233,6 +250,7 @@ class PeerTest(unittest.TestCase):
         main = (PEER_SRC / "main.rs").read_text()
         self.assertIn('["proxy-server", protocol, port]', main)
         self.assertIn('["udp-client", protocol, template, target]', main)
+        self.assertIn('["udp-ecn-client", protocol, template, target]', main)
         self.assertIn('["tcp-client", protocol, template, target]', main)
         source = (PEER_SRC / "proxy.rs").read_text()
         self.assertIn(f'const ID: &str = "{proxy.ID}";', source)
