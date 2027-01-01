@@ -40,6 +40,8 @@ use super::tls;
 #[cfg(feature = "ws")]
 use super::websocket;
 use super::{Client, Inner};
+#[cfg(all(feature = "datagram-compression", feature = "connect-ip"))]
+use crate::datagram_compression::DatagramCompression;
 #[cfg(feature = "ece")]
 use crate::encryption::Decryption;
 
@@ -118,6 +120,9 @@ pub(super) struct Config {
     /// Keeps compression dictionaries and offers them.
     #[cfg(feature = "compression-dictionary")]
     pub(super) dictionaries: Option<Dictionaries>,
+    /// Compresses the datagrams of tunnels.
+    #[cfg(all(feature = "datagram-compression", feature = "connect-ip"))]
+    pub(super) datagram_compression: Option<DatagramCompression>,
 }
 
 impl Default for Config {
@@ -175,6 +180,8 @@ impl Default for Config {
             decryption: None,
             #[cfg(feature = "compression-dictionary")]
             dictionaries: None,
+            #[cfg(all(feature = "datagram-compression", feature = "connect-ip"))]
+            datagram_compression: None,
         }
     }
 }

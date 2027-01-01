@@ -6,6 +6,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: IP tunnels with compressed datagrams
+  (draft-ietf-masque-http-datagram-compression-02), with the features
+  `connect-ip` and `datagram-compression` and off by default:
+  `client::Builder::datagram_compression`,
+  `server::IpProxy::datagram_compression` and
+  `connect_ip::IpTunnel::with_compression`. Senders learn the MTU that a
+  client sets from ICMP, except for IPv4 packets without don't-fragment.
 - `whitetext`: with `h1` and the `datagram-compression` feature,
   `datagram_compression::CompressedTunnel` compresses the datagrams of any
   capsule tunnel over HTTP/1.1 and HTTP/2, with contexts that it sets up by

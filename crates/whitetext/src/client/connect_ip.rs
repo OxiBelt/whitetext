@@ -6,6 +6,8 @@ use whitetext_core::{HeaderMap, Method, RequestHead, Scheme};
 use super::Client;
 use crate::capsule::Config;
 use crate::connect_ip::IpTunnel;
+#[cfg(feature = "datagram-compression")]
+use crate::datagram_compression::Layout;
 use crate::error::{Error, ErrorKind};
 
 impl Client {
@@ -44,6 +46,15 @@ impl Client {
         let mut head = RequestHead::from_uri(Method::GET, uri);
         for (name, value) in fields.iter() {
             head.headers.append(name.clone(), value.clone());
+        }
+        #[cfg(feature = "datagram-compression")]
+        if let Some(compression) = self.inner.config.datagram_compression {
+            compression.offer(Layout::Ip, &mut head.headers);
+            let (tunnel, response) = self
+                .open_tunnel(head, UPGRADE_TOKEN, Config::default())
+                .await?;
+            let compressor = compression.client(Layout::Ip, &response.headers);
+            return Ok(IpTunnel::with_compression(tunnel, Role::Client, compressor));
         }
         let (tunnel, _) = self
             .open_tunnel(head, UPGRADE_TOKEN, Config::default())

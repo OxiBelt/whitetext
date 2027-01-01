@@ -164,18 +164,19 @@ pub(crate) async fn run<D: PacketDevice>(
                 biased;
                 () = stop.notified() => break,
                 Some(message) = control.recv() => Next::Message(message),
+                () = sender.unacknowledged() => Next::Acknowledge,
                 read = device.recv(&mut buf) => Next::Packet(read?),
             };
             match next {
-                Next::Message(Outgoing::Packet(packet)) => sender.send_unchecked(&packet).await?,
+                Next::Message(Outgoing::Packet(packet)) => {
+                    unless_refused(sender.send_unchecked(&packet).await)?;
+                }
                 Next::Message(Outgoing::Capsule(capsule)) => sender.send_capsule(&capsule).await?,
+                Next::Acknowledge => sender.acknowledge().await?,
                 Next::Packet(0) => break,
                 Next::Packet(len) => {
                     activity.touch();
-                    match sender.send(&buf[..len.min(MAX_PACKET)]).await {
-                        Err(error) if matches!(error.kind(), ErrorKind::IpPacket(_)) => {}
-                        sent => sent?,
-                    }
+                    unless_refused(sender.send(&buf[..len.min(MAX_PACKET)]).await)?;
                     activity.touch();
                 }
             }
@@ -214,8 +215,20 @@ async fn close(
     Ok(())
 }
 
+/// Goes on when only this packet was not sent.
+fn unless_refused(sent: Result<(), Error>) -> Result<(), Error> {
+    match sent {
+        Err(error) if matches!(error.kind(), ErrorKind::IpPacket(_)) => Ok(()),
+        #[cfg(feature = "datagram-compression")]
+        Err(error) if matches!(error.kind(), ErrorKind::PacketTooLong(_)) => Ok(()),
+        sent => sent,
+    }
+}
+
 enum Next {
     Message(Outgoing),
+    /// The acknowledgements of contexts.
+    Acknowledge,
     Packet(usize),
 }
 

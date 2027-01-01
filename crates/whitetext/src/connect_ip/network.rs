@@ -156,6 +156,7 @@ impl IpNetwork {
             queue,
             leases: leases.clone(),
             routes: Vec::new(),
+            mtu: None,
             limit: RateLimit::new(),
         };
         table.tunnels.insert(id, tunnel);
@@ -409,6 +410,8 @@ struct Entry {
     leases: Vec<AssignedAddress>,
     /// The first addresses of the ranges it has for the client's routes.
     routes: Vec<IpAddr>,
+    /// The longest packet that the client takes, if it said so.
+    mtu: Option<u16>,
     /// Limits the ICMP errors to the device about packets for the client,
     /// for each tunnel, so that others cannot use them up.
     limit: RateLimit,
@@ -446,7 +449,10 @@ impl Shared {
                 (ours.then_some(IcmpError::AddressUnreachable)?, limit)
             }
             Some(tunnel) => {
-                let error = if let Some(mtu) = self.too_big(packet) {
+                let too_long = |mtu: &u16| packet.len() > usize::from(*mtu);
+                let by_client = tunnel.mtu.filter(too_long);
+                let too_big = by_client.into_iter().chain(self.too_big(packet)).min();
+                let error = if let Some(mtu) = too_big {
                     IcmpError::TooBig { mtu }
                 } else if self.decrement && !decrement_hop_limit(packet).ok()? {
                     IcmpError::TimeExceeded
@@ -578,6 +584,14 @@ impl Attachment {
     /// The proxy's address on the link.
     pub(crate) fn router(&self, v4: bool) -> Option<IpAddr> {
         self.routers.iter().copied().find(|r| r.is_ipv4() == v4)
+    }
+
+    /// The client takes no packet longer than `mtu`, fragments or not.
+    #[cfg(feature = "datagram-compression")]
+    pub(crate) fn limit_mtu(&self, mtu: u64) {
+        if let Some(tunnel) = self.network.shared.table().tunnels.get_mut(&self.id) {
+            tunnel.mtu = u16::try_from(mtu).ok();
+        }
     }
 
     /// Whether `packet` of the client is too large to pass.

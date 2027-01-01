@@ -264,7 +264,8 @@ webtransport = [
 connect-tcp = ["capsule", "proxy-status", "whitetext-core/connect-tcp"]
 # Compressing HTTP Datagrams (draft-ietf-masque-http-datagram-compression-02):
 # `whitetext::datagram_compression`, and with `h1` a `CompressedTunnel`
-# over any capsule tunnel; enables `capsule`.
+# over any capsule tunnel and options of the client and of the IP proxy;
+# enables `capsule`.
 datagram-compression = ["capsule", "whitetext-core/datagram-compression"]
 # Binary Representation of HTTP Messages (RFC 9292): `whitetext::bhttp`,
 # with conversions from and to requests and responses, and with `h1`

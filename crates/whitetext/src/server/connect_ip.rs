@@ -23,6 +23,8 @@ use crate::capsule::{Accept, Config, Upgrade};
 use crate::connect_ip::driver::{self, CONTROL_QUEUE, End, Outgoing, RateLimit, to_link};
 use crate::connect_ip::network::{AttachError, Attachment};
 use crate::connect_ip::{IpEvent, IpNetwork, IpReceiver, IpTunnel};
+#[cfg(feature = "datagram-compression")]
+use crate::datagram_compression::{Compressor, DatagramCompression, Layout};
 use crate::error::{Error, ErrorKind};
 use crate::tls::TlsInfo;
 
@@ -104,6 +106,8 @@ struct Proxy {
     allow_cleartext: bool,
     verify_mtu: bool,
     idle_timeout: Option<Duration>,
+    #[cfg(feature = "datagram-compression")]
+    compression: Option<DatagramCompression>,
 }
 
 impl<S: fmt::Debug> fmt::Debug for IpProxy<S> {
@@ -128,6 +132,8 @@ impl<S> IpProxy<S> {
             allow_cleartext: false,
             verify_mtu: true,
             idle_timeout: None,
+            #[cfg(feature = "datagram-compression")]
+            compression: None,
         };
         Self {
             proxy: Arc::new(proxy),
@@ -166,6 +172,25 @@ impl<S> IpProxy<S> {
     /// `None`, the default, never does.
     pub fn idle_timeout(mut self, timeout: Option<Duration>) -> Self {
         Arc::make_mut(&mut self.proxy).idle_timeout = timeout;
+        self
+    }
+
+    /// Takes compressed datagrams of clients that ask for it, and
+    /// compresses the ones to them
+    /// (draft-ietf-masque-http-datagram-compression-02), which is off by
+    /// default. Packets pass the same checks as without. Those that are
+    /// longer than a client takes are dropped; ICMP tells their sender the
+    /// client's MTU, unless they are IPv4 packets that a router may
+    /// fragment, which this proxy does not.
+    ///
+    /// Each tunnel may hold the contexts of
+    /// [`Capabilities::recommended`](crate::datagram_compression::Capabilities::recommended)
+    /// in memory, or of what
+    /// [`accept`](DatagramCompression::accept) says: with the former, up to
+    /// 256 KiB of templates.
+    #[cfg(feature = "datagram-compression")]
+    pub fn datagram_compression(mut self, compression: DatagramCompression) -> Self {
+        Arc::make_mut(&mut self.proxy).compression = Some(compression);
         self
     }
 
@@ -232,9 +257,23 @@ impl Proxy {
             Ok(accept) => accept.config(Config::default()),
             Err(refusal) => return refusal,
         };
-        let (response, upgrade) = accept.accept();
-        tokio::spawn(serve(
+        #[cfg(feature = "datagram-compression")]
+        let compressor = self
+            .compression
+            .map(|compression| compression.proxy(Layout::Ip, &accept.head().headers));
+        #[cfg_attr(not(feature = "datagram-compression"), expect(unused_mut))]
+        let (mut response, upgrade) = accept.accept();
+        #[cfg(feature = "datagram-compression")]
+        if let Some(compression) = self.compression {
+            compression.offer(Layout::Ip, &mut response.head.headers);
+        }
+        let tunnel = Pending {
             upgrade,
+            #[cfg(feature = "datagram-compression")]
+            compressor,
+        };
+        tokio::spawn(serve(
+            tunnel,
             attachment,
             self.verify_mtu,
             self.idle_timeout,
@@ -255,14 +294,36 @@ fn is_extension_header(protocol: u8) -> bool {
     matches!(protocol, 0 | 43 | 44 | 60 | 135 | 139 | 140)
 }
 
+/// The tunnel of a client, once the response is sent.
+struct Pending {
+    upgrade: Upgrade,
+    #[cfg(feature = "datagram-compression")]
+    compressor: Option<Compressor>,
+}
+
+impl Pending {
+    async fn open(self) -> Result<IpTunnel, Error> {
+        let tunnel = self.upgrade.await?;
+        #[cfg(feature = "datagram-compression")]
+        if let Some(compressor) = self.compressor {
+            return Ok(IpTunnel::with_compression(tunnel, Role::Proxy, compressor));
+        }
+        Ok(IpTunnel::new(tunnel, Role::Proxy))
+    }
+}
+
 /// Runs the tunnel of a client until either end ends it.
 async fn serve(
-    upgrade: Upgrade,
+    pending: Pending,
     attachment: Attachment,
     verify_mtu: bool,
     idle: Option<Duration>,
 ) -> Result<(), Error> {
-    let mut tunnel = IpTunnel::new(upgrade.await?, Role::Proxy);
+    let mut tunnel = pending.open().await?;
+    #[cfg(feature = "datagram-compression")]
+    if let Some(mtu) = tunnel.peer_mtu() {
+        attachment.limit_mtu(mtu);
+    }
     let begin = async {
         tunnel.assign_addresses(&attachment.leases).await?;
         tunnel.advertise_routes(attachment.routes.clone()).await
