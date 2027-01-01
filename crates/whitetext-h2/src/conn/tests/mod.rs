@@ -15,6 +15,8 @@ mod priority;
 mod server_certificate;
 mod upgrade;
 mod violations;
+#[cfg(feature = "webtransport")]
+mod webtransport;
 
 use whitetext_core::{
     Authority, HeaderMap, HeaderName, HeaderValue, Method, PathAndQuery, RequestHead, Scheme,

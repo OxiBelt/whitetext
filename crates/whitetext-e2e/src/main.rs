@@ -46,7 +46,8 @@
 //! - `proxy-server <protocol> <port>`,
 //!   `udp-client <protocol> <template> <target>` and
 //!   `tcp-client <protocol> <template> <target>`: the proxy and tunnel
-//!   scenarios ([`proxy`]);
+//!   scenarios ([`proxy`]), and `udp-ecn-client`, with the same arguments,
+//!   ECN and DSCP in UDP tunnels ([`markings`]);
 //! - `ip-server <protocol> <port> <stack>` and
 //!   `ip-client <protocol> <template> <stack>`: IP proxying
 //!   ([`tunnels`]);
@@ -99,6 +100,8 @@
 //!   fields ([`quotas`]);
 //! - `early-data-client <protocol> <base> <declining base>`: requests in TLS
 //!   early data ([`early_data`]);
+//! - `webtransport-server <protocol> <port>` and `webtransport-client
+//!   <protocol> <url>`: WebTransport over HTTP/2 ([`webtransport`]);
 //! - `relay <host> <port>...`: TCP connections to a server, with a
 //!   round-trip time ([`relay`]).
 //!
@@ -129,6 +132,7 @@ mod forms;
 mod groupware;
 mod hints;
 mod identity;
+mod markings;
 mod patches;
 mod protection;
 mod proxy;
@@ -141,6 +145,7 @@ mod transport;
 mod tunnels;
 mod webdav;
 mod websocket;
+mod webtransport;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -243,6 +248,8 @@ const USAGE: &str = "usage: whitetext-e2e <capabilities | version | \
                      quota-server <protocol> <port> | \
                      quota-suite-client <protocol> <base> | \
                      early-data-client <protocol> <base> <declining base> | \
+                     webtransport-server <protocol> <port> | \
+                     webtransport-client <protocol> <url> | \
                      relay <host> <port>...>";
 
 fn main() -> ExitCode {
@@ -348,6 +355,10 @@ fn main() -> ExitCode {
         }
         ["udp-client", protocol, template, target] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(proxy::udp_client(protocol, template, target)),
+            Err(code) => code,
+        },
+        ["udp-ecn-client", protocol, template, target] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(markings::client(protocol, template, target)),
             Err(code) => code,
         },
         ["tcp-client", protocol, template, target] => match check_proxy_protocol(protocol) {
@@ -580,6 +591,16 @@ fn main() -> ExitCode {
         }
         ["early-data-client", protocol, base, declining] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(report(early_data::client(protocol, base, declining))),
+            Err(code) => code,
+        },
+        ["webtransport-server", protocol, port] => {
+            match check_proxy_protocol(protocol).and_then(|()| parse_port(port)) {
+                Ok(port) => runtime(report(webtransport::server(protocol, port))),
+                Err(code) => code,
+            }
+        }
+        ["webtransport-client", protocol, url] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(report(webtransport::client(protocol, url))),
             Err(code) => code,
         },
         ["relay", host, ports @ ..] => match ports.iter().map(|port| parse_port(port)).collect() {

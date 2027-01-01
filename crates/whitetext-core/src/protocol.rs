@@ -48,6 +48,10 @@ impl Protocol {
     /// (draft-ietf-httpbis-connect-tcp-18 §3.3).
     pub const CONNECT_TCP: Self = Self(ProtocolRepr::Static("connect-tcp"));
 
+    /// `webtransport`: WebTransport over HTTP/2
+    /// (draft-ietf-webtrans-http2-16 §11.1).
+    pub const WEBTRANSPORT: Self = Self(ProtocolRepr::Static("webtransport"));
+
     /// The protocol `bytes`, which must be a token (RFC 9110 §5.6.2).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, InvalidProtocol> {
         if !is_token(bytes) {

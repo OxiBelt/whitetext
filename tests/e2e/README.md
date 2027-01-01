@@ -575,6 +575,46 @@ line per coding and resource. The script runs as `python3
 /opt/whitetext-e2e/delta_peer.py client <protocol> <base>` and `python3
 /opt/whitetext-e2e/delta_peer.py server <port> [tls]`.
 
+## WebTransport scenarios
+
+[`webtransport.py`](webtransport.py) defines the scenarios of WebTransport
+over HTTP/2 (draft-ietf-webtrans-http2-16). Neither the suites' servers nor
+curl have it, so the WebTransport image
+([webtransport.Dockerfile](peer/webtransport.Dockerfile), the official
+`python` image pinned by digest) holds an implementation written from the
+draft, [webtransport_peer.py](peer/webtransport_peer.py), with only the
+HTTP/2 framing from the h2 library (pinned with its hashes in
+[webtransport-requirements.txt](peer/webtransport-requirements.txt),
+compiled from
+[webtransport-requirements.in](peer/webtransport-requirements.in) with
+pip-tools). The scenarios are the same on every suite, so they run in the
+jobs of the `nginx` suite only, once per architecture, over `h2`: the
+Python and the whitetext client, each against the Python server
+(`webtransport-python-h2`) and `whitetext-e2e webtransport-server`
+(`webtransport-h2`), on port 8096.
+
+Both clients make the same checks, each with a `PASS` or `FAIL` line:
+
+| Check | What happens |
+|---|---|
+| `session` | The server chooses the second of two application protocols |
+| `echo` | A bidirectional stream comes back; the Python client sends padding and an unknown capsule before it |
+| `bulk` | Three streams at a time of 512 KiB each way, through windows of 9 to 100 kB at both ends |
+| `unidirectional` | Five streams of the client, each answered on one of the server's, where two are allowed at first |
+| `datagrams` | An empty one, a short one and one of 1200 bytes come back |
+| `reset`, `stop` | The server resets and stops a stream with the codes 42 and 43 |
+| `drain` | The server asks to end the session soon, which goes on |
+| `close` | The server saw the code and message with which the client closed, and the client those of the server |
+| `refused` | 404 for another path, and 403 for a page of another origin |
+
+The Python peer also ends a session, with its log on standard error, when
+the other end goes over a limit, uses a stream in the wrong state or sends
+anything after the end. The peer's commands are `webtransport-server
+<capability> <port>` and `webtransport-client <capability> <origin>`; the
+script runs as `python /opt/whitetext-e2e/webtransport_peer.py server
+<port>` and `python /opt/whitetext-e2e/webtransport_peer.py client <host>
+<port>`.
+
 ## Extension scenarios
 
 [`extensions.py`](extensions.py) defines scenarios of HTTP extensions. As
@@ -640,6 +680,16 @@ routes.
   (`127.0.0.1:9000`, the only destination it allows), sends `BODY` and
   expects `echo:` and `BODY` back; over HTTP/2 with the extended
   `CONNECT`.
+- **ECN and DSCP in UDP tunnels**
+  (draft-ietf-masque-connect-udp-ecn-dscp-02): `whitetext-e2e
+  udp-ecn-client` opens a tunnel with the extension to a second echo on the
+  peer's loopback (`127.0.0.1:9002`), which reads the TOS byte of each
+  packet from the kernel, answers with it, and marks its answer CE where
+  the packet was ECT(1). The client sends EF with ECT(1), assigned in its
+  request, AF41 with ECT(0), assigned by capsule, CE and no marking, and
+  prints each as sent, as the echo saw it and as it came back. The proxy
+  passes EF and maps AF41 to AF42 and back. No other implementation of the
+  draft was found to run against.
 - **TCP proxying** (CONNECT-TCP, draft-ietf-httpbis-connect-tcp-18):
   `whitetext-e2e tcp-client` opens a tunnel with the default template to
   the TCP echo on the peer's loopback (`127.0.0.1:9001`), sends `BODY` in a
@@ -658,8 +708,9 @@ routes.
   sends CONNECT-TCP requests to `/no-continue` and the template's path,
   where the peer's `TcpProxy` has `send_continue(false)`. curl's `GET
   /forwarded` gets the element as whitetext parsed and wrote it, and the
-  whitetext UDP and TCP clients tunnel through them. Neither proxy forwards
-  an HTTP/2 extended `CONNECT`, so HTTP/2 tunnels reach the peer directly.
+  whitetext UDP (with and without ECN and DSCP) and TCP clients tunnel
+  through them. Neither proxy forwards an HTTP/2 extended `CONNECT`, so
+  HTTP/2 tunnels reach the peer directly.
 
 ## IP proxying scenarios
 
@@ -869,10 +920,10 @@ rustup target add x86_64-unknown-linux-musl
 python3 -B tests/e2e/e2e.py run --arch amd64 --suite nginx
 ```
 
-The groupware, identity, protection and websockets images install their Python
-packages from PyPI while they are built; behind a proxy that intercepts
-TLS, give pip the proxy's CA (`PIP_CERT`) in a local copy of the
-Dockerfiles and build the images yourself before `run --skip-build`. The
+The groupware, identity, protection, websockets and WebTransport images
+install their Python packages from PyPI while they are built; behind a proxy
+that intercepts TLS, give pip the proxy's CA (`PIP_CERT`) in a local copy of
+the Dockerfiles and build the images yourself before `run --skip-build`. The
 delta image installs packages from the Ubuntu archive in the same way.
 
 `run` builds the images first unless `--skip-build` is given (then build them
