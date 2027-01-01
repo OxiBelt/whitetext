@@ -37,6 +37,8 @@
 //! before the 101 response; the Tokio client never sends any before the
 //! response.
 
+#[cfg(feature = "connect-udp-ecn-dscp")]
+pub mod ecn_dscp;
 mod template;
 #[cfg(test)]
 mod tests;
