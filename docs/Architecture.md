@@ -1219,6 +1219,14 @@ query for, need a DNS client; the client resolves names through the operating
 system. Nor does the client read the `secret-token` URIs of RFC 8959 (§2.3
 of RFC 10095, a MAY).
 
+A client that takes URLs from others can be used to reach hosts in its own
+network (server-side request forgery). `client::Builder::allow_addresses`
+gives it a function that decides on each address that a host resolves to,
+right before the connection. Every connection of the client goes that way, in
+cleartext and over TLS, also after redirects, to alternative services and for
+WebSocket. `client::is_public_address` is such a function: it refuses the
+addresses that the IANA registries have for special purposes.
+
 ## Data formats
 
 Formats of message content that carry structured data. Each is a sans-I/O

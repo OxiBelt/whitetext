@@ -48,6 +48,8 @@ use crate::encryption::Decryption;
 pub(super) struct Config {
     pub(super) limits: Limits,
     pub(super) connect_timeout: Option<Duration>,
+    /// Opens TCP connections.
+    pub(super) dial: super::dial::Dial,
     pub(super) idle_timeout: Duration,
     pub(super) max_idle_per_host: usize,
     pub(super) user_agent: Option<HeaderValue>,
@@ -123,6 +125,7 @@ impl Default for Config {
         Self {
             limits: Limits::DEFAULT,
             connect_timeout: Some(Duration::from_secs(10)),
+            dial: Default::default(),
             idle_timeout: Duration::from_secs(90),
             max_idle_per_host: 8,
             user_agent: Some(HeaderValue::from_static(concat!(
