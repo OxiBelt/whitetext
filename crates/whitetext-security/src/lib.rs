@@ -33,7 +33,9 @@
 //! - `digest_fields` (feature `digest-fields`): `Content-Digest`,
 //!   `Repr-Digest` and their `Want-*` fields (RFC 9530), and with the
 //!   `unencoded-digest` feature `Unencoded-Digest` and
-//!   `Want-Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05);
+//!   `Want-Unencoded-Digest` (draft-ietf-httpbis-unencoded-digest-05), and
+//!   with the `digest-problem-types` feature the problem types for these
+//!   fields (draft-ietf-httpapi-digest-fields-problem-types-06);
 //! - `ece` (feature `ece`): the `aes128gcm` encrypted content coding (RFC
 //!   8188);
 //! - `hoba` (feature `hoba`): HTTP Origin-Bound Authentication (RFC
