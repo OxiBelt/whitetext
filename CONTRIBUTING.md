@@ -192,6 +192,7 @@ cargo clippy -p whitetext --all-targets --no-default-features --features json-me
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,json-patch,json-merge-patch --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features byterange-patch --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,byterange-patch --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,webdav,byterange-patch --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features delta-codings --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,delta-codings --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,cache,delta-codings --locked -- -D warnings

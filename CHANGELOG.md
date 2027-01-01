@@ -79,6 +79,13 @@ published crate of the workspace (docs/Maintenance.md#releases).
   the Context IDs of one end of a tunnel, which maps the markings of
   packets to them and back. The draft has no capsule type numbers yet:
   `CapsuleTypes` holds experimental ones and takes others.
+- `whitetext`: with the features `webdav` and `byterange-patch`,
+  `webdav::FileSystem::with_byterange_patch` serves `PATCH` with byte range
+  patches (off by default). A patch replaces the file at the end or not at
+  all; with the preference `transaction=persist` it changes the file as the
+  data arrives, and keeps it when the request breaks off. The length limit,
+  the quota, locks and preconditions apply. The body of a `GET` of a file
+  now ends at the length that it had, also if the file gets longer.
 - `whitetext`: byte range patches
   (draft-ietf-httpapi-patch-byterange-05) in requests, with the feature
   `byterange-patch` (off by default). `byterange_patch::request` and

@@ -16,6 +16,9 @@ use crate::HeaderValue;
 pub(super) struct Extensions {
     /// The principal every request acts as (RFC 5397).
     pub(super) principal: Option<DavPath>,
+    /// The state of `PATCH` with byte ranges, when it is served.
+    #[cfg(feature = "byterange-patch")]
+    pub(super) patches: Option<super::patch::Patches>,
     /// Whether calendar collections are served (RFC 4791).
     #[cfg(feature = "caldav")]
     pub(super) caldav: bool,
@@ -63,6 +66,8 @@ impl Extensions {
     pub(super) fn new() -> Self {
         Self {
             principal: None,
+            #[cfg(feature = "byterange-patch")]
+            patches: None,
             #[cfg(feature = "caldav")]
             caldav: false,
             #[cfg(feature = "caldav")]
@@ -390,6 +395,10 @@ impl Inner {
     /// The `Allow` field: the methods the server answers.
     pub(super) fn allow(&self) -> HeaderValue {
         let mut value = String::from(ALLOW);
+        #[cfg(feature = "byterange-patch")]
+        if self.ext.patches.is_some() {
+            value.push_str(", PATCH");
+        }
         if self.calendars() {
             value.push_str(", MKCALENDAR");
         }
