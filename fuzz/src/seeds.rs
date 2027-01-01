@@ -222,6 +222,16 @@ pub const TARGETS: &[Target] = &[
         crate::seeds_proxy::connect_ethernet_link,
     ),
     (
+        "webtransport_capsules",
+        crate::webtransport_capsules,
+        crate::seeds_proxy::webtransport_capsules,
+    ),
+    (
+        "webtransport_session",
+        crate::webtransport_session,
+        crate::seeds_proxy::webtransport_session,
+    ),
+    (
         "bhttp_message",
         crate::bhttp_message,
         crate::seeds_proxy::bhttp_message,
