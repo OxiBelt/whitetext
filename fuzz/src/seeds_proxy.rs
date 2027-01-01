@@ -1,7 +1,7 @@
 //! Seeds of the proxy and tunnel targets (`proxy_fields`,
 //! `capsule_stream`, `connect_tcp_stream`, `masque_templates`,
-//! `connect_ip_packets`, `connect_ip_link`, `connect_ip_routes`,
-//! `bhttp_message`).
+//! `udp_ecn_dscp`, `connect_ip_packets`, `connect_ip_link`,
+//! `connect_ip_routes`, `bhttp_message`).
 
 use crate::input::put_short_field;
 
@@ -198,6 +198,46 @@ pub(crate) fn connect_ip_packets() -> Vec<Vec<u8>> {
                 0x45, 0, 0, 20, 0, 0, 0, 0, 1, 6, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2,
             ],
         ),
+    ]
+}
+
+pub(crate) fn udp_ecn_dscp() -> Vec<Vec<u8>> {
+    let field = |start: &[u8], lines: &[&[u8]]| {
+        let mut out = start.to_vec();
+        out.push(u8::try_from(lines.len()).unwrap());
+        for line in lines {
+            put_short_field(&mut out, line);
+        }
+        out
+    };
+    let assign = [46 << 2, 8, 10, 12, 14, 0, 0, 0x40, 16, 18, 20];
+    let capsule = |capsule_type: u8, value: &[u8]| {
+        let mut out = vec![capsule_type];
+        put_short_field(&mut out, value);
+        out
+    };
+    // A proxy without DSCPs of its own, then a client's assignments, what
+    // it closes, and payloads of the proxy.
+    let peer = [
+        field(&[2, 1, 0], &[b"(0 0 2 4 6)"]),
+        vec![2],
+        capsule(0, &assign[..5]),
+        vec![0, 0xb9, 3],
+        capsule(2, &[10]),
+        vec![0, 0xb9, 1, 0xb8, 0, 3],
+    ];
+    vec![
+        field(&[0], &[b"(46 8 10 12 14), (0 0 2 4 6)"]),
+        field(&[0], &[b"(46 8 10;a 12 14);b=2", b"", b"(0 0 2 4 6)"]),
+        [vec![1], capsule(0, &assign)].concat(),
+        [vec![1], capsule(1, &assign[..5])].concat(),
+        [vec![1], capsule(2, &[0x40, 10])].concat(),
+        peer.concat(),
+        // Two ends that send, deliver late and close.
+        vec![
+            3, 1, 0xb8, 0, 0, 0xb9, 1, 0x23, 3, 0xb9, 6, 0xb8, 5, 5, 4, 7, 0x20, 4, 2, 0x23, 0,
+            0xbb, 5,
+        ],
     ]
 }
 
