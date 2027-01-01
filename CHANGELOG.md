@@ -11,6 +11,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `QuotaPolicy`, `ServiceLimit` and `Partition` read and write the
   `RateLimit-Policy`, `RateLimit` and `RateLimit-Partition` fields, with the
   partition keys of §4.2, and `Problem` has the problem types of §8.
+  `Limiter` counts the quota of a server's policy by partition, and
+  `QuotaTracker` tells a client when its next request is within the limits
+  that servers reported.
 - `whitetext`: Web Bot Auth in the server. `web_bot_auth::BotVerifier`
   verifies the signatures of agents, and with `h1` `server::VerifyBots` tells a
   service which agents a request is from, or refuses requests of none
