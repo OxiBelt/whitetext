@@ -144,9 +144,19 @@ impl Connection {
             Frame::Headers(h) => self.on_headers(h),
             // Priority signals are ignored (RFC 9113 §5.3.2).
             Frame::Priority(_) => Ok(()),
-            #[cfg(any(feature = "priority", feature = "alt-svc", feature = "origin-frame"))]
+            #[cfg(any(
+                feature = "priority",
+                feature = "alt-svc",
+                feature = "origin-frame",
+                feature = "secondary-certificates"
+            ))]
             Frame::Unknown(u) => self.on_extension_frame(u),
-            #[cfg(not(any(feature = "priority", feature = "alt-svc", feature = "origin-frame")))]
+            #[cfg(not(any(
+                feature = "priority",
+                feature = "alt-svc",
+                feature = "origin-frame",
+                feature = "secondary-certificates"
+            )))]
             Frame::Unknown(_) => Ok(()),
             Frame::RstStream(r) => self.on_rst_stream(r),
             Frame::Settings(s) => self.on_settings(s),
@@ -640,6 +650,8 @@ impl Connection {
                 SettingId::MAX_FRAME_SIZE => self.peer.max_frame_size = setting.value,
                 #[cfg(feature = "priority")]
                 SettingId::NO_RFC7540_PRIORITIES => self.on_no_rfc7540_priorities(setting.value)?,
+                #[cfg(feature = "secondary-certificates")]
+                SettingId::HTTP_SERVER_CERT_AUTH => self.on_server_cert_auth(setting.value)?,
                 #[cfg(feature = "extended-connect")]
                 SettingId::ENABLE_CONNECT_PROTOCOL => {
                     // RFC 8441 §3: once 1, the setting must stay 1.
