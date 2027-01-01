@@ -14,13 +14,18 @@ pub(super) type Nonce = [u8; 32];
 /// or if there is no room, the oldest one of the key that has the most.
 /// Signatures of that key which are not younger are refused from then on, so
 /// that no signature is accepted twice, and a key that signs too much only
-/// harms itself.
+/// harms itself. [`OpenNonces`] are for keys that anyone can have.
 #[derive(Debug)]
 pub(super) struct Nonces {
     keys: HashMap<Arc<[u8]>, Seen>,
     /// Every key by the number of its nonces and the time of its oldest one,
     /// the one that gives way last.
     ranks: BTreeSet<(usize, Reverse<i64>, Arc<[u8]>)>,
+    /// Every key by the time of its oldest nonce.
+    ages: BTreeSet<(i64, Arc<[u8]>)>,
+    /// A key with no more nonces than this gives way only if it has the
+    /// oldest of all.
+    share: usize,
     /// The nonces of all keys.
     len: usize,
     max: usize,
@@ -68,6 +73,8 @@ impl Nonces {
         Self {
             keys: HashMap::new(),
             ranks: BTreeSet::new(),
+            ages: BTreeSet::new(),
+            share: 1,
             len: 0,
             max: max.max(1),
             floor: i64::MIN,
@@ -103,8 +110,10 @@ impl Nonces {
             }
         }
         while self.len > self.max
-            && let Some((_, _, keyid)) = self.ranks.last()
+            && let Some((most, _, busiest)) = self.ranks.last()
+            && let Some((_, oldest)) = self.ages.first()
         {
+            let keyid = if *most > self.share { busiest } else { oldest };
             let keyid = Arc::clone(keyid);
             self.change(&keyid, Seen::forget_oldest);
         }
@@ -124,10 +133,12 @@ impl Nonces {
             if let (len, Some(oldest)) = before {
                 let rank = (len, Reverse(oldest), Arc::clone(keyid));
                 self.ranks.remove(&rank);
+                self.ages.remove(&(oldest, Arc::clone(keyid)));
             }
             if let (len, Some(oldest)) = after {
                 let rank = (len, Reverse(oldest), Arc::clone(keyid));
                 self.ranks.insert(rank);
+                self.ages.insert((oldest, Arc::clone(keyid)));
             }
         }
         if after.0 == 0 {
@@ -135,6 +146,63 @@ impl Nonces {
             self.keys.remove(keyid);
         }
         Some(result)
+    }
+}
+
+/// The nonces of signatures by keys that anyone can have, any number of them,
+/// each accepted for an owner of keys.
+///
+/// Someone can come as many owners and have more nonces than there is room
+/// for. As long as no owner has more than a sixteenth of the room, the oldest
+/// nonce of all gives way, not one of the owner that has the most. And the
+/// signatures of a time that is still to come take half of the room at most,
+/// so that the oldest is always from the past. New signatures are thus only
+/// refused if half of `max` others come while they are under way, except for
+/// signers whose clocks are fast, and owners with more than their share.
+#[cfg(feature = "web-bot-auth")]
+#[derive(Debug)]
+pub(super) struct OpenNonces {
+    nonces: Nonces,
+    /// How many were accepted before the time of their signature, by that.
+    ahead: std::collections::BTreeMap<i64, usize>,
+}
+
+#[cfg(feature = "web-bot-auth")]
+impl OpenNonces {
+    pub(super) fn new(max: usize) -> Self {
+        let mut nonces = Nonces::new(max);
+        nonces.share = (max / 16).max(1);
+        Self {
+            nonces,
+            ahead: std::collections::BTreeMap::new(),
+        }
+    }
+
+    /// Like [`Nonces::insert`], at the time `now`, for signatures that are
+    /// accepted for `age` seconds.
+    pub(super) fn insert(
+        &mut self,
+        owner: &[u8],
+        nonce: Nonce,
+        created: i64,
+        now: i64,
+        age: i64,
+    ) -> bool {
+        while let Some(first) = self.ahead.first_entry()
+            && *first.key() <= now
+        {
+            first.remove();
+        }
+        let is_ahead = created > now;
+        if is_ahead && self.ahead.values().sum::<usize>() >= self.nonces.max / 2 {
+            return false;
+        }
+        let oldest = now.saturating_sub(age);
+        let is_new = self.nonces.insert(owner, nonce, created, oldest);
+        if is_ahead && is_new {
+            *self.ahead.entry(created).or_default() += 1;
+        }
+        is_new
     }
 }
 
@@ -193,6 +261,50 @@ mod tests {
         assert!(!nonces.insert(b"a", nonce(1), 100, 0));
         assert!(nonces.insert(b"a", nonce(2), 100, 0));
         assert!(nonces.insert(b"c", nonce(2), 100, 0));
+    }
+
+    /// Whoever has any number of keys and hosts does not keep others out.
+    #[cfg(feature = "web-bot-auth")]
+    #[test]
+    fn many_owners_harm_no_new_signatures() {
+        const MAX: usize = 1000;
+        let hash = |n: usize| {
+            let mut nonce = [0; 32];
+            nonce[..8].copy_from_slice(&n.to_le_bytes());
+            nonce
+        };
+        for ahead in [0, 59] {
+            let mut nonces = OpenNonces::new(MAX);
+            let mut refused = 0;
+            for n in 0..10 * MAX {
+                // 100 of them in a second, and one of a busy agent and a new
+                // one, which take a second to arrive.
+                let now = 10_000 + i64::try_from(n / 100).unwrap();
+                let owner = n.to_le_bytes();
+                nonces.insert(&owner, hash(n), now + ahead, now, 86_400);
+                if n % 25 == 0 {
+                    let new = [b"new", &owner[..]].concat();
+                    for owner in [b"busy".as_slice(), &new] {
+                        let is_new = nonces.insert(owner, hash(n), now - 1, now, 86_400);
+                        refused += usize::from(!is_new);
+                        let again = nonces.insert(owner, hash(n), now - 1, now, 86_400);
+                        assert!(!again);
+                    }
+                }
+            }
+            assert_eq!(refused, 0, "{ahead}");
+            assert!(nonces.nonces.len <= MAX);
+            assert_eq!(nonces.nonces.ages.len(), nonces.nonces.keys.len());
+            assert!(nonces.ahead.values().sum::<usize>() <= MAX / 2);
+        }
+        // An owner with more than its share loses its own.
+        let mut nonces = OpenNonces::new(MAX);
+        assert!(nonces.insert(b"a", hash(0), 100, 100, 86_400));
+        for n in 0..2 * MAX {
+            assert!(nonces.insert(b"b", hash(n), 101 + i64::try_from(n).unwrap(), 5000, 86_400));
+        }
+        assert!(!nonces.insert(b"a", hash(0), 100, 5000, 86_400));
+        assert!(nonces.insert(b"a", hash(1), 100, 5000, 86_400));
     }
 
     #[test]

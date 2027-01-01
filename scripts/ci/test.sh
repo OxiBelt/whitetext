@@ -94,6 +94,7 @@ run -p whitetext --no-default-features --features h1,mutual,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,hoba,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,ece,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,signatures,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,tls,web-bot-auth,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,digest-fields,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,digest-problem-types,rustcrypto --locked
@@ -120,3 +121,5 @@ run -p whitetext-security --no-default-features --features signatures --locked
 run -p whitetext-security --no-default-features --features scram --locked
 run -p whitetext-security --no-default-features --features hoba --locked
 run -p whitetext-security --no-default-features --features mutual --locked
+run -p whitetext-security --no-default-features --features jwk --locked
+run -p whitetext-security --no-default-features --features web-bot-auth --locked
