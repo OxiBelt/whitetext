@@ -222,6 +222,8 @@ impl Client {
             tokio::net::lookup_host((key.host.as_str(), key.port)),
         )
         .await?;
+        let addrs: Vec<_> = addrs.collect();
+        let addrs = self.inner.config.dial.allowed(&addrs)?;
         let mut failure = None;
         for addr in addrs {
             let connecting = self.inner.websockets.wait(addr).await;
