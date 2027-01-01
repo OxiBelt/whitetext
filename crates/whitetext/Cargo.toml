@@ -230,6 +230,10 @@ capsule = ["sf", "whitetext-core/capsule"]
 # which reports failures in `Proxy-Status`; enables `capsule` and
 # `proxy-status`.
 connect-udp = ["capsule", "proxy-status", "whitetext-core/connect-udp"]
+# ECN and DSCP in UDP tunnels (draft-ietf-masque-connect-udp-ecn-dscp-02):
+# `whitetext::connect_udp::ecn_dscp`, and with `h1`
+# `Client::connect_udp_marked`; enables `connect-udp`.
+connect-udp-ecn-dscp = ["connect-udp", "whitetext-core/connect-udp-ecn-dscp"]
 # Proxying IP in HTTP (RFC 9484): `whitetext::connect_ip`, and with `h1` IP
 # tunnels: `Client::connect_ip`, and the `server::IpProxy` service on a
 # `connect_ip::IpNetwork`, which reports failures in `Proxy-Status`; enables

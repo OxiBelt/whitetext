@@ -6,6 +6,14 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: the `connect-udp-ecn-dscp` feature (off by default) passes
+  `connect_udp::ecn_dscp` on, and with `h1` UDP tunnels in the client keep
+  the ECN and DSCP bits of the packets
+  (draft-ietf-masque-connect-udp-ecn-dscp-02): `Client::connect_udp_marked`
+  offers the extension and opens a `connect_udp::MarkedUdpTunnel`, which
+  sends and receives each UDP payload with a `Marking`. Without the
+  extension in the proxy, the tunnel carries the payloads unmarked. An
+  invalid assignment of the peer fails with the new `ErrorKind::EcnDscp`.
 - `whitetext-core`: ECN and DSCP in UDP tunnels
   (draft-ietf-masque-connect-udp-ecn-dscp-02) in the
   `connect_udp::ecn_dscp` module and the `connect-udp-ecn-dscp` feature
