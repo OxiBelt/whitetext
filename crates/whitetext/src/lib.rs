@@ -174,7 +174,9 @@
 //! and a client that discards the content of 419 responses;
 //! `idempotency-key` adds `whitetext::idempotency`, the `Idempotency-Key`
 //! field and its error responses
-//! (draft-ietf-httpapi-idempotency-key-header-09);
+//! (draft-ietf-httpapi-idempotency-key-header-09), and with `h1`
+//! `server::Idempotent`, which processes a request once for its key and
+//! answers retries with the response that it kept;
 //! `mime` adds `whitetext::mime`, the header fields of MIME entities and
 //! their content transfer encodings (RFC 2045); `multipart` adds
 //! `whitetext::multipart`, `multipart` bodies (RFC 2046) with a streaming

@@ -117,7 +117,7 @@ impl Body {
 
     /// A body holding `data` and ending with `trailers`, of unknown
     /// length so that HTTP/1.1 sends it chunked, with the trailers.
-    #[cfg(feature = "bhttp")]
+    #[cfg(any(feature = "bhttp", all(feature = "h1", feature = "idempotency-key")))]
     pub(crate) fn with_trailers(data: Vec<u8>, trailers: HeaderMap) -> Self {
         if trailers.is_empty() {
             return Self::full(data);
@@ -248,7 +248,8 @@ impl Body {
         feature = "pre-denied",
         feature = "resumable-upload",
         feature = "digest-fields",
-        feature = "ece"
+        feature = "ece",
+        feature = "idempotency-key"
     ))]
     #[cfg_attr(
         not(any(
@@ -369,7 +370,7 @@ impl Body {
     }
 
     /// A body sharing `data`, which reading copies.
-    #[cfg(all(feature = "h1", feature = "cache"))]
+    #[cfg(all(feature = "h1", any(feature = "cache", feature = "idempotency-key")))]
     pub(crate) fn shared(data: Arc<Vec<u8>>) -> Self {
         Self {
             length: Some(data.len() as u64),
