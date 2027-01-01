@@ -53,6 +53,8 @@ run -p whitetext --no-default-features --features h1,connect-udp --locked
 run -p whitetext --no-default-features --features h1,connect-udp-ecn-dscp --locked
 run -p whitetext --no-default-features --features h1,connect-tcp --locked
 run -p whitetext --no-default-features --features h1,connect-ip --locked
+run -p whitetext --no-default-features --features webtransport --locked
+run -p whitetext --no-default-features --features h1,webtransport --locked
 run -p whitetext --no-default-features --features h1,bhttp --locked
 run -p whitetext --no-default-features --features h1,webdav --locked
 run -p whitetext --no-default-features --features h1,webdav-sync --locked

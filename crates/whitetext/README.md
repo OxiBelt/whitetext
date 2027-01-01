@@ -31,6 +31,11 @@ With `ws` and `h1`, `whitetext::websocket` adds WebSocket connections to the
 client and the server, over HTTP/1.1 and, with `extended-connect`, over
 HTTP/2 (RFC 8441); `wss://` needs `tls`.
 
+`webtransport` adds `whitetext::webtransport`, WebTransport over HTTP/2
+(draft-ietf-webtrans-http2-16) without I/O, and with `h1` its sessions on
+Tokio, `webtransport::WebTransport`, which `client::Client::webtransport`
+opens over TLS.
+
 The `security` feature adds the HTTP security mechanisms of
 `whitetext-security` as `whitetext::security`, with the cryptography provider
 of the `rustcrypto` feature (on by default). Each mechanism is a feature
