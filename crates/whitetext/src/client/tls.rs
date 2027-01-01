@@ -29,6 +29,8 @@ use super::stream::Stream;
 use super::{Builder, Client, Config, Inner, OnInformational};
 use crate::body::Body;
 use crate::error::{Error, ErrorKind};
+#[cfg(feature = "secondary-certificates")]
+use crate::tls::SecondaryVerifier;
 use crate::tls::{ApplicationProtocol, ServerIdentity, TlsError, TlsInfo};
 
 #[cfg(feature = "alt-svc")]
@@ -37,6 +39,8 @@ mod alternatives;
 mod attempts;
 #[cfg(feature = "h2")]
 mod coalescing;
+#[cfg(feature = "secondary-certificates")]
+mod secondary;
 
 #[cfg(feature = "h2")]
 pub use coalescing::Coalescing;
@@ -51,6 +55,10 @@ pub(super) struct Settings {
     given: Option<Arc<ClientConfig>>,
     /// Whether requests may go out in early data.
     early_data: bool,
+    /// The verifier of the secondary certificates of servers, and of all
+    /// others then.
+    #[cfg(feature = "secondary-certificates")]
+    secondary: Option<Arc<dyn browntls::client::danger::ServerCertVerifier>>,
 }
 
 impl Builder {
@@ -102,6 +110,11 @@ impl Builder {
     /// HTTP/2 on them. `Config::initial_origin` is not used: the client
     /// sets it for each connection as [`coalescing`](Self::coalescing)
     /// needs it.
+    #[cfg_attr(
+        feature = "secondary-certificates",
+        doc = "Nor is `Config::server_certificates`, see \
+               [`secondary_certificates`](Self::secondary_certificates)."
+    )]
     #[cfg(feature = "h2")]
     pub fn https_http2_config(mut self, config: whitetext_h2::Config) -> Self {
         self.config.https_http2 = Some(http2_config(config));
@@ -109,14 +122,21 @@ impl Builder {
     }
 }
 
-/// `config` for HTTP/2 over TLS, before a connection has its initial origin
-/// (RFC 8336 §2.3).
+/// `config` for HTTP/2 over TLS, before a connection has what
+/// `Inner::prepare_sharing` sets for it.
 #[cfg(feature = "h2")]
-#[cfg_attr(not(feature = "origin-frame"), allow(unused_mut))]
+#[cfg_attr(
+    not(any(feature = "origin-frame", feature = "secondary-certificates")),
+    allow(unused_mut)
+)]
 pub(super) fn http2_config(mut config: whitetext_h2::Config) -> whitetext_h2::Config {
     #[cfg(feature = "origin-frame")]
     {
         config.initial_origin = None;
+    }
+    #[cfg(feature = "secondary-certificates")]
+    {
+        config.server_certificates = false;
     }
     config
 }
@@ -128,6 +148,10 @@ pub(super) struct Tls {
     /// The same for connections that open with a request in early data, if
     /// requests may go out in it.
     early: Option<TlsConnector>,
+    /// What checks the secondary certificates of servers, if the client
+    /// takes them.
+    #[cfg(feature = "secondary-certificates")]
+    secondary: Option<SecondaryVerifier>,
     /// The connection attempts in progress.
     #[cfg(feature = "h2")]
     attempts: attempts::Attempts,
@@ -151,6 +175,11 @@ impl Tls {
             .collect();
         tls.enable_early_data = false;
         tls.enable_post_handshake_auth = false;
+        #[cfg(feature = "secondary-certificates")]
+        let secondary = {
+            let verifier = config.tls.secondary.clone();
+            verifier.map(|verifier| SecondaryVerifier::install(&mut tls, verifier))
+        };
         // The copy shares the store of TLS sessions.
         let early = config.tls.early_data.then(|| {
             let mut tls = tls.clone();
@@ -160,6 +189,8 @@ impl Tls {
         Some(Self {
             early,
             connector: TlsConnector::from(Arc::new(tls)),
+            #[cfg(feature = "secondary-certificates")]
+            secondary,
             #[cfg(feature = "h2")]
             attempts: attempts::Attempts::default(),
         })

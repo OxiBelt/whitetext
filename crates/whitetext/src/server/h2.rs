@@ -63,6 +63,8 @@ where
         ready: Vec::new(),
         #[cfg(feature = "alt-svc")]
         advertised: Vec::new(),
+        #[cfg(feature = "secondary-certificates")]
+        certified: false,
     };
     if !input.is_empty() {
         let _ = driver.conn.recv(input);
@@ -88,6 +90,9 @@ struct Driver<'a, T> {
     /// advertised on this connection (RFC 7838 §4), and when.
     #[cfg(feature = "alt-svc")]
     advertised: Vec<(String, Instant)>,
+    /// Whether the client got the secondary certificates.
+    #[cfg(feature = "secondary-certificates")]
+    certified: bool,
 }
 
 /// One request and its response.
@@ -217,7 +222,26 @@ impl<'a, T: AsyncRead + AsyncWrite + Unpin> Driver<'a, T> {
                         exchange.request.fail(http2::reset_error(error_code));
                     }
                 }
+                #[cfg(feature = "secondary-certificates")]
+                Event::SettingsChanged => self.certify(),
                 _ => {}
+            }
+        }
+    }
+
+    /// Sends the secondary certificates once the client said that it takes
+    /// them (draft-ietf-httpbis-secondary-server-certs-03 §3.2).
+    #[cfg(feature = "secondary-certificates")]
+    fn certify(&mut self) {
+        if self.certified || !self.conn.takes_server_certificates() {
+            return;
+        }
+        self.certified = true;
+        if let Some(certificates) = &self.config.tls.secondary {
+            let transport = self.transport.get_mut();
+            for authenticator in self.security.authenticators(transport, certificates) {
+                // One too large for the client is left out.
+                let _ = self.conn.send_server_certificate(&authenticator);
             }
         }
     }

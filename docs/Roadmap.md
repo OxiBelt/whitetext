@@ -131,6 +131,7 @@ followed: RFC 9113 for RFC 7540, and RFC 9110 for RFC 7230 and RFC 7231.
 | Priorities (RFC 9218) | `Priority` field, `PRIORITY_UPDATE`, `SETTINGS_NO_RFC7540_PRIORITIES`, server scheduling | Done (sans-I/O and Tokio `h2c` server) |
 | Alternative services (RFC 7838) | `Alt-Svc` and `Alt-Used` fields, `ALTSVC` frame, client cache | Done (sans-I/O and Tokio); the client uses `h2` and `http/1.1` alternatives of `https` origins, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | Frame and origin set | Done (sans-I/O and Tokio), over `h2` only |
+| Secondary certificates of servers (draft-ietf-httpbis-secondary-server-certs-03) | `SERVER_CERTIFICATE` frame, `SETTINGS_HTTP_SERVER_CERT_AUTH`, exported authenticators (RFC 9261) of browntls | Done, over `h2` only; HTTP/3 waits for QUIC |
 
 ## WebSocket
 
