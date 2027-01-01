@@ -8,6 +8,8 @@ COPY nginx-dav.conf /etc/nginx/whitetext-e2e-dav.conf
 # The WebDAV tree; the workers run as `nginx`, the default user of the build.
 RUN mkdir -p /var/lib/whitetext-e2e/dav && chown nginx:nginx /var/lib/whitetext-e2e/dav
 COPY nginx-fields.conf /etc/nginx/whitetext-e2e-fields.conf
+# The quota scenarios.
+COPY nginx-quotas.conf /etc/nginx/whitetext-e2e-quotas.conf
 COPY nginx-cookies.conf /etc/nginx/whitetext-e2e-cookies.conf
 COPY nginx-compression.conf /etc/nginx/whitetext-e2e-compression.conf
 COPY compression /usr/share/whitetext-e2e/compression

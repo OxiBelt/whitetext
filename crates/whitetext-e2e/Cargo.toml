@@ -119,6 +119,8 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     "hsts",
     # The TLS early data scenarios (src/early_data.rs).
     "early-data",
+    # The quota scenarios (src/quotas.rs).
+    "ratelimit",
     # The WebTransport scenarios (src/webtransport.rs).
     "webtransport",
     # The Internet-Draft scenarios (src/drafts.rs).

@@ -6,6 +6,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: quota scenarios (`tests/e2e/quotas.py`) between
+  curl, whitetext, nginx and httpd. `whitetext-e2e` gets the commands
+  `quota-server`, `quota-client` and `quota-suite-client`.
 - Fuzzing: the targets `ratelimit_fields` and `ratelimit_state`, a client
   and a server with quotas against simple models
   (draft-ietf-httpapi-ratelimit-headers-12).
