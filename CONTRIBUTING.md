@@ -199,6 +199,8 @@ cargo clippy -p whitetext --all-targets --no-default-features --features tls --l
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,alt-svc --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,origin-frame --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features secondary-certificates --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,secondary-certificates --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,early-data --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --features tls --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,multipart --locked -- -D warnings

@@ -64,6 +64,9 @@
 //! # }
 //! ```
 
+#[cfg(feature = "secondary-certificates")]
+mod secondary;
+
 use std::fmt;
 use std::io;
 
@@ -72,6 +75,8 @@ use whitetext_core::{Authority, Request, Response};
 use crate::body::Body;
 
 pub use browntls;
+#[cfg(feature = "secondary-certificates")]
+pub use secondary::{SecondaryCertificate, SecondaryCertificates, SecondaryVerifier};
 #[doc(inline)]
 pub use whitetext_core::tls::*;
 
@@ -165,6 +170,8 @@ impl TlsInfo {
 
     /// The certificates the peer authenticated with, its own first; empty
     /// when it did not. They passed the verifier of the configuration.
+    /// Those of the handshake only: a response may have come by a secondary
+    /// certificate of the server (`client::Builder::secondary_certificates`).
     pub fn peer_certificates(&self) -> &[CertificateDer<'static>] {
         &self.peer_certificates
     }

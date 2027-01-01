@@ -16,6 +16,11 @@ type Exporter<T> = fn(&T, &[u8]) -> Option<whitetext_security::concealed::Export
 #[cfg(feature = "webtransport")]
 type SessionExporter<T> = fn(&T, &[u8], usize) -> Option<Vec<u8>>;
 
+/// Makes the authenticators of certificates on the TLS connection under a
+/// transport.
+#[cfg(feature = "secondary-certificates")]
+type Authenticate<T> = fn(&mut T, &crate::tls::SecondaryCertificates) -> Vec<Vec<u8>>;
+
 /// The TLS connection under an HTTP connection over the transport `T`, or
 /// none.
 pub(crate) struct Security<T> {
@@ -25,6 +30,8 @@ pub(crate) struct Security<T> {
     exporter: Option<Exporter<T>>,
     #[cfg(feature = "webtransport")]
     session_exporter: Option<SessionExporter<T>>,
+    #[cfg(feature = "secondary-certificates")]
+    authenticate: Option<Authenticate<T>>,
     transport: PhantomData<fn(&T)>,
 }
 
@@ -37,6 +44,8 @@ impl<T> Security<T> {
             exporter: None,
             #[cfg(feature = "webtransport")]
             session_exporter: None,
+            #[cfg(feature = "secondary-certificates")]
+            authenticate: None,
             transport: PhantomData,
         }
     }
@@ -54,6 +63,19 @@ impl<T> Security<T> {
     #[cfg(feature = "webtransport")]
     pub(crate) fn export(&self, transport: &T, context: &[u8], len: usize) -> Option<Vec<u8>> {
         self.session_exporter?(transport, context, len)
+    }
+
+    /// Proves on `transport` that the server has `certificates`; nothing in
+    /// cleartext.
+    #[cfg(feature = "secondary-certificates")]
+    pub(crate) fn authenticators(
+        &self,
+        transport: &mut T,
+        certificates: &crate::tls::SecondaryCertificates,
+    ) -> Vec<Vec<u8>> {
+        self.authenticate
+            .map(|authenticate| authenticate(transport, certificates))
+            .unwrap_or_default()
     }
 
     /// Gives an HTTP/1.1 request that came over TLS without a scheme the
@@ -113,6 +135,10 @@ impl<T> Security<browntls::tokio::server::TlsStream<T>> {
                 connection
                     .export_keying_material(vec![0; len], label, Some(context))
                     .ok()
+            }),
+            #[cfg(feature = "secondary-certificates")]
+            authenticate: Some(|stream, certificates| {
+                certificates.authenticators(stream.get_mut().1)
             }),
             transport: PhantomData,
         }

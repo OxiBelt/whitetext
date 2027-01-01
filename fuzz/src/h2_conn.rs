@@ -3,9 +3,9 @@
 //!
 //! Input: a configuration selector, a start mode, then operations, each an
 //! operation byte and its arguments: peer bytes in fuzzed pieces, polling,
-//! transmitting all or part of the output, sending heads, data and
-//! trailers, resets, pings, graceful and abrupt shutdowns, and releasing
-//! received data.
+//! transmitting all or part of the output, sending heads, data, trailers
+//! and secondary certificates, resets, pings, graceful and abrupt
+//! shutdowns, and releasing received data.
 //!
 //! The peer's preface (the client preface and an empty `SETTINGS` frame,
 //! or the server's `SETTINGS` frame) comes first, so that the fuzzed bytes
@@ -19,6 +19,8 @@
 //!   and responses only on streams this endpoint opened (client);
 //! - keep the data delivered and not released within the connection's
 //!   flow-control window;
+//! - report secondary certificates only to a client that agreed on them,
+//!   up to its limits;
 //! - keep what it queues in answer to the peer within the control backlog
 //!   plus a constant factor of what the peer sent.
 
@@ -33,8 +35,8 @@ use whitetext_core::{
     Scheme, StatusCode,
 };
 use whitetext_h2::frame::{
-    self, DEFAULT_INITIAL_WINDOW_SIZE, ErrorCode, MAX_MAX_FRAME_SIZE, MAX_WINDOW_SIZE, PREFACE,
-    StreamId,
+    self, DEFAULT_INITIAL_WINDOW_SIZE, DEFAULT_MAX_FRAME_SIZE, ErrorCode, MAX_MAX_FRAME_SIZE,
+    MAX_WINDOW_SIZE, PREFACE, StreamId,
 };
 use whitetext_h2::origin::OriginSet;
 use whitetext_h2::{Config, Connection, Event, Role};
@@ -64,7 +66,8 @@ mod op {
     pub(super) const GO_AWAY: u8 = 10;
     pub(super) const RELEASE: u8 = 11;
     pub(super) const ABORT: u8 = 12;
-    pub(super) const COUNT: u8 = 13;
+    pub(super) const SEND_CERTIFICATE: u8 = 13;
+    pub(super) const COUNT: u8 = 14;
 }
 
 /// The `h2_server_conn` fuzz target.
@@ -113,14 +116,16 @@ pub fn h2_client_conn(data: &[u8]) {
 }
 
 /// A configuration chosen by the next bytes: the default for a zero
-/// selector, the default with an initial origin (`ORIGIN` frames
-/// processed, as on an `h2` client) for 2, small limits otherwise.
+/// selector, the default with an initial origin and secondary certificates
+/// (`ORIGIN` and `SERVER_CERTIFICATE` frames processed, as on an `h2`
+/// client) for 2, small limits otherwise.
 fn config(input: &mut Input<'_>) -> Config {
     let mut config = Config::default();
     let selector = input.byte();
     if selector == 0 || selector == 2 {
         if selector == 2 {
             config.initial_origin = Some("https://example.com".into());
+            config.server_certificates = true;
         }
         return config;
     }
@@ -136,17 +141,20 @@ fn config(input: &mut Input<'_>) -> Config {
     config.max_error_resets = u32::from(input.byte() % 8);
     config.max_control_backlog = *input.pick(&[0, 9, 100, 4096, 64 << 10]);
     config.max_empty_frames = u32::from(input.byte() % 8);
-    // A client on an `h2` connection processes `ORIGIN` frames.
-    let flags = input.byte();
-    if flags & 1 == 1 {
+    // A client on an `h2` connection processes `ORIGIN` and
+    // `SERVER_CERTIFICATE` frames.
+    let choice = input.byte();
+    if choice & 1 == 1 {
         config.initial_origin = Some("https://example.com".into());
     }
-    // Sessions of WebTransport, which a server also announces with
-    // extended `CONNECT`.
-    if flags & 2 == 2 {
+    config.server_certificates = choice & 2 != 0;
+    config.max_server_certificates = u32::from(choice >> 2) % 4;
+    // Sessions of WebTransport, which a server also announces with extended
+    // `CONNECT`.
+    if choice & 16 != 0 {
         let limits = Limits {
-            max_data: u64::from(flags) << (flags / 4),
-            max_streams_bidi: u64::from(flags),
+            max_data: u64::from(choice >> 5) << (choice >> 4),
+            max_streams_bidi: u64::from(choice >> 5),
             ..Limits::default()
         };
         config.webtransport = Some(limits);
@@ -191,6 +199,9 @@ struct Driver {
     received: usize,
     answered: usize,
     max_control_backlog: usize,
+    /// How many `SERVER_CERTIFICATE` frames may come, and how large.
+    certificates_left: u32,
+    max_frame_size: u32,
 }
 
 impl Driver {
@@ -216,6 +227,14 @@ impl Driver {
             received: 0,
             answered: 0,
             max_control_backlog: config.max_control_backlog,
+            certificates_left: if config.server_certificates {
+                config.max_server_certificates
+            } else {
+                0
+            },
+            max_frame_size: config
+                .max_frame_size
+                .clamp(DEFAULT_MAX_FRAME_SIZE, MAX_MAX_FRAME_SIZE),
         }
     }
 
@@ -284,6 +303,12 @@ impl Driver {
                 if let Some(n) = self.unreleased.remove(&id) {
                     self.conn.release_capacity(id, usize::try_from(n).unwrap());
                 }
+            }
+            op::SEND_CERTIFICATE => {
+                let authenticator = input.short_field();
+                let agreed = self.conn.takes_server_certificates();
+                let sent = self.conn.send_server_certificate(authenticator);
+                assert!(sent.is_err() || (agreed && self.role == Role::Server));
             }
             // Rarely: the byte after the operation must be 0xff.
             op::ABORT if input.byte() == 0xff => {
@@ -418,6 +443,13 @@ impl Driver {
                         .origin_set()
                         .is_some_and(OriginSet::is_initialized)
                 );
+            }
+            Event::ServerCertificate { authenticator } => {
+                assert_eq!(self.role, Role::Client);
+                assert!(self.conn.takes_server_certificates());
+                assert!(authenticator.len() <= self.max_frame_size as usize);
+                assert!(self.certificates_left > 0, "more than the limit");
+                self.certificates_left -= 1;
             }
             Event::PriorityUpdate { stream_id, .. } => {
                 assert_eq!(self.role, Role::Server);
