@@ -742,6 +742,14 @@ protocol as `whitetext-drafts-<protocol>` on port 8092.
 - **`Unencoded-Digest`** (draft-ietf-httpbis-unencoded-digest-05): the
   server answers `Want-Unencoded-Digest`, and verifies the field the
   whitetext client sends.
+- **Problem types of digest fields**
+  (draft-ietf-httpapi-digest-fields-problem-types-06): `/problems` is behind
+  `server::CheckIntegrity`. curl sends a right digest, a wrong one, one that
+  is too short, one with `md5` and a preference for `md5`, and must get
+  exactly the problem details of the draft and the `Want-*` field, the wrong
+  digest also through nginx and httpd. The whitetext client sends the
+  request that was refused for `md5` again with an algorithm of `Want-*`,
+  and a wrong digest in the trailer section.
 - **`No-Vary-Search`** (draft-ietf-httpbis-no-vary-search-11): the
   whitetext client cache serves `/search?q=...&utm=...` for another `utm`
   value, and curl sees the field.

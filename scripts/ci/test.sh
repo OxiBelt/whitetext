@@ -91,6 +91,7 @@ run -p whitetext --no-default-features --features h1,ece,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,signatures,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,digest-fields,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,unencoded-digest,rustcrypto --locked
+run -p whitetext --no-default-features --features h1,digest-problem-types,rustcrypto --locked
 run -p whitetext --no-default-features --features h1,gzip,zstd --locked
 run -p whitetext --no-default-features --features h1,gzip,compression-dictionary --locked
 run -p whitetext-compression --no-default-features --locked
@@ -106,6 +107,8 @@ run -p whitetext-security --no-default-features --features concealed --locked
 run -p whitetext-security --no-default-features --features digest-auth --locked
 run -p whitetext-security --no-default-features --features digest-fields --locked
 run -p whitetext-security --no-default-features --features unencoded-digest,rustcrypto --locked
+run -p whitetext-security --no-default-features --features digest-problem-types --locked
+run -p whitetext-security --no-default-features --features digest-problem-types,rustcrypto --locked
 run -p whitetext-security --no-default-features --features ece --locked
 run -p whitetext-security --no-default-features --features precis --locked
 run -p whitetext-security --no-default-features --features signatures --locked

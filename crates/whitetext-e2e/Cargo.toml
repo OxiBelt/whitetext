@@ -117,6 +117,7 @@ whitetext = { path = "../whitetext", default-features = false, features = [
     # The WebTransport scenarios (src/webtransport.rs).
     "webtransport",
     # The Internet-Draft scenarios (src/drafts.rs).
+    "digest-problem-types",
     "no-vary-search",
     "pre-denied",
     "resumable-upload",
