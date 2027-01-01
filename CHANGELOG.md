@@ -6,6 +6,10 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- Docker end-to-end tests: bound UDP proxying
+  (draft-ietf-masque-connect-udp-listen-16) on every suite, over HTTP/1.1
+  and HTTP/2, in cleartext and over TLS and through nginx and httpd, and
+  over HTTP/1.1 against a client and a proxy written in Python.
 - Fuzzing: the target `bind_contexts`, two ends of a bound UDP tunnel
   (draft-ietf-masque-connect-udp-listen-16) whose messages arrive late, and
   one end that takes any message; `masque_templates` covers requests for

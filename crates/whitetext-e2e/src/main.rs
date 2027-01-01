@@ -48,6 +48,8 @@
 //!   `tcp-client <protocol> <template> <target>`: the proxy and tunnel
 //!   scenarios ([`proxy`]), and `udp-ecn-client`, with the same arguments,
 //!   ECN and DSCP in UDP tunnels ([`markings`]);
+//! - `bind-client <protocol> <template> <peer>`: bound UDP proxying
+//!   ([`binds`]);
 //! - `ip-server <protocol> <port> <stack>` and
 //!   `ip-client <protocol> <template> <stack>`: IP proxying
 //!   ([`tunnels`]);
@@ -114,6 +116,7 @@
 //! other requests like the `http/1.1` or `h2c` server.
 
 mod auth;
+mod binds;
 mod bots;
 mod caching;
 mod caldav;
@@ -349,6 +352,10 @@ fn main() -> ExitCode {
         }
         ["udp-client", protocol, template, target] => match check_proxy_protocol(protocol) {
             Ok(()) => runtime(proxy::udp_client(protocol, template, target)),
+            Err(code) => code,
+        },
+        ["bind-client", protocol, template, peer] => match check_proxy_protocol(protocol) {
+            Ok(()) => runtime(binds::client(protocol, template, peer)),
             Err(code) => code,
         },
         ["udp-ecn-client", protocol, template, target] => match check_proxy_protocol(protocol) {
