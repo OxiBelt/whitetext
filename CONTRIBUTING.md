@@ -144,6 +144,9 @@ cargo clippy -p whitetext --all-targets --no-default-features --features hoba --
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures,rustcrypto --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features h1,signatures --locked -- -D warnings
 cargo clippy -p whitetext --all-targets --no-default-features --features signatures --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,tls,web-bot-auth,rustcrypto --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features h1,web-bot-auth --locked -- -D warnings
+cargo clippy -p whitetext --all-targets --no-default-features --features web-bot-auth --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features basic --locked -- -D warnings
 cargo clippy -p whitetext-security --all-targets --no-default-features --features bearer --locked -- -D warnings

@@ -240,7 +240,9 @@
 //! `digest-fields`. `digest-fields` adds `whitetext::integrity`, which adds
 //! the integrity fields to bodies as they are sent and checks them as they
 //! are read. `signatures` adds `whitetext::message_signatures`, which signs
-//! requests and responses and verifies them (RFC 9421), and `ece`
+//! requests and responses and verifies them (RFC 9421), `web-bot-auth`
+//! `whitetext::web_bot_auth`, by which crawlers and other agents identify
+//! themselves (draft-ietf-webbotauth-httpsig-protocol-01), and `ece`
 //! `whitetext::encryption`, which encrypts and decrypts their content (RFC
 //! 8188). With `h1`, the authentication schemes and these two also reach the
 //! client and the server:
@@ -255,6 +257,7 @@
 //! | `hoba` | `client::HobaAuthenticator` | `server::RequireHoba` |
 //! | `concealed` | `client::ConcealedKeys` | `server::AcceptConcealed` |
 //! | `signatures` | `client::Builder::sign_requests`, `verify_responses` | `server::RequireSignature`, `server::SignResponses` |
+//! | `web-bot-auth`, with `tls` | `client::Builder::web_bot_auth` | |
 //! | `ece` | `client::Builder::decrypt` | `server::Decrypt`, `server::Encrypt` |
 //! | `digest-problem-types` | `integrity::read_problem` | `server::CheckIntegrity` |
 //!
@@ -337,6 +340,8 @@ pub mod server;
 pub mod tls;
 #[cfg(all(feature = "h1", any(feature = "ws", feature = "capsule")))]
 mod tunnel;
+#[cfg(feature = "web-bot-auth")]
+pub mod web_bot_auth;
 #[cfg(feature = "webdav")]
 pub mod webdav;
 #[cfg(all(feature = "ws", feature = "h1"))]

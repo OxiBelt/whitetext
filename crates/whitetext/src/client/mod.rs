@@ -78,7 +78,9 @@
 //! credentials of the TLS connection to requests, unasked (RFC 9729).
 //! With the `signatures` feature, [`Builder::sign_requests`] signs requests
 //! and [`Builder::verify_responses`] requires signatures of responses (RFC
-//! 9421). With the `ece` feature, [`Builder::decrypt`] decrypts the content of
+//! 9421). With the `web-bot-auth` and `tls` features,
+//! [`Builder::web_bot_auth`] signs them as those of a crawler or another
+//! agent. With the `ece` feature, [`Builder::decrypt`] decrypts the content of
 //! responses (RFC 8188).
 //! With the `hoba` feature, [`HobaAuthenticator`] signs the challenges of
 //! HOBA (RFC 7486) with a key of the client, which
@@ -178,6 +180,8 @@ mod stream;
 mod tls;
 #[cfg(feature = "resumable-upload")]
 mod upload;
+#[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+mod web_bot_auth;
 #[cfg(feature = "ws")]
 mod websocket;
 #[cfg(feature = "webtransport")]
@@ -256,6 +260,12 @@ pub use upload::{UploadError, UploadOptions};
 /// What the caller of [`Client::request_with_informational`] does with
 /// interim responses.
 type OnInformational = Arc<dyn Fn(ResponseHead) + Send + Sync>;
+
+/// How the client signs one request as an agent.
+#[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+type Attempt<'a> = web_bot_auth::Attempt<'a>;
+#[cfg(not(all(feature = "web-bot-auth", feature = "tls")))]
+type Attempt<'a> = &'a std::convert::Infallible;
 
 /// An HTTP client. Cloning it is cheap and shares the connection pool.
 #[derive(Clone, Debug)]
@@ -504,11 +514,36 @@ impl Client {
             .map(|response| (response, Source::Network(None)))
     }
 
-    /// Sends `request` to the server.
+    /// Sends `request` to the server, signed as an agent if it is to be.
+    #[cfg(all(feature = "web-bot-auth", feature = "tls"))]
     async fn transmit(
         &self,
         request: Request<Body>,
         on_informational: Option<&OnInformational>,
+    ) -> Result<Response<Body>, Error> {
+        // Boxed, as in `transmit_once`.
+        match self.inner.config.bot.for_request(&request.head) {
+            Some(bot) => Box::pin(bot.exchange(self, request, on_informational)).await,
+            None => Box::pin(self.transmit_once(request, on_informational, None)).await,
+        }
+    }
+
+    /// Sends `request` to the server.
+    #[cfg(not(all(feature = "web-bot-auth", feature = "tls")))]
+    fn transmit(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+    ) -> impl Future<Output = Result<Response<Body>, Error>> {
+        self.transmit_once(request, on_informational, None)
+    }
+
+    /// Sends `request` to the server.
+    async fn transmit_once(
+        &self,
+        request: Request<Body>,
+        on_informational: Option<&OnInformational>,
+        attempt: Option<&mut Attempt<'_>>,
     ) -> Result<Response<Body>, Error> {
         let (mut head, body) = request.into_parts();
         #[cfg(feature = "cookie")]
@@ -519,7 +554,9 @@ impl Client {
         let (offered, method) = (self.offer_dictionary(&mut head), head.method.clone());
         let key = self.prepare(&mut head, &body)?;
         #[cfg(feature = "signatures")]
-        let expected = self.sign(&mut head, &body)?;
+        let expected = self.sign(&mut head, &body, attempt)?;
+        #[cfg(not(feature = "signatures"))]
+        let _ = attempt;
         // Boxed, since this is most of the state of a request, which the
         // futures of all layers above, and the caller's, would hold inline.
         let exchange = Box::pin(self.dispatch(&key, head, body, on_informational));
