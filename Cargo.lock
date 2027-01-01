@@ -81,9 +81,9 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "browntls"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b39607362acd70793de18941fbaf84b4833502aa742c1959626a7cdcdcb4ea71"
+checksum = "211511caa8181d98048ce2502bfc298298f98603dbdb9e1c25839b66bc6e19bd"
 dependencies = [
  "browntls-core",
  "browntls-ktls",
@@ -92,9 +92,9 @@ dependencies = [
 
 [[package]]
 name = "browntls-core"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7911add709c9c1cdae43b168ca1409b5cc0b014f837e9601ca1d26d3c7b706b"
+checksum = "a415acc9a8b8535e7c98db2588d45ac8302bb3e54d9925c257df4758d66466ff"
 dependencies = [
  "browntls-crypto",
  "browntls-pki",
@@ -104,18 +104,18 @@ dependencies = [
 
 [[package]]
 name = "browntls-crypto"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31d333d6b2bbfb6f8e12bb4b1675519655c3915af3a6d437bc9b95cd84c9779b"
+checksum = "30b2ac06dc868d7e3068e65524ac5b19602b87bbd0cf78991d9a1aacba956d31"
 dependencies = [
  "getrandom",
 ]
 
 [[package]]
 name = "browntls-ktls"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32e90b5c5bee681db14e0ab9e00390952f4a60200b5aaa4b4c85464a22eb8684"
+checksum = "c67aa56f52455ccd93481be17f21359e59c6780ae76ccc06d1fc5e61568f10db"
 dependencies = [
  "browntls-core",
  "browntls-tokio",
@@ -125,9 +125,9 @@ dependencies = [
 
 [[package]]
 name = "browntls-pki"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2a49414037d62a25af09833d1a4e3beb3a7d6796d03241b0c6449945a1dc921"
+checksum = "406d4a027dc679ec4610a703c506037cd8418ec2a0df72b29324511ad50be688"
 dependencies = [
  "fluent-uri",
  "idna",
@@ -135,9 +135,9 @@ dependencies = [
 
 [[package]]
 name = "browntls-tokio"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ff2784d79d750a7796d14ed25762c76e9abb8063c9c07ec87470bdbd5351304"
+checksum = "1591c0a74ca4daad756865a96ebf970cf724cc7a47abed185cdce9c3b26db9d1"
 dependencies = [
  "browntls-core",
  "browntls-crypto",
