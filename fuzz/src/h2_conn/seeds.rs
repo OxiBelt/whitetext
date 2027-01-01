@@ -2,7 +2,7 @@
 //! bytes are valid frames, so that fuzzing starts from exchanges that
 //! reach requests, responses, data and flow control.
 
-use whitetext_h2::frame::{self, ErrorCode, StreamId};
+use whitetext_h2::frame::{self, ErrorCode, Setting, SettingId, StreamId};
 use whitetext_h2::hpack::{Encoder, FieldRef};
 
 use super::op;
@@ -43,12 +43,19 @@ fn request(out: &mut Vec<u8>, encoder: &mut Encoder, id: u32, method: &str, end:
     headers(out, encoder, id, &fields, end);
 }
 
+/// The peer's agreement on secondary certificates.
+fn agreement(out: &mut Vec<u8>) {
+    let setting = Setting::new(SettingId::HTTP_SERVER_CERT_AUTH, 1);
+    frame::encode_settings(out, &[setting]).unwrap();
+}
+
 /// Peer frames for a server: two requests, one with a body, control
 /// frames and a reset.
 fn client_frames(first: u32) -> Vec<u8> {
     let mut encoder = Encoder::default();
     let mut out = Vec::new();
     frame::encode_settings_ack(&mut out);
+    agreement(&mut out);
     request(&mut out, &mut encoder, first, "GET", true);
     request(&mut out, &mut encoder, first + 2, "POST", false);
     frame::encode_data(&mut out, sid(first + 2), b"body", false).unwrap();
@@ -69,6 +76,8 @@ fn server_program(seed: &mut Vec<u8>) {
         seed.push(1);
         seed.extend_from_slice(&[op::RELEASE, pick]);
     }
+    seed.push(op::SEND_CERTIFICATE);
+    put_short_field(seed, b"authenticator");
     seed.push(op::TRANSMIT);
     seed.push(op::PING);
     seed.extend_from_slice(&PING);
@@ -94,7 +103,7 @@ pub(crate) fn server_seeds() -> Vec<Vec<u8>> {
     // Prior knowledge, with the default and with small limits.
     for config in [
         &[0u8][..],
-        &[1, 0, 16, 3, 1, 1, 1, 2, 3, 0, 64, 4, 4, 2, 4, 1],
+        &[1, 0, 16, 3, 1, 1, 1, 2, 3, 0, 64, 4, 4, 2, 4, 11],
     ] {
         let mut seed = config.to_vec();
         seed.push(0);
@@ -131,7 +140,8 @@ pub(crate) fn server_seeds() -> Vec<Vec<u8>> {
     seeds
 }
 
-/// Server frames answering stream 1: alternative services, origins, an
+/// Server frames answering stream 1: alternative services, origins, a
+/// secondary certificate, an
 /// interim response, the final response with data and trailers.
 fn server_frames() -> Vec<u8> {
     let mut encoder = Encoder::default();
@@ -146,6 +156,8 @@ fn server_frames() -> Vec<u8> {
     .unwrap();
     frame::encode_altsvc(&mut out, sid(1), b"", b"h2=\"alt.example:8443\"; ma=60").unwrap();
     frame::encode_origin(&mut out, &[b"https://a.example", b"https://b.example:8443"]).unwrap();
+    agreement(&mut out);
+    frame::encode_server_certificate(&mut out, b"authenticator").unwrap();
     headers(&mut out, &mut encoder, 1, &[(":status", "103")], false);
     let fields = [(":status", "200"), ("content-type", "text/plain")];
     headers(&mut out, &mut encoder, 1, &fields, false);
@@ -159,7 +171,7 @@ fn server_frames() -> Vec<u8> {
 
 pub(crate) fn client_seeds() -> Vec<Vec<u8>> {
     let mut seeds = Vec::new();
-    let small = [1, 0, 16, 3, 1, 1, 1, 2, 3, 0, 64, 4, 4, 2, 4, 1];
+    let small = [1, 0, 16, 3, 1, 1, 1, 2, 3, 0, 64, 4, 4, 2, 4, 11];
     for config in [&[0u8][..], &[2], &small] {
         for pieces in [None, Some(5)] {
             let mut seed = config.to_vec();
