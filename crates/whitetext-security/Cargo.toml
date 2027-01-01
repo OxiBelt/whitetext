@@ -56,6 +56,10 @@ digest-fields = ["whitetext-core/sf"]
 # The `Unencoded-Digest` and `Want-Unencoded-Digest` fields
 # (draft-ietf-httpbis-unencoded-digest-05) in `digest_fields`.
 unencoded-digest = ["digest-fields"]
+# Problem types for these fields
+# (draft-ietf-httpapi-digest-fields-problem-types-06):
+# `digest_fields::problem`.
+digest-problem-types = ["digest-fields", "whitetext-core/problem-details"]
 # HTTP Message Signatures (RFC 9421): `signatures`, over Structured Fields.
 signatures = ["whitetext-core/sf"]
 # SCRAM authentication (RFC 7804): `scram`, with the PRECIS profiles.
