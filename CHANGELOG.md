@@ -14,7 +14,9 @@ published crate of the workspace (docs/Maintenance.md#releases).
   `tls::SecondaryVerifier` checks in a client that they are genuine and
   which hosts their certificates are good for. With `h1`,
   `server::Builder::secondary_certificates` sends them on the HTTP/2
-  connections of the server.
+  connections of the server, and
+  `client::Builder::secondary_certificates` lets `https` origins share a
+  connection (`coalescing`) by them.
 - `whitetext-h2`: secondary certificates of servers
   (draft-ietf-httpbis-secondary-server-certs-03), feature
   `secondary-certificates`: the `SERVER_CERTIFICATE` frame, on which both

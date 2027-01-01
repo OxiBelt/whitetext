@@ -170,6 +170,8 @@ impl TlsInfo {
 
     /// The certificates the peer authenticated with, its own first; empty
     /// when it did not. They passed the verifier of the configuration.
+    /// Those of the handshake only: a response may have come by a secondary
+    /// certificate of the server (`client::Builder::secondary_certificates`).
     pub fn peer_certificates(&self) -> &[CertificateDer<'static>] {
         &self.peer_certificates
     }

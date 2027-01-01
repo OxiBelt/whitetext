@@ -87,7 +87,7 @@
 //! | `priority` | RFC 9218 | `whitetext::priority`; the `h2c` server sends responses in the order of their priorities |
 //! | `alt-svc` | RFC 7838 | `whitetext::alt_svc`, `server::Builder::alt_svc`, `client::Client::alternatives`, `client::Builder::use_alternatives` with `tls` |
 //! | `origin-frame` | RFC 8336 | `server::Builder::origins` with `tls`, since the frame applies to `h2` over TLS; the client heeds it with `client::Builder::coalescing` |
-//! | `secondary-certificates` | draft-ietf-httpbis-secondary-server-certs-03 | `tls::SecondaryCertificates` and `tls::SecondaryVerifier`, the authenticators of the frames that `whitetext::h2` carries; with `h1`, `server::Builder::secondary_certificates`; enables `h2` and `tls` |
+//! | `secondary-certificates` | draft-ietf-httpbis-secondary-server-certs-03 | `tls::SecondaryCertificates` and `tls::SecondaryVerifier`, the authenticators of the frames that `whitetext::h2` carries; with `h1`, `secondary_certificates` of `server::Builder` and `client::Builder`; enables `h2` and `tls` |
 //! | `ws` | RFC 6455 | With `h1`, `whitetext::websocket`: WebSocket in the client and the server, `wss://` with `tls`, and over HTTP/2 with `extended-connect` |
 //! | `permessage-deflate` | RFC 7692 | Enables `ws`; with `h1`, compressed WebSocket messages: `websocket::Options::deflate` and `websocket::Accept::deflate` |
 //!
