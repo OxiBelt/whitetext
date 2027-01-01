@@ -6,6 +6,12 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext-h2`: the `webtransport` feature (WebTransport over HTTP/2,
+  draft-ietf-webtrans-http2-16). `Config::webtransport` sends the settings,
+  `Connection::peer_enables_webtransport` tells a client whether it may ask
+  for sessions (`SendError::WebTransportDisabled` otherwise), and
+  `Connection::webtransport_limits` gives the flow control limits with which
+  a session starts.
 - `whitetext-core`: `webtransport::Session`, one end of a WebTransport
   session without I/O: streams of both kinds, datagrams, flow control with
   bounded buffers in both directions, resets, and the end of the session

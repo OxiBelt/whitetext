@@ -293,6 +293,7 @@ as RFC 9113 alone says.
 | Extension | Feature | Sans-I/O | Tokio | Status |
 |---|---|---|---|---|
 | Extended `CONNECT` (RFC 8441) | `extended-connect` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
+| WebTransport (draft-ietf-webtrans-http2-16) | `webtransport` | `whitetext-core`, `whitetext-h2` | `whitetext` | Sans-I/O done |
 | Extensible priorities (RFC 9218) | `priority` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done |
 | Alternative services (RFC 7838) | `alt-svc` | `whitetext-core`, `whitetext-h2` | `whitetext` | Done, `h3` waits for HTTP/3 |
 | `ORIGIN` frame (RFC 8336) | `origin-frame` | `whitetext-h2` | `whitetext` | Done; unused over `h2c` |
@@ -334,6 +335,30 @@ response cannot be sent with `content-length` or `transfer-encoding`, and a
 client ignores them in a received one; trailers are malformed in a request
 and after a 2xx response, and cannot be sent there. A plain `CONNECT`
 needs an authority with a port.
+
+#### WebTransport over HTTP/2 (draft-ietf-webtrans-http2-16)
+
+A WebTransport session is the tunnel of an extended `CONNECT` request with
+the protocol `webtransport`, and `whitetext_core::webtransport::Session`
+holds its state. With the `webtransport` feature, `whitetext-h2` does what
+concerns the connection:
+
+- a server with `Config::webtransport` sends `SETTINGS_WT_ENABLED` 1 and
+  `SETTINGS_ENABLE_CONNECT_PROTOCOL` 1 (§3.1), and both ends send their
+  limits that are not 0 (§4.3.1);
+- a client sends a request for a session only while the server's settings
+  allow it (`Connection::peer_enables_webtransport`), and fails with
+  `SendError::WebTransportDisabled` otherwise; a server's
+  `SETTINGS_WT_ENABLED` above 1 ends the connection with `PROTOCOL_ERROR`,
+  a client's is ignored;
+- `Connection::webtransport_limits` gives the limits with which a session
+  starts: the greater of those in settings that were acknowledged before the
+  request (the server's) or the response (the client's) was sent and those
+  in the `WebTransport-Init` field of the request;
+- `webtransport::error_code` maps the errors of a session. The draft has no
+  numbers for `WT_ERROR`, `WT_STREAM_STATE_ERROR` and
+  `WT_FLOW_CONTROL_ERROR` yet (§11.3), so `PROTOCOL_ERROR`,
+  `STREAM_CLOSED` and `FLOW_CONTROL_ERROR` stand in for them.
 
 #### Extensible priorities (RFC 9218)
 
