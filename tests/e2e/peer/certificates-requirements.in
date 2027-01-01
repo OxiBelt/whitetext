@@ -1,0 +1,13 @@
+# The Python packages of the secondary certificates peer image
+# (certificates.Dockerfile): pyOpenSSL, whose TLS connections export keying
+# material, cryptography, which signs and verifies, and the header
+# compression of HTTP/2.
+# Update certificates-requirements.txt from this file with pip-tools on
+# Linux with the Python of the image:
+#
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras \
+#     --output-file certificates-requirements.txt \
+#     certificates-requirements.in
+cryptography==51.0.1
+hpack==4.2.0
+pyopenssl==26.5.1
