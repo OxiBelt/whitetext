@@ -380,6 +380,9 @@ impl Client<'_> {
                 IpEvent::Routes(routes) => {
                     receiver.accept_routes(self.attachment.accept_routes(&routes));
                 }
+                // A proxy does not expect these, so they never come.
+                #[cfg(feature = "connect-ip-dns")]
+                IpEvent::Dns(_) | IpEvent::Nat64(_) => {}
                 // The proxy has no use for addresses of the client's
                 // network (§4.7.1), and accepts none.
                 IpEvent::Addresses(_) => {}

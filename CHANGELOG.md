@@ -6,6 +6,11 @@ published crate of the workspace (docs/Maintenance.md#releases).
 
 ## Unreleased
 
+- `whitetext`: the `connect-ip-dns` feature, off by default, brings the DNS
+  and PREF64 configuration of draft-ietf-masque-connect-ip-dns-07 to
+  `connect_ip::IpTunnel`. After `expect_dns`, what the proxy sends arrives
+  as `IpEvent::Dns` and `IpEvent::Nat64`, also through `relay`;
+  `assign_dns` and `assign_nat64` send it.
 - `whitetext-core`: the `connect-ip-dns` feature, off by default, adds DNS
   and PREF64 configuration (draft-ietf-masque-connect-ip-dns-07) to the
   `connect_ip` module: the capsules `IpCapsule::DnsAssign` and
