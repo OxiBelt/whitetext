@@ -3,7 +3,7 @@
 use whitetext_core::{Method, RequestHead, Response};
 use whitetext_security::signatures::ACCEPT_SIGNATURE;
 
-use super::{Builder, Client, ProtectionSpace};
+use super::{Attempt, Builder, Client, ProtectionSpace};
 use crate::body::Body;
 use crate::error::Error;
 use crate::message_signatures::{MessageSigner, MessageVerifier};
@@ -110,11 +110,14 @@ impl Expected<'_> {
 impl Client {
     /// Signs the request with `head` and `body`, which is ready to go out,
     /// and asks for a signature of the response, each if it is to be. The
+    /// signature of an agent comes last: its label may be one that the server
+    /// chose, and must not be that of another signature. The
     /// result is boxed, being rare, to keep the futures of requests small.
     pub(super) fn sign(
         &self,
         head: &mut RequestHead,
         body: &Body,
+        attempt: Option<&mut Attempt<'_>>,
     ) -> Result<Option<Box<Expected<'_>>>, Error> {
         if head.method == Method::CONNECT {
             return Ok(None);
@@ -130,6 +133,12 @@ impl Client {
         if let Some(signer) = find(&signatures.signers, head) {
             signer.sign_request_head(head, body)?;
         }
+        #[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+        if let Some(attempt) = attempt {
+            attempt.sign(head, body)?;
+        }
+        #[cfg(not(all(feature = "web-bot-auth", feature = "tls")))]
+        let _ = attempt;
         Ok(verifier.map(|verifier| {
             Box::new(Expected {
                 verifier,
@@ -141,6 +150,10 @@ impl Client {
     /// Whether `request` will be signed.
     #[cfg(feature = "cache")]
     pub(super) fn will_sign(&self, request: &RequestHead) -> bool {
+        #[cfg(all(feature = "web-bot-auth", feature = "tls"))]
+        if self.inner.config.bot.for_request(request).is_some() {
+            return true;
+        }
         find(&self.inner.config.signatures.signers, request).is_some()
     }
 }
@@ -178,7 +191,7 @@ mod tests {
         for (method, signed) in [(Method::GET, true), (Method::CONNECT, false)] {
             let uri = Uri::from_bytes(b"https://example.com/a").unwrap();
             let mut head = RequestHead::from_uri(method, uri);
-            let expected = client.sign(&mut head, &Body::empty()).unwrap();
+            let expected = client.sign(&mut head, &Body::empty(), None).unwrap();
             assert_eq!(expected.is_some(), signed);
             assert_eq!(head.headers.contains(SIGNATURE), signed);
             assert_eq!(head.headers.contains(ACCEPT_SIGNATURE), signed);

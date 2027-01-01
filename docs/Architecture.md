@@ -1220,6 +1220,14 @@ query for, need a DNS client; the client resolves names through the operating
 system. Nor does the client read the `secret-token` URIs of RFC 8959 (§2.3
 of RFC 10095, a MAY).
 
+A client that takes URLs from others can be used to reach hosts in its own
+network (server-side request forgery). `client::Builder::allow_addresses`
+gives it a function that decides on each address that a host resolves to,
+right before the connection. Every connection of the client goes that way, in
+cleartext and over TLS, also after redirects, to alternative services and for
+WebSocket. `client::is_public_address` is such a function: it refuses the
+addresses that the IANA registries have for special purposes.
+
 ## Data formats
 
 Formats of message content that carry structured data. Each is a sans-I/O
@@ -1535,10 +1543,12 @@ from the newest RFC where two disagree:
 | `digest_auth` | `Digest` access authentication (RFC 7616) with `Authentication-Info` (RFC 9110 §11.6.3, obsoleting RFC 7615): `MD5`, `SHA-256`, `SHA-512-256` and `-sess`, `auth` and `auth-int`, `userhash`, `username*`, client sessions with `rspauth` checks, server verification against a password or `H(A1)`, and stateless HMAC nonces | Done |
 | `scram` | SCRAM authentication (RFC 7804): SCRAM-SHA-256 and the legacy SCRAM-SHA-1, client and server, without channel binding | Done |
 | `hoba` | HTTP Origin-Bound Authentication (RFC 7486): challenges, the to-be-signed blob, client results signed and verified with RSA-SHA256 or RSA-SHA1, registrations of keys (§6.1) and their key identifiers, `Hobareg`, challenges that a server knows again without keeping them (`ChallengeKey`); not the JavaScript flow | Done |
+| `jwk` | Public keys as JSON Web Keys (RFC 7517; RFC 7518 §6, RFC 8037 §2), sets of them and SHA-256 thumbprints (RFC 7638): Ed25519, ECDSA P-256 and P-384 and RSA keys to and from those of the provider, in the one encoding that the RFCs allow, with `use`, `key_ops`, `alg`, `nbf` and `exp`. A key with a private part is refused | Done |
 | `mutual` | Mutual authentication (RFC 8120) with the KAM3 algorithms of RFC 8121 (2048- and 4096-bit MODP groups, P-256, P-521) through the provider's KAM3 groups: every message and parameter of §4 with strict value parsing and bounds, `Optional-WWW-Authenticate` (RFC 8053), client and server state machines, stored `J(pi)` credentials, fake sessions for unknown users, a bounded `nc` window, `host` validation; `tls-server-end-point` and `tls-unique` only with caller-given channel binding data until the TLS integration | Done |
 | `ece` | The `aes128gcm` encrypted content coding (RFC 8188); `whitetext::encryption` applies it to bodies, and the client and the server to messages ([Encrypted content](#encrypted-content-rfc-8188)) | Done |
 | `digest_fields` | `Content-Digest`, `Repr-Digest` and `Want-*` (RFC 9530, obsoleting RFC 3230's `Digest` and `Want-Digest`, which are not implemented); `whitetext::integrity` (Tokio) adds and checks them on bodies | Done |
 | `signatures` | HTTP Message Signatures (RFC 9421): component values, signature bases, `Signature-Input`, `Signature`, `Accept-Signature`, signing and verification with a caller-given policy and time; `whitetext::message_signatures` signs and verifies whole messages ([Message signatures](#message-signatures-rfc-9421)) | Done |
+| `web_bot_auth` | Web Bot Auth (draft-ietf-webbotauth-httpsig-protocol-01): the URL of an agent and `Signature-Agent`, signatures of requests, on their own or for `Accept-Signature`, that also cover other signatures, their checks before and after the key is known, key directories and the proof that their server has the keys. The caller fetches the directories; keys are looked up by the URL and the thumbprint | Done |
 
 The authentication framework of RFC 9110 §11 (challenges, credentials and
 their parameters) and Structured Fields (RFC 9651), which signatures and
@@ -1902,6 +1912,88 @@ On the server, two wrappers:
 
 Signatures in trailers, and `Signature` fields that a proxy adds over those of
 the client, need the sans-I/O module.
+
+### Web Bot Auth (draft-ietf-webbotauth-httpsig-protocol-01)
+
+By this draft of the IETF webbotauth group, crawlers and other automated
+clients sign their requests (RFC 9421) and name the `https` URL that provides
+their public keys in `Signature-Agent`. The URL is the identity of the agent.
+The feature `web-bot-auth` is off by default.
+
+`security::web_bot_auth` has the protocol without I/O, on which the types of
+`whitetext::web_bot_auth` and those of the client are built:
+
+- **`BotSigner`** signs a request with one key. By default it covers
+  `@method`, `@authority`, `@path` and `@query`, although the draft asks for
+  the authority only: such a signature would be good for any request to the
+  host. `content-type`, `content-encoding` and the digest of content in memory
+  are covered if they are there. The content of a streamed body is not, and
+  the request is signed nevertheless, since the signature says who sends it.
+- **`client::Builder::web_bot_auth`** (with `tls`) signs all requests over
+  TLS, last and together with those of `sign_requests`, whose label the
+  signature never takes. The draft asks for TLS, since others could use a
+  signature that they see; requests in cleartext stay unsigned.
+- **`Accept-Signature`** of a response is remembered for the origin, up to
+  1024 of them. A nonce in it is used once, and later signatures have one of
+  the client. A request that was refused with 401, 403 or 429 is sent again
+  once, unless its signature was what the server asks for, the signer cannot
+  make that, its body is gone or its method is not idempotent. After a 401 to
+  a request with credentials, the authenticator goes on instead. As with
+  other signatures, that of the answer covers what the signer covers by itself
+  too. With `web_bot_auth_when_asked`, origins that do not ask get no
+  signature.
+- **Redirects** to another origin take `Signature-Agent` off a request, as
+  they do `Signature` and `Signature-Input`.
+- **`DirectoryCache`** (sans-I/O) keeps the key directories of agents and says
+  when to fetch one: if it is not there or stale, or if it lacks a key and is
+  a minute old. Freshness is that of HTTP caching (RFC 9111, with
+  revalidation), between a minute and a day. A fetched directory replaces the
+  one before. A failure leaves the keys as they are, however stale (§6.10 of
+  the draft), and puts the next attempt off for up to 5 minutes, or as long as
+  `Retry-After` says. Entries are kept by the URL with its query, so that a
+  request with a made-up query cannot make the fetch of the right one wait;
+  keys that a newer directory of the same agent lacks are dropped from all, as
+  §4.4 has it. An agent whose server gives other keys for other queries can
+  thus have its right ones fetched again by whoever names those. A directory
+  that others pass on is as good as whoever does: its signatures show that the
+  keys were meant for the host, not that the host made them.
+- **`Directories`** (Tokio, with `h1` and `tls`) fetches them with a client of
+  its own, to public addresses only and without following redirects, within 5
+  seconds and 64 KiB. Requests that need the same directory wait for one
+  fetch, and there are bounds on the fetches in all, for a host at a time and
+  for a host in a minute. Beyond them a signature stays unverified. The last
+  bound also protects the hosts that made-up URLs name; other agents on such a
+  host then wait too, unless their directories are there already. Someone who
+  names many slow hosts can take up the fetches of new agents, for which
+  three quarters of all are, so that a server that refuses unverified requests
+  should limit fetches to known agents with `allow_agents`.
+- **`BotVerifier`** verifies the signatures of a request with the keys that
+  `Directories` or the caller has, at most 4 of them, whose keys it gets at the
+  same time. Each has one of the outcomes that the draft keeps apart: verified,
+  invalid, or unverified for lack of the key. A signature by a key that is
+  known by other means belongs to the key, not to the URL that the request
+  names. `authorities` lists the hosts of the server: the signature covers the
+  host, but any server that got a request could pass it on to one that takes
+  requests for all.
+- **`server::VerifyBots`** (with `h1`) gives the outcomes to an
+  `AuthenticatedService`, since most requests have no such signature and what
+  to make of them is up to the service. With `require`, requests without a
+  verified signature get 403. Those answers, and the 403 and 429 of the service,
+  have `Accept-Signature`. A replayed signature passes until it expires, unless
+  `unique_nonces` is on, which answers a repeated one with 429. It keeps the
+  nonces as `RequireSignature` does, but by the host of the agent and not by
+  the key, and without room, the oldest of all gives way unless a host has
+  more than a sixteenth of them. Nonces of signatures from the future, which
+  clocks allow for, take half of the room at most. So anyone who has many keys
+  and hosts must send half of what there is room for while a request of
+  someone else is under way to have that refused.
+- **`PublishedKeys`** answers requests for the keys of an agent, with
+  `Cache-Control`, an `ETag` and the proof by which others can pass the keys on
+  (Appendix B). The proof is made anew after half its time. A 304 has it too, so
+  that a stored copy does not end up with a proof that is over. Only the
+  well-known directory of a host can have one, since it does not say the path.
+  `server::PublishBotKeys` is the wrapper that goes around everything that
+  could refuse such a request.
 
 ### Encrypted content (RFC 8188)
 
